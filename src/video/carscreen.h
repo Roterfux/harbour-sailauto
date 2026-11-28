@@ -119,12 +119,26 @@ private:
     void layout();
     void drawHome(QPainter &p);
     void drawPage(QPainter &p);
-    void drawTopBar(QPainter &p);
-    // Draws the phone status icons right-aligned, ending at x = right. Returns left edge.
-    int drawStatusIcons(QPainter &p, int right, int top, int height);
+    // Strip on the left (driver side): clock, status, the pages, and a small
+    // box with what the current page does not show (next turn / music / weather).
+    void drawRail(QPainter &p);
+    void drawRailStatus(QPainter &p, const QRect &r);
+    int padding() const { return qMax(10, m_safe.height() / 30); }
+    // Inside a page (list, keyboard, contact): a back button is shown
+    bool subLevel() const;
+    QString subTitle() const;
+    void leaveSubLevel();
 
     QImage m_image;
     QRect m_safe;
+    QRect m_rail, m_area, m_body; // strip, everything right of it, area with padding
+    struct RailItem { QRect rect; Page page; };
+    QVector<RailItem> m_railItems;
+    QRect m_statusRect;           // clock + status: opens Info
+    QRect m_ctxRect;              // the small box at the bottom of the strip
+    int m_ctxKind = 0;            // 0 none, 1 next turn, 2 music, 3 weather
+    QElapsedTimer m_pressClock;
+    QRect m_subBack;              // back button inside a page
     bool m_night = false;
     int m_theme = 0;
     // GPU drawing
@@ -140,7 +154,6 @@ private:
     bool m_trafficSevere = false;
     Page m_page = Home;
     QVector<Tile> m_tiles;
-    QRect m_backButton;
     QRect m_playButton, m_prevButton, m_nextButton;
     QRect m_progressRect; // set while drawing the music page
     // Apps page: grid of 4x2, paged
@@ -188,8 +201,6 @@ private:
     QVector<QPair<QRect, int>> m_musicRows;
     void drawMusicList(QPainter &p, const QRect &body);
     WeatherData m_weather;
-    QRect m_weatherRect;
-    QRect m_infoRect, m_musicBarRect;
     void drawWeatherIcon(QPainter &p, const QRectF &r, int code, bool day) const;
     void drawWeatherPage(QPainter &p, const QRect &body);
     QString m_loadingName;

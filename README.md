@@ -180,7 +180,16 @@ Probe am PC vor dem Auto: OpenAuto im USB-Modus. Unter WSL das Telefon mit
 
 Ab 0.6.0.
 
-- **Statusleiste** im Auto (oben rechts): Akku in % (grün = lädt, rot < 20 %),
+**Bedienung im Auto (ab 0.28.0)**: Leiste links (Fahrerseite) statt Titelleiste
+oben: Uhr und Status, darunter Start, Karte, Musik, Telefon, Apps. Die Seiten
+nutzen die ganze Höhe, alles hält 16 px Abstand zum Rand. Unten in der Leiste
+ein kleines Feld mit dem, was die Seite nicht zeigt: nächste Abbiegung (Antippen
+= Karte), sonst die laufende Musik (Antippen = Pause/Weiter, halten = Musik),
+sonst das Wetter. Uhr/Status antippen = Info. In Listen, Tastatur, Kontakt:
+„‹ Zurück“ oben links; die eigene Seite in der Leiste nochmal antippen führt
+ganz zurück.
+
+- **Statusleiste** im Auto (ab 0.28.0 oben in der Leiste links): Akku in % (grün = lädt, rot < 20 %),
   Mobilnetz (Balken, 2G–5G, R = Roaming), WLAN, Bluetooth (blau = Gerät
   verbunden), Uhr. Quellen: sysfs, oFono, ConnMan, BlueZ; alle 10 s.
 - **Apps**: neue Kachel „Apps“ im Auto. Welche Apps dort stehen, legst du am
