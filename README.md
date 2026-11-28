@@ -189,6 +189,11 @@ sonst das Wetter. Uhr/Status antippen = Info. In Listen, Tastatur, Kontakt:
 „‹ Zurück“ oben links; die eigene Seite in der Leiste nochmal antippen führt
 ganz zurück.
 
+**Start (ab 0.29.0)**: links die Karte (mit nächster Abbiegung), rechts Karten
+für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
+ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
+Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
+
 - **Statusleiste** im Auto (ab 0.28.0 oben in der Leiste links): Akku in % (grün = lädt, rot < 20 %),
   Mobilnetz (Balken, 2G–5G, R = Roaming), WLAN, Bluetooth (blau = Gerät
   verbunden), Uhr. Quellen: sysfs, oFono, ConnMan, BlueZ; alle 10 s.

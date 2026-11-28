@@ -139,6 +139,11 @@ private:
     int m_ctxKind = 0;            // 0 none, 1 next turn, 2 music, 3 weather
     QElapsedTimer m_pressClock;
     QRect m_subBack;              // back button inside a page
+    // Home with the map: map left, cards right (music, destination, weather)
+    struct HomeButton { QRect rect; QString action; };
+    QVector<HomeButton> m_homeButtons;
+    void drawHomeSplit(QPainter &p);
+    void homeAction(const QString &action);
     bool m_night = false;
     int m_theme = 0;
     // GPU drawing

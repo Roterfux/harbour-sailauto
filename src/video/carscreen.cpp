@@ -14,6 +14,8 @@
 #include <QSvgRenderer>
 #include <QtMath>
 
+#include <algorithm>
+
 
 static void drawTileIcon(QPainter &p, const QRectF &r, int page, const QColor &col);
 static void drawMdi(QPainter &p, const QRectF &r, const QString &name, const QColor &col);
@@ -1693,7 +1695,13 @@ void CarScreen::touch(int action, int x, int y)
                 m_pressedApp = -1;
                 return;
             }
-        if (m_page == Home) {
+        if (m_page == Home && !m_homeButtons.isEmpty()) {
+            for (const HomeButton &b : m_homeButtons)
+                if (b.rect.contains(m_touch)) {
+                    homeAction(b.action);
+                    break;
+                }
+        } else if (m_page == Home) {
             if (m_pressedTile >= 0 && m_tiles[m_pressedTile].rect.contains(m_touch)) {
                 m_page = m_tiles[m_pressedTile].page;
                 if (m_page == Navigation) { m_navChoosing = false; m_navView = 0; } // map first
@@ -1825,11 +1833,12 @@ void CarScreen::drawRail(QPainter &p)
     // What this page does not show: next turn, music, else the weather
     m_ctxKind = 0;
     m_ctxRect = QRect();
-    const bool turn = m_nav.running && m_page != Navigation && m_page != Home;
-    const bool music = m_hasPlayer && !m_title.isEmpty() && m_page != Music && m_page != Home;
+    const bool homeSplit = m_page == Home && m_map; // shows both itself
+    const bool turn = m_nav.running && m_page != Navigation && !homeSplit;
+    const bool music = m_hasPlayer && !m_title.isEmpty() && m_page != Music && !homeSplit;
     if (turn) m_ctxKind = 1;
     else if (music) m_ctxKind = 2;
-    else if (m_weather.valid && m_page != WeatherPage && m_page != Home) m_ctxKind = 3;
+    else if (m_weather.valid && m_page != WeatherPage && !homeSplit) m_ctxKind = 3;
     if (!m_ctxKind) return;
     const int cw = m_railItems.first().rect.width(), ch = h * 76 / 480;
     m_ctxRect = QRect(m_rail.left() + (m_rail.width() - cw) / 2, m_safe.bottom() - padding() - ch + 1, cw, ch);
@@ -1974,6 +1983,11 @@ static void drawTileIcon(QPainter &p, const QRectF &r, int page, const QColor &c
 void CarScreen::drawHome(QPainter &p)
 {
     const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    m_homeButtons.clear();
+    if (m_map) {
+        drawHomeSplit(p);
+        return;
+    }
     for (int i = 0; i < m_tiles.size(); ++i) {
         const Tile &t = m_tiles[i];
         p.setPen(Qt::NoPen);
@@ -1988,6 +2002,227 @@ void CarScreen::drawHome(QPainter &p)
         p.setFont(f);
         p.setPen(c.text);
         drawFit(p, t.rect.adjusted(6, t.rect.height() / 2, -6, 0), Qt::AlignCenter, t.title);
+    }
+}
+
+void CarScreen::drawHomeSplit(QPainter &p)
+{
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const int h = m_safe.height(), bar = h / 8, pad = padding();
+    const int colW = m_area.width() * 256 / 716;
+    const QRect mapR(m_area.left(), m_area.top(), m_area.width() - colW, m_area.height());
+    const QRect col(mapR.right() + 1 + pad, m_area.top() + pad, colW - 2 * pad, m_area.height() - 2 * pad);
+    QFont f = p.font();
+
+    // Map, with the next turn on it
+    const QRect turnR(mapR.left() + pad, mapR.top() + pad, mapR.width() * 3 / 5, bar * 13 / 10);
+    m_map->setCovered(m_nav.running ? QVector<QRectF>{QRectF(0, 0, turnR.width() + pad * 2, turnR.height() + pad * 2)}
+                                    : QVector<QRectF>());
+    m_map->paint(p, mapR);
+    m_homeButtons.append({mapR, QStringLiteral("map")});
+    QColor card = c.bg;
+    card.setAlpha(215);
+    if (m_nav.running) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(card);
+        p.drawRoundedRect(turnR, 14, 14);
+        const int is = turnR.height() - 16;
+        drawManeuver(p, QRect(turnR.left() + 8, turnR.top() + 8, is, is), false);
+        const QRect tr(turnR.left() + is + 18, turnR.top() + 6, turnR.width() - is - 26, turnR.height() - 12);
+        f.setPixelSize(turnR.height() * 2 / 5);
+        f.setBold(true);
+        p.setFont(f);
+        p.setPen(c.text);
+        drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter, m_nav.manDist);
+        f.setPixelSize(turnR.height() / 4);
+        f.setBold(false);
+        p.setFont(f);
+        p.setPen(c.dim);
+        drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 11 / 20, tr.width(), tr.height() * 9 / 20), Qt::AlignLeft | Qt::AlignVCenter,
+                m_nav.street.isEmpty() ? m_nav.narrative : m_nav.street);
+    }
+
+    // Cards on the right
+    auto cardAt = [&](const QRect &r) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.panel);
+        p.drawRoundedRect(r, 16, 16);
+    };
+    const int cp = pad * 7 / 8; // inner padding
+    int y = col.top();
+    // 1. Music
+    {
+        const int ch = m_hasPlayer ? h * 190 / 480 : bar * 3 / 2;
+        const QRect r(col.left(), y, col.width(), ch);
+        cardAt(r);
+        const QRect in = r.adjusted(cp, cp, -cp, -cp);
+        if (m_hasPlayer) {
+            const int cs = in.height() * 76 / 160;
+            const QRect cr(in.left(), in.top(), cs, cs);
+            QPainterPath clip;
+            clip.addRoundedRect(QRectF(cr), cs / 7.0, cs / 7.0);
+            p.save();
+            p.setClipPath(clip);
+            if (!m_art.isNull()) {
+                p.drawImage(cr, m_art);
+            } else {
+                p.fillRect(cr, c.panelPressed);
+                drawMdi(p, QRectF(cr).adjusted(cs / 4.0, cs / 4.0, -cs / 4.0, -cs / 4.0), QStringLiteral("music"), c.accent);
+            }
+            p.restore();
+            const QRect tr(cr.right() + cp, cr.top(), in.right() - cr.right() - cp, cs);
+            f.setPixelSize(h * 17 / 480);
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(c.text);
+            drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 3 / 5), Qt::AlignLeft | Qt::AlignBottom | Qt::TextWordWrap,
+                    m_title.isEmpty() ? m_player : m_title);
+            f.setPixelSize(h * 14 / 480);
+            f.setBold(false);
+            p.setFont(f);
+            p.setPen(c.dim);
+            drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 3 / 5 + 2, tr.width(), tr.height() * 2 / 5 - 2),
+                    Qt::AlignLeft | Qt::AlignTop, m_artist.isEmpty() ? m_player : m_artist);
+            // progress
+            const QRect pr(in.left(), cr.bottom() + cp * 3 / 4, in.width(), qMax(4, h / 96));
+            if (m_lenMs > 0) {
+                qint64 pos = m_posMs + (m_mediaPlaying && m_posClock.isValid() ? m_posClock.elapsed() : 0);
+                pos = qMin(pos, m_lenMs);
+                p.setPen(Qt::NoPen);
+                p.setBrush(c.panelPressed);
+                p.drawRoundedRect(pr, pr.height() / 2.0, pr.height() / 2.0);
+                p.setBrush(c.accent);
+                p.drawRoundedRect(QRect(pr.left(), pr.top(), int(pr.width() * pos / m_lenMs), pr.height()), pr.height() / 2.0,
+                                  pr.height() / 2.0);
+            }
+            // buttons
+            const int top = pr.bottom() + cp * 3 / 4;
+            const int bs = qMin(in.bottom() - top, h * 60 / 480);
+            const int sb = bs * 52 / 60;
+            const int cy = top + (in.bottom() - top) / 2;
+            const QRect playR(in.center().x() - bs / 2, cy - bs / 2, bs, bs);
+            const QRect prevR(in.left() + cp / 2, cy - sb / 2, sb, sb), nextR(in.right() - cp / 2 - sb, cy - sb / 2, sb, sb);
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.panelPressed);
+            p.drawEllipse(prevR);
+            p.drawEllipse(nextR);
+            p.setBrush(c.accent);
+            p.drawEllipse(playR);
+            drawMdi(p, QRectF(prevR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("previous"), c.text);
+            drawMdi(p, QRectF(nextR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("next"), c.text);
+            drawMdi(p, QRectF(playR).adjusted(bs / 4.0, bs / 4.0, -bs / 4.0, -bs / 4.0),
+                    m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), c.bg);
+            m_homeButtons.append({prevR.adjusted(-6, -6, 6, 6), QStringLiteral("previous")});
+            m_homeButtons.append({nextR.adjusted(-6, -6, 6, 6), QStringLiteral("next")});
+            m_homeButtons.append({playR.adjusted(-6, -6, 6, 6), QStringLiteral("playpause")});
+            m_homeButtons.append({QRect(in.left(), in.top(), in.width(), cs), QStringLiteral("music")});
+        } else {
+            const int is = in.height() * 3 / 5;
+            drawMdi(p, QRectF(in.left(), in.center().y() - is / 2.0, is, is), QStringLiteral("music"), c.accent);
+            f.setPixelSize(h * 17 / 480);
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(c.text);
+            drawFit(p, in.adjusted(is + cp, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Musik wählen"));
+            m_homeButtons.append({r, QStringLiteral("music")});
+        }
+        y = r.bottom() + 1 + pad * 3 / 4;
+    }
+    // 2. Destination: arrival when driving, else Home / Work
+    {
+        const int ch = h * 90 / 480;
+        const QRect r(col.left(), y, col.width(), ch);
+        const QRect in = r.adjusted(cp, cp * 3 / 4, -cp, -cp * 3 / 4);
+        if (m_nav.running) {
+            cardAt(r);
+            const int is = in.height() * 2 / 5;
+            drawMdi(p, QRectF(in.left(), in.center().y() - is / 2.0, is, is), QStringLiteral("marker"), c.accent);
+            const QRect tr = in.adjusted(is + cp, 0, 0, 0);
+            const int rows = m_nav.destDelay.isEmpty() ? 2 : 3;
+            f.setPixelSize(h * 24 / 480);
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(c.text);
+            const int l1 = tr.height() * (rows == 2 ? 11 : 9) / 20;
+            drawFit(p, QRect(tr.left(), tr.top(), tr.width(), l1), Qt::AlignLeft | Qt::AlignVCenter, m_nav.destEta);
+            f.setPixelSize(h * 13 / 480);
+            p.setFont(f);
+            p.setPen(c.dim);
+            const int l2 = (tr.height() - l1) / (rows - 1);
+            drawFit(p, QRect(tr.left(), tr.top() + l1, tr.width(), l2), Qt::AlignLeft | Qt::AlignVCenter,
+                    QStringLiteral("%1 · %2").arg(m_nav.destDist, m_nav.destTime));
+            if (rows == 3) {
+                p.setPen(lightUi() ? QColor(185, 95, 0) : QColor(240, 170, 40));
+                drawFit(p, QRect(tr.left(), tr.top() + l1 + l2, tr.width(), l2), Qt::AlignLeft | Qt::AlignVCenter, m_nav.destDelay);
+            }
+            m_homeButtons.append({r, QStringLiteral("map")});
+        } else {
+            const int gap = pad / 2;
+            const int w = (r.width() - gap) / 2;
+            const struct { const char *icon, *label, *action; bool on; } bs[] = {
+                {"home", "Zuhause", "home", !m_home.isEmpty()}, {"work", "Arbeit", "work", !m_work.isEmpty()}};
+            for (int i = 0; i < 2; ++i) {
+                const QRect br(r.left() + i * (w + gap), r.top(), w, r.height());
+                cardAt(br);
+                const int is = br.height() * 2 / 5;
+                drawMdi(p, QRectF(br.center().x() - is / 2.0, br.top() + br.height() / 7.0, is, is), QString::fromLatin1(bs[i].icon),
+                        bs[i].on ? c.accent : c.dim);
+                f.setPixelSize(h * 14 / 480);
+                f.setBold(true);
+                p.setFont(f);
+                p.setPen(bs[i].on ? c.text : c.dim);
+                drawFit(p, QRect(br.left() + 4, br.top() + br.height() / 7 + is, br.width() - 8, br.bottom() - br.top() - br.height() / 7 - is),
+                        Qt::AlignCenter, QString::fromUtf8(bs[i].label));
+                m_homeButtons.append({br, QString::fromLatin1(bs[i].action)});
+            }
+        }
+        y = r.bottom() + 1 + pad * 3 / 4;
+    }
+    // 3. Weather, at the bottom
+    if (m_weather.valid) {
+        const int ch = h * 70 / 480;
+        const QRect r(col.left(), qMax(y, col.bottom() + 1 - ch), col.width(), ch);
+        if (r.bottom() <= col.bottom() + 1) {
+            cardAt(r);
+            const QRect in = r.adjusted(cp, cp / 2, -cp, -cp / 2);
+            const int is = in.height() * 4 / 5;
+            drawWeatherIcon(p, QRectF(in.left(), in.center().y() - is / 2.0, is, is), m_weather.code, m_weather.day);
+            const QRect tr = in.adjusted(is + cp, 0, 0, 0);
+            f.setPixelSize(h * 24 / 480);
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(c.text);
+            drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter,
+                    QString::number(qRound(m_weather.temp)) + QStringLiteral("°"));
+            f.setPixelSize(h * 13 / 480);
+            p.setFont(f);
+            p.setPen(c.dim);
+            drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 11 / 20, tr.width(), tr.height() * 9 / 20), Qt::AlignLeft | Qt::AlignVCenter,
+                    WeatherClient::describe(m_weather.code) + (m_weather.place.isEmpty() ? QString() : QStringLiteral(" · ") + m_weather.place));
+            m_homeButtons.append({r, QStringLiteral("weather")});
+        }
+    }
+    // the map comes last: cards are on top of it
+    std::rotate(m_homeButtons.begin(), m_homeButtons.begin() + 1, m_homeButtons.end());
+}
+
+void CarScreen::homeAction(const QString &a)
+{
+    if (a == QLatin1String("map")) {
+        m_page = Navigation;
+        m_navChoosing = false;
+        m_navView = 0;
+    } else if (a == QLatin1String("music")) {
+        m_page = Music;
+    } else if (a == QLatin1String("weather")) {
+        m_page = WeatherPage;
+        emit tapped(QStringLiteral("Wetter"));
+    } else if (a == QLatin1String("playpause") || a == QLatin1String("next") || a == QLatin1String("previous")) {
+        emit mediaCommand(a);
+    } else if (a == QLatin1String("home") || a == QLatin1String("work")) {
+        m_page = Navigation;
+        m_navChoosing = true; // results show on the destination view
+        navButtonTapped({QRect(), a, a == QLatin1String("home") ? m_home : m_work});
     }
 }
 
