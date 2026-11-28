@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**Icons (ab 0.31.0)**: alle Knöpfe im Auto mit Symbolen (Musik, Blättern,
+Telefon-Reiter, Anrufe, Lautstärke, Info, Banner), dazu in der App am Telefon
+Symbole an Seitenköpfen, Abschnitten und Schaltern. Symbole: Material Design
+Icons (Apache 2.0), gezeichnet aus Pfaden (`src/ui/mdi.cpp`, in QML über
+`image://mdi/<name>`).
+
 - **Statusleiste** im Auto (ab 0.28.0 oben in der Leiste links): Akku in % (grün = lädt, rot < 20 %),
   Mobilnetz (Balken, 2G–5G, R = Roaming), WLAN, Bluetooth (blau = Gerät
   verbunden), Uhr. Quellen: sysfs, oFono, ConnMan, BlueZ; alle 10 s.

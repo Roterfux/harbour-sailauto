@@ -154,6 +154,7 @@ private:
     class QOpenGLFramebufferObject *m_fbo = nullptr;
     bool initGpu();
     void drawLanes(QPainter &p, const QRect &r, const QString &lanes);
+    void drawPager(QPainter &p, const QRect &r, bool up, bool enabled);
     void paintFrame(QPainter &p);
     QString m_trafficTitle, m_trafficSub;
     bool m_trafficSevere = false;

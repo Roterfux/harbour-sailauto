@@ -44,7 +44,9 @@ int main(int argc, char *argv[])
 #include <QDBusError>
 #include <QGuiApplication>
 #include <QQmlContext>
+#include <QQmlEngine>
 #include <QQuickView>
+#include "ui/mdiprovider.h"
 #include <QScopedPointer>
 #include <QTimer>
 #include <sailfishapp.h>
@@ -100,6 +102,7 @@ int main(int argc, char *argv[])
     Controller controller;
     QScopedPointer<QQuickView> view(SailfishApp::createView());
     view->rootContext()->setContextProperty(QStringLiteral("controller"), &controller);
+    view->engine()->addImageProvider(QStringLiteral("mdi"), new MdiImageProvider);
     view->setSource(SailfishApp::pathToMainQml());
     view->show();
     AppBus appBus(&controller, view.data());

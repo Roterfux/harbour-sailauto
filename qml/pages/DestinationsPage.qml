@@ -1,5 +1,6 @@
 import QtQuick 2.2
 import Sailfish.Silica 1.0
+import "../components"
 
 // Home and work address for the car's navigation page ("Zuhause", "Arbeit").
 Page {
@@ -13,7 +14,7 @@ Page {
             id: col
             width: parent.width
 
-            PageHeader { title: qsTr("Ziele") }
+            IconHeader { title: qsTr("Ziele"); icon: "marker" }
 
             TextField {
                 width: parent.width
@@ -34,8 +35,9 @@ Page {
                 EnterKey.onClicked: focus = false
                 onActiveFocusChanged: if (!activeFocus) controller.workAddress = text
             }
-            SectionHeader { text: qsTr("Navigation") }
-            TextSwitch {
+            IconSection { text: qsTr("Navigation"); icon: "navigation" }
+            IconSwitch {
+                icon: "navigation"
                 text: qsTr("SailAuto navigiert selbst")
                 description: qsTr("Route offline über OSM Scout Server, sonst online (OpenStreetMap-Routenserver). "
                                   + "Aus: Pure Maps übernimmt (Ziel dort bestätigen).")
@@ -43,8 +45,9 @@ Page {
                 onCheckedChanged: controller.ownNavigation = checked
             }
 
-            SectionHeader { text: qsTr("Karte im Auto") }
-            TextSwitch {
+            IconSection { text: qsTr("Karte im Auto"); icon: "map" }
+            IconSwitch {
+                icon: "map"
                 text: qsTr("Live-Karte")
                 description: qsTr("Karte auf der Seite Navigation, geneigt, Fahrtrichtung oben. Offline von OSM Scout Server, "
                                   + "sonst online (OpenFreeMap). Position vom GPS des Autos, sonst vom Telefon.")
@@ -93,7 +96,8 @@ Page {
                 }
                 onCurrentIndexChanged: controller.setSetting("map/detail", currentIndex)
             }
-            TextSwitch {
+            IconSwitch {
+                icon: "download"
                 visible: controller.mapEnabled
                 text: qsTr("Karte entlang der Route vorladen")
                 description: qsTr("Bei Routenstart die Karte für die ganze Strecke laden und am Telefon behalten (für Funklöcher, "
@@ -101,14 +105,16 @@ Page {
                 checked: controller.setting("map/prefetch", true)
                 onCheckedChanged: controller.setSetting("map/prefetch", checked)
             }
-            TextSwitch {
+            IconSwitch {
+                icon: "eye"
                 visible: controller.mapEnabled
                 text: qsTr("Ferne Karte scharf (anisotrop 16x)")
                 description: qsTr("Nur beim Zeichnen mit der GPU: Mipmaps und anisotrope Filterung, kein Flimmern am Horizont.")
                 checked: controller.setting("map/aniso", true)
                 onCheckedChanged: controller.setSetting("map/aniso", checked)
             }
-            TextSwitch {
+            IconSwitch {
+                icon: "speed"
                 visible: controller.mapEnabled
                 text: qsTr("Karte flüssig")
                 description: qsTr("So viele Bilder, wie das Auto nimmt (meist 30/s). Aus: etwa 15/s, braucht weniger Strom.")
@@ -116,7 +122,7 @@ Page {
                 onCheckedChanged: controller.setSetting("map/smooth", checked)
             }
 
-            SectionHeader { text: qsTr("Stau und Unfälle (TomTom)") }
+            IconSection { text: qsTr("Stau und Unfälle (TomTom)"); icon: "alert" }
             PasswordField {
                 id: trafficKey
                 width: parent.width
@@ -137,7 +143,7 @@ Page {
                            + "Diesen Monat: %1 Abfragen.").arg(controller.trafficRequests())
             }
 
-            SectionHeader { text: qsTr("Anzeige im Auto") }
+            IconSection { text: qsTr("Anzeige im Auto"); icon: "night" }
             ComboBox {
                 label: qsTr("Aussehen")
                 description: qsTr("Automatisch: hell am Tag, dunkel bei Nacht (Lichtsensor des Autos)")
@@ -149,27 +155,30 @@ Page {
                 }
                 onCurrentIndexChanged: controller.setSetting("ui/theme", currentIndex)
             }
-            TextSwitch {
+            IconSwitch {
+                icon: "battery"
                 text: qsTr("Stromsparen")
                 description: qsTr("Ruhige Seiten nur 1 Bild/s statt 30, volle Rate sobald sich etwas bewegt oder du tippst.")
                 checked: controller.setting("power/save", true)
                 onCheckedChanged: controller.setSetting("power/save", checked)
             }
-            TextSwitch {
+            IconSwitch {
+                icon: "chip"
                 text: qsTr("Hardware-Videokodierer")
                 description: qsTr("Bild fürs Auto mit dem Video-Chip des Telefons kodieren (droidmedia): spart viel Akku. "
                                   + "Klappt es nicht, nimmt SailAuto Software und versucht es nicht noch einmal (Protokoll).")
                 checked: controller.setting("video/hw", true)
                 onCheckedChanged: controller.setSetting("video/hw", checked)
             }
-            TextSwitch {
+            IconSwitch {
+                icon: "monitor"
                 text: qsTr("Mit der GPU zeichnen")
                 description: qsTr("Bildschirm und Karte über OpenGL: weniger Last für den Prozessor. Geht es nicht, "
                                   + "nimmt SailAuto von selbst die CPU (steht im Protokoll).")
                 checked: controller.setting("ui/gpu", true)
                 onCheckedChanged: controller.setSetting("ui/gpu", checked)
             }
-            SectionHeader { text: qsTr("Hinweis") }
+            IconSection { text: qsTr("Hinweis"); icon: "info" }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin

@@ -1,5 +1,6 @@
 import QtQuick 2.2
 import Sailfish.Silica 1.0
+import "../components"
 import Nemo.KeepAlive 1.2
 
 Page {
@@ -64,12 +65,14 @@ Page {
             width: parent.width
             spacing: Theme.paddingMedium
 
-            PageHeader {
+            IconHeader {
+                icon: "car"
                 title: "SailAuto"
                 description: qsTr("Version %1").arg(controller.version)
             }
 
-            TextSwitch {
+            IconSwitch {
+                icon: "wifi"
                 text: qsTr("Auf Head Unit warten")
                 description: controller.listening
                              ? qsTr("Port %1 ist offen").arg(controller.port)
@@ -79,7 +82,8 @@ Page {
                 onClicked: controller.listening ? controller.stopListening() : controller.startListening()
             }
 
-            TextSwitch {
+            IconSwitch {
+                icon: "usb"
                 text: qsTr("USB (Auto per Kabel)")
                 description: qsTr("Schaltet USB in den Android-Accessory-Modus (wie ein Android-Telefon im Auto). "
                                   + "Dateiübertragung per USB ist solange aus.")
@@ -88,7 +92,8 @@ Page {
                 onClicked: controller.usbActive ? controller.stopUsb() : controller.startUsb()
             }
 
-            TextSwitch {
+            IconSwitch {
+                icon: "power"
                 text: qsTr("Autostart im Auto")
                 description: qsTr("Startet SailAuto und den USB-Modus von selbst, wenn das Auto Android Auto "
                                   + "anfragt oder sich das Telefon per Bluetooth mit einem bekannten Auto verbindet. "
@@ -97,14 +102,16 @@ Page {
                 onCheckedChanged: controller.autostart = checked
             }
 
-            TextSwitch {
+            IconSwitch {
+                icon: "bell"
                 text: qsTr("Benachrichtigungen im Auto")
                 description: qsTr("Zeigt neue Benachrichtigungen als Banner im Auto. Der Text erscheint nur im Stand.")
                 checked: controller.notifyToCar
                 onCheckedChanged: controller.notifyToCar = checked
             }
 
-            TextSwitch {
+            IconSwitch {
+                icon: "close"
                 text: qsTr("Unbenutzte Apps beenden")
                 description: qsTr("Im Auto: Player, die 2 min nicht spielen, schließen; Pure Maps nach 5 min ohne Route "
                                   + "(wenn vom Auto gestartet). Beim Trennen: alles, was SailAuto gestartet hat.")
@@ -112,15 +119,17 @@ Page {
                 onCheckedChanged: controller.closeIdlePlayers = checked
             }
 
-            TextSwitch {
+            IconSwitch {
+                icon: "sun"
                 text: qsTr("Wetter im Auto")
-                description: qsTr("Oben im Auto-Bildschirm, antippen für die Vorhersage. Quelle: Open-Meteo; "
+                description: qsTr("Im Auto auf „Start“ und unten in der Leiste, antippen für die Vorhersage. Quelle: Open-Meteo; "
                                   + "dafür geht die ungefähre Position (auf ~10 km gerundet) ins Internet.")
                 checked: controller.weatherEnabled
                 onCheckedChanged: controller.weatherEnabled = checked
             }
 
-            TextSwitch {
+            IconSwitch {
+                icon: "volume"
                 text: qsTr("Telefon-Ton ins Auto")
                 description: qsTr("Musik, Navigationsansagen usw. laufen über die Autolautsprecher, solange verbunden")
                 checked: controller.soundToCar
@@ -148,7 +157,8 @@ Page {
                 value: controller.customCert ? qsTr("eigenes") : qsTr("Entwickler (selbstsigniert)")
             }
 
-            SectionHeader {
+            IconSection {
+                icon: "parking"
                 text: qsTr("Auto geparkt")
                 visible: controller.parkedValid
             }
@@ -173,7 +183,7 @@ Page {
                 }
             }
 
-            SectionHeader { text: qsTr("So verbindest du OpenAuto") }
+            IconSection { text: qsTr("So verbindest du OpenAuto"); icon: "link" }
 
             Label {
                 x: Theme.horizontalPageMargin

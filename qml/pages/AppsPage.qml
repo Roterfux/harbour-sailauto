@@ -1,5 +1,6 @@
 import QtQuick 2.2
 import Sailfish.Silica 1.0
+import "../components"
 
 // Which phone apps appear on the car's "Apps" page. Tapping one in the car
 // starts it on the phone; music/radio apps are then controlled from the
@@ -16,7 +17,7 @@ Page {
 
         header: Column {
             width: parent.width
-            PageHeader { title: qsTr("Apps fürs Auto") }
+            IconHeader { title: qsTr("Apps fürs Auto"); icon: "apps" }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin

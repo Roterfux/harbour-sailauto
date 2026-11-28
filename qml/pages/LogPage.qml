@@ -1,5 +1,6 @@
 import QtQuick 2.2
 import Sailfish.Silica 1.0
+import "../components"
 
 Page {
     allowedOrientations: Orientation.All
@@ -8,7 +9,7 @@ Page {
         id: list
         anchors.fill: parent
         model: controller.logLines
-        header: PageHeader { title: qsTr("Protokoll") }
+        header: IconHeader { title: qsTr("Protokoll"); icon: "text" }
 
         PullDownMenu {
             MenuItem {

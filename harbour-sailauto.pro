@@ -24,6 +24,7 @@ desktop {
     QMAKE_CXXFLAGS += -Wno-deprecated-declarations
 } else {
     CONFIG += sailfishapp
+    HEADERS += src/ui/mdiprovider.h
     desktopfile.files = harbour-sailauto.desktop
     desktopfile.path = /usr/share/applications
     INSTALLS += desktopfile
@@ -54,6 +55,7 @@ desktop {
 }
 
 HEADERS += \
+    src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/nav/speedlimit.h \
     src/nav/traffic.h \
@@ -88,6 +90,7 @@ HEADERS += \
     src/controller.h
 
 SOURCES += \
+    src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
     src/nav/speedlimit.cpp \
     src/nav/traffic.cpp \
@@ -128,6 +131,9 @@ DISTFILES += \
     qml/pages/AppsPage.qml \
     qml/pages/DestinationsPage.qml \
     qml/cover/CoverPage.qml \
+    qml/components/IconSwitch.qml \
+    qml/components/IconSection.qml \
+    qml/components/IconHeader.qml \
     rpm/harbour-sailauto.spec \
     tools/hu_sim.py \
     tools/aoa-gadget.sh \
