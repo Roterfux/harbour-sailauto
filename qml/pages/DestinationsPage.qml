@@ -82,6 +82,17 @@ Page {
                 }
                 onCurrentIndexChanged: controller.setSetting("map/range", currentIndex - 1)
             }
+            ComboBox {
+                visible: controller.mapEnabled
+                label: qsTr("Kartendetails")
+                description: qsTr("Schlicht: nur Straßen, Wasser und Grün, keine Gebäude und Wege")
+                currentIndex: controller.setting("map/detail", 0)
+                menu: ContextMenu {
+                    MenuItem { text: qsTr("Schlicht") }
+                    MenuItem { text: qsTr("Ausführlich") }
+                }
+                onCurrentIndexChanged: controller.setSetting("map/detail", currentIndex)
+            }
             TextSwitch {
                 visible: controller.mapEnabled
                 text: qsTr("Karte entlang der Route vorladen")

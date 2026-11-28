@@ -63,6 +63,7 @@ public:
     void setRange(int r) { if (r != m_range) { m_range = r; m_canvasDirty = true; updateZoom(true); } }
     void setSmooth(bool on) { m_smooth = on; }
     void setAnisotropic(bool on) { m_anisoOn = on; }
+    void setMinimal(bool on) { if (on != m_vm.minimal()) { m_vm.setMinimal(on); m_canvasDirty = true; } }
     // Areas covered by buttons/cards (map coordinates): no names there
     void setCovered(const QVector<QRectF> &rects) { m_covered = rects; }
 

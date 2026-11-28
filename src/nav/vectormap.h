@@ -30,6 +30,9 @@ public:
     static const int kMaxDataZoom = 14; // OpenMapTiles tiles stop at z14, higher zooms scale them
 
     void setNight(bool night) { m_night = night; }
+    // Minimal: streets first; no buildings, land use, paths, rails, small names
+    void setMinimal(bool on) { m_minimal = on; }
+    bool minimal() const { return m_minimal; }
     // Data tiles (zoom kMaxDataZoom or lower)
     void insert(int z, int x, int y, const QSharedPointer<VectorTile> &tile);
     bool has(int z, int x, int y) const { return m_tiles.contains(key(z, x, y)); }
@@ -41,7 +44,7 @@ public:
     struct Labels { QVector<LabelLine> lines; QVector<LabelPoint> points; };
     struct Src { QSharedPointer<VectorTile> tile; QTransform tr; };
     // Everything needed to draw one canvas; draw() may run in another thread.
-    struct Job { QVector<Src> srcs; int z = 0, cx0 = 0, cy0 = 0, grid = 0; bool night = false; };
+    struct Job { QVector<Src> srcs; int z = 0, cx0 = 0, cy0 = 0, grid = 0; bool night = false, minimal = false; };
 
     // Canvas = grid x grid tiles of 256 px at display zoom z, top-left tile
     // cx0/cy0. Data tiles still missing go to *missing (z, x, y).
@@ -63,6 +66,7 @@ private:
     static QString key(int z, int x, int y) { return QStringLiteral("%1/%2/%3").arg(z).arg(x).arg(y); }
     QHash<QString, QSharedPointer<VectorTile>> m_tiles;
     bool m_night = false;
+    bool m_minimal = true;
     QVector<LabelLine> m_lines;
     QVector<LabelPoint> m_points;
 };

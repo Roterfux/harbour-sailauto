@@ -575,7 +575,7 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
             const Out o = watcher->result();
             watcher->deleteLater();
             m_canvasBusy = false;
-            if (o.job.night != m_night) { m_canvasDirty = true; return; }
+            if (o.job.night != m_night || o.job.minimal != m_vm.minimal()) { m_canvasDirty = true; return; }
             m_canvas = o.img;
             m_vm.setLabels(o.labels);
             m_canvasZ = o.job.z;

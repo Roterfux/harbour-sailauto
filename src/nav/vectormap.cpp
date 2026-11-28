@@ -141,6 +141,7 @@ VectorMap::Job VectorMap::prepare(int z, int cx0, int cy0, int grid, QVector<QVe
     job.cy0 = cy0;
     job.grid = grid;
     job.night = m_night;
+    job.minimal = m_minimal;
     const int dz = qMin(z, kMaxDataZoom);
     const int f = 1 << (z - dz); // display tiles per data tile (per axis)
     const int n = 1 << dz;
@@ -181,7 +182,13 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
     QVector<LabelPoint> &points = labels.points;
     const int z = job.z, grid = job.grid;
     const bool night = job.night;
+    const bool minimal = job.minimal;
     const QVector<Src> &srcs = job.srcs;
+    // Minimal: only water and green areas (muted), the streets carry the map
+    static const QSet<QString> minimalAreas = {
+        QStringLiteral("wood"), QStringLiteral("forest"), QStringLiteral("grass"), QStringLiteral("meadow"),
+        QStringLiteral("park"), QStringLiteral("garden"), QStringLiteral("cemetery"), QStringLiteral("glacier"),
+        QStringLiteral("ice")};
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     const double zoomScale = std::pow(1.55, z - 16); // line widths grow with zoom, but not 2x per level
@@ -206,8 +213,12 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
             QPolygonF poly;
             for (const VtFeature &ft : l->features) {
                 if (ft.type != VtFeature::Polygon) continue;
-                const QColor c = areaColor(ln, ft.str("class").isEmpty() ? ft.str("subclass") : ft.str("class"), night);
+                const QString cls = ft.str("class").isEmpty() ? ft.str("subclass") : ft.str("class");
+                if (minimal && ln != QLatin1String("water") && ln != QLatin1String("park") && !minimalAreas.contains(cls)) continue;
+                QColor c = areaColor(ln, cls, night);
                 if (!c.isValid()) continue;
+                if (minimal && ln != QLatin1String("water")) // muted green, close to the background
+                    c = night ? QColor(0x1e, 0x27, 0x24) : QColor(0xdd, 0xe9, 0xd0);
                 p.setPen(Qt::NoPen);
                 p.setBrush(c);
                 if (ft.parts.size() == 1) {
@@ -249,10 +260,13 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(w, 5 * zoomScale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         for (const QPolygonF &pl : big) p.drawPolyline(pl);
-        p.setPen(QPen(w, 1.8 * zoomScale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        for (const QPolygonF &pl : small) p.drawPolyline(pl);
+        if (!minimal) {
+            p.setPen(QPen(w, 1.8 * zoomScale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            for (const QPolygonF &pl : small) p.drawPolyline(pl);
+        }
     }
-    fillLayer("building", 15); p.setRenderHint(QPainter::Antialiasing);
+    if (!minimal) fillLayer("building", 15);
+    p.setRenderHint(QPainter::Antialiasing);
 
     // Roads: tunnels faint, then normal, then bridges; per level casings first,
     // then fills, lower classes below higher ones.
@@ -268,8 +282,14 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                 const int lv = br == QLatin1String("tunnel") ? 0 : br == QLatin1String("bridge") ? 2 : 1;
                 if (lv != level) continue;
                 const QString cls = ft.str("class");
-                const RoadStyle st = roadStyle(cls, night);
+                RoadStyle st = roadStyle(cls, night);
                 if (st.order < 0) continue;
+                if (minimal) {
+                    if (st.dashed) continue; // paths, tracks, rails
+                    if (cls == QLatin1String("service") || cls == QLatin1String("raceway")) st.width *= 0.8;
+                    else if (st.order >= 5) st.width *= 1.15; // main roads a bit bolder
+                    if (!night && st.casing.isValid()) st.casing = st.casing.darker(112); // clearer edges
+                }
                 const bool ramp = ft.tags.value(QStringLiteral("ramp")).toInt() == 1;
                 const QString bk = cls + (ramp ? QStringLiteral("/r") : QString());
                 Bucket &b = buckets[bk];
@@ -318,6 +338,7 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                 const QString cls = ft.str("class");
                 const int rank = roadRank(cls);
                 if (rank < 2 && cls != QLatin1String("path")) continue;
+                if (job.minimal && rank < 4) continue; // no names of paths, tracks, service roads
                 const QString name = pickName(ft), ref = ft.str("ref");
                 for (const QVector<QPoint> &line : ft.parts) {
                     QPolygonF poly;
@@ -337,6 +358,7 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                     {QStringLiteral("suburb"), 62}, {QStringLiteral("hamlet"), 45}, {QStringLiteral("quarter"), 40},
                     {QStringLiteral("neighbourhood"), 35}, {QStringLiteral("isolated_dwelling"), 20}, {QStringLiteral("locality"), 20}};
                 if (!pr.contains(cls)) continue;
+                if (job.minimal && pr.value(cls) < 45) continue; // no quarters / neighbourhoods
                 seenPoint.insert(name);
                 const int prio = pr.value(cls);
                 points.append({name, s.tr.map(QPointF(ft.parts.first().first())), prio,

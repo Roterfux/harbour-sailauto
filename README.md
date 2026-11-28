@@ -241,6 +241,11 @@ Ab 0.26.0: Spurempfehlung unter dem Abbiegehinweis (Spuren aus OpenStreetMap
 `turn:lanes`, von Valhalla im OSRM-Format geholt; zu nehmende Spuren kräftig,
 andere blass; ab 1,5 km vor dem Abbiegen). Stau-Zeitverlust (TomTom) steckt in
 Restzeit und Ankunft, „+5 min Stau“ in Orange.
+Ab 0.30.0: Karte „Schlicht“ (Standard, in „Ziele“ → „Kartendetails“): nur
+Straßen, Wasser und Grün; keine Gebäude, Flächen, Wege, Bahngleise, kleinen
+Bäche und Namen kleiner Wege/Viertel. Hauptstraßen etwas breiter, Ränder
+deutlicher. „Ausführlich“ = alles wie bisher.
+
 Ab 0.22.1: Karte offline. Vektorkacheln von OpenFreeMap bleiben am Telefon
 (`~/.cache/harbour-sailauto/vt`, höchstens 400 MB, älteste fliegen zuerst). Bei
 Routenstart wird die ganze Strecke vorgeladen (Einstellung „Karte entlang der
