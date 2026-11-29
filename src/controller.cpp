@@ -184,6 +184,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         const GeoResult g = m_geoResults[i];
         if (m_ownNavEnabled) {
             m_ownNav.setDestination(g.title, g.lat, g.lon);
+            m_tripLog.destination(g.title);
             if (m_parked.valid && !m_carFix.valid && !m_phonePosLogged) // no live position yet
                 m_ownNav.updatePosition(m_parked.lat, m_parked.lon, -1, -1);
             return;
@@ -261,6 +262,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_tb, &TuneBridgeSource::log, this, &Controller::appendLog);
     connect(&m_own, &OwnPlayer::log, this, &Controller::appendLog);
     connect(&m_appSources, &AppSources::log, this, &Controller::appendLog);
+    connect(&m_tripLog, &TripLog::log, this, &Controller::appendLog);
+    connect(&m_tripLog, &TripLog::changed, this, &Controller::tripsChanged);
     connect(&m_appSources, &AppSources::podcastsLoaded, this, [this]() {
         m_pcLenTitle.clear(); // look the playing episode up again
         if (m_pcLookupOnly) { // loaded only for the episode length: show nothing
@@ -789,6 +792,7 @@ QString Controller::parkedTime() const
 void Controller::onCarLocation(double lat, double lon, double acc, double bearing, double speed)
 {
     m_carFixClock.start();
+    m_tripLog.position(lat, lon);
     positionForNav(lat, lon, bearing, speed);
     if (m_mapEnabled) m_map.updateFix(lat, lon, bearing, speed);
     if (m_weatherEnabled) m_weather.setPosition(lat, lon);
@@ -966,6 +970,7 @@ void Controller::startPhonePosition()
         const double speed = info.hasAttribute(QGeoPositionInfo::GroundSpeed) ? info.attribute(QGeoPositionInfo::GroundSpeed) : -1;
         if (m_mapEnabled) m_map.updateFix(c.latitude(), c.longitude(), dir, speed);
         if (m_weatherEnabled) m_weather.setPosition(c.latitude(), c.longitude());
+        m_tripLog.position(c.latitude(), c.longitude());
         positionForNav(c.latitude(), c.longitude(), dir, speed);
     });
     m_phonePos->startUpdates();
@@ -1856,7 +1861,12 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
                           : QStringLiteral("Fahrstatus: fährt (Einschränkungen %1)").arg(st));
         updateParked();
     });
-    connect(m_session, &aap::Session::speedChanged, this, [this](double mps) { m_map.setCarSpeed(mps); });
+    connect(m_session, &aap::Session::speedChanged, this, [this](double mps) {
+        m_map.setCarSpeed(mps);
+        m_tripLog.speed(mps);
+    });
+    m_tripLog.setEnabled(QSettings().value(QStringLiteral("trips/enabled"), true).toBool());
+    m_tripLog.begin();
     connect(m_session, &aap::Session::gyroChanged, this, [this](double, double, double z) { m_map.setGyro(z); });
     connect(m_session, &aap::Session::satellitesChanged, this, [this](int inUse, int inView) {
         m_map.setSatellites(inUse, inView);
@@ -2077,6 +2087,7 @@ void Controller::onSessionClosed(const QString &reason)
         m_own.stop();
     }
     if (m_carFix.valid) saveParked(m_carFix, true);
+    m_tripLog.end();
     m_carFix = Fix();
     // Fresh audio state for the next connection
     m_carAudioOn = false;
@@ -2221,4 +2232,11 @@ qint64 Controller::podcastLengthMs(const QString &title)
     if (best)
         appendLog(QStringLiteral("Podcast: Länge aus dem Feed %1:%2 (geschätzt)").arg(best / 60).arg(best % 60, 2, 10, QLatin1Char('0')));
     return m_pcLenMs;
+}
+
+QString Controller::exportTrips()
+{
+    QString err;
+    const QString file = m_tripLog.exportCsv(&err);
+    return file.isEmpty() ? QStringLiteral("Fehler: ") + err : file;
 }

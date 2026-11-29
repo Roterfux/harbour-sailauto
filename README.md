@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.35.0 – Fahrten**: Pull-down „Fahrten“ in der App. Jede Verbindung mit dem
+Auto ist eine Fahrt (Abbruch und Neuverbindung innerhalb 5 min = dieselbe
+Fahrt): Datum, Uhrzeit von–bis, Start → Ziel (Straße, Ort), km (Radtempo des
+Autos, ohne Sensor GPS), Fahrzeit, Ø- und Höchsttempo; oben Summe der letzten
+7/30 Tage. Pull-down „Als CSV speichern“ (`~/Documents/SailAuto/fahrten.csv`,
+für Excel/LibreOffice) und „Alle Fahrten löschen“. Schalter „Fahrten
+aufzeichnen“ (Standard an). Gespeichert nur am Telefon (`trips.json`, höchstens
+500 Fahrten); für die Straßennamen gehen Start- und Endpunkt an Photon (wie bei
+der Zielsuche), im Protokoll stehen keine Koordinaten.
+
 **0.34.0**: Sailcast meldet keine Länge: SailAuto sucht die Folge (Titel) in
 den Feeds deiner Abos und nimmt `itunes:duration` → Fortschrittsbalken und
 „noch ca. 39:23“ (geschätzt; Werbung/Intro kann abweichen). Die Feeds werden

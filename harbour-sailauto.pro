@@ -55,6 +55,7 @@ desktop {
 }
 
 HEADERS += \
+    src/trips/triplog.h \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/nav/speedlimit.h \
@@ -90,6 +91,7 @@ HEADERS += \
     src/controller.h
 
 SOURCES += \
+    src/trips/triplog.cpp \
     src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
     src/nav/speedlimit.cpp \
@@ -131,6 +133,7 @@ DISTFILES += \
     qml/pages/AppsPage.qml \
     qml/pages/DestinationsPage.qml \
     qml/cover/CoverPage.qml \
+    qml/pages/TripsPage.qml \
     qml/components/IconSwitch.qml \
     qml/components/IconSection.qml \
     qml/components/IconHeader.qml \

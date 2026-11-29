@@ -24,6 +24,7 @@
 #include "weather/weather.h"
 #include "video/carscreen.h"
 #include "video/h264encoder.h"
+#include "trips/triplog.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -85,6 +86,10 @@ public:
     Q_INVOKABLE void stopListening();
     Q_INVOKABLE void disconnectHeadUnit();
     Q_INVOKABLE void clearLog();
+    // Trip log for the phone page "Fahrten"
+    Q_INVOKABLE QVariantList trips() const { return m_tripLog.trips(); }
+    Q_INVOKABLE QString exportTrips();
+    Q_INVOKABLE void clearTrips() { m_tripLog.clear(); }
     // Simple settings for the settings page (stored in QSettings, applied at once):
     // map/marker 0 car 1 arrow, map/range -1 near 0 normal 1 far, map/smooth, power/save
     Q_INVOKABLE QVariant setting(const QString &key, const QVariant &fallback) const;
@@ -148,6 +153,7 @@ public:
     double kbps() const { return m_kbps; }
 
 signals:
+    void tripsChanged();
     void listeningChanged();
     void statusChanged();
     void logChanged();
@@ -260,6 +266,7 @@ private:
     // Music list in the car: own sources (radio, files) + the player's lists
     OwnPlayer m_own;
     AppSources m_appSources;
+    TripLog m_tripLog;
     TuneBridgeSource m_tb;
     QVector<QueueItem> m_tbQueue;   // shown TuneBridge songs (playable ones)
     QString m_tbListName;
