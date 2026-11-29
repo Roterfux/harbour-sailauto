@@ -254,6 +254,10 @@ private:
     QString tuneBridgeControl() const; // its MPRIS service if it takes "tunebridge:" URIs, else empty
     QString m_tbUriBase;               // "tunebridge:list?kind=..&id=.." or "tunebridge:play?source=search"
     QTimer *m_tbSearchPoll = nullptr;
+    // List not on the phone yet: TuneBridge loads it (tunebridge:fetch), we wait for its file
+    QTimer *m_tbListPoll = nullptr;
+    QString m_tbWaitKind, m_tbWaitId, m_tbWaitName;
+    qint64 m_tbWaitSince = 0;
     QString m_tbSearchQuery;
     qint64 m_tbSearchSince = 0;
     struct BrowseItem { QString kind, value, title, sub; };

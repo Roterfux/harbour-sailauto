@@ -115,6 +115,10 @@ private:
     // Tiles
     QHash<QString, QImage> m_tiles;          // key -> 256 px tile
     QSet<QString> m_pending;
+    QVector<QVector<int>> m_missing;         // data tiles the last canvas lacked
+    QElapsedTimer m_missingClock;           // re-asks for them now and then
+    int m_texFails = 0;                     // GPU texture uploads that went wrong in a row
+    static void abortLater(QNetworkReply *r); // a hanging request must not block the map
     QHash<QString, qint64> m_failed;          // key -> ms when failed
     int m_zoom = 16;
     QString m_lastError;

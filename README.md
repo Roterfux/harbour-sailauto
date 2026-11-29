@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.32.0**: Leiste breiter (104 px), größere Schrift in Leiste und Karten.
+Karte: hängende Kachel-Anfragen brechen nach 15 s ab (blockierten sonst alle
+weiteren), fehlende Kacheln werden alle 5 s neu angefragt (auch im Stand),
+beim Herauszoomen springen die gespeicherten z14-Kacheln ein, und eine
+fehlgeschlagene GPU-Textur (zeigte schwarz) wird erkannt: dann CPU, nach 3
+Fehlern für immer. TuneBridge: noch nie geöffnete Liste → SailAuto bittet
+TuneBridge per `tunebridge:fetch` um die Liste und zeigt die Songs, sobald
+sie da sind („Abspielen“ geht sofort); braucht TuneBridge mit Auto-Steuerung
+(siehe `docs/tunebridge-carlink.md`).
+
 **Icons (ab 0.31.0)**: alle Knöpfe im Auto mit Symbolen (Musik, Blättern,
 Telefon-Reiter, Anrufe, Lautstärke, Info, Banner), dazu in der App am Telefon
 Symbole an Seitenköpfen, Abschnitten und Schaltern. Symbole: Material Design

@@ -27,6 +27,7 @@ Amber.Mpris kann das schon.
    | `tunebridge:list?kind=K&id=I&start=N` | Liste laden wie beim Antippen auf der Startseite (`kind` wie in `library()`: `saved`, `favs`, `recent`, `liked`, `playlist`, `album`; `id` leer bei saved/favs/recent), dann ab Song `N` (0-basiert) abspielen. Ohne Spotify: die am Telefon gespeicherte Kopie (`list-<kind>-<id>.json`). |
    | `tunebridge:search?q=TEXT` | Online suchen (wie die Suchseite, `backend.search`), Ergebnis merken und **nach** `car-search.json` im Datenordner schreiben (siehe unten). Nicht abspielen. |
    | `tunebridge:play?source=search&start=N` | Die gemerkte Suche ab Song `N` als Warteschlange abspielen. |
+   | `tunebridge:fetch?kind=K&id=I` | (ab SailAuto 0.32) Liste laden wie beim Öffnen (Spotify), **nicht** abspielen, und die Kopie `list-<kind>-<id>.json` schreiben wie sonst beim Öffnen. SailAuto wartet bis 25 s darauf und zeigt dann die Songs. Für Listen, die am Telefon noch nie geöffnet wurden. |
 
    Unbekanntes einfach ignorieren.
 

@@ -126,8 +126,13 @@ void VectorMap::prune(int z, int x, int y, int keep)
 {
     if (m_tiles.size() <= 40) return;
     for (auto it = m_tiles.begin(); it != m_tiles.end();) {
+        // Neighbouring zoom levels stay too (stand-ins while a level loads)
         const QStringList k = it.key().split(QLatin1Char('/'));
-        const bool far = k.value(0).toInt() != z || qAbs(k.value(1).toInt() - x) > keep || qAbs(k.value(2).toInt() - y) > keep;
+        const int d = k.value(0).toInt() - z;
+        int kx = k.value(1).toInt(), ky = k.value(2).toInt();
+        if (d > 0) { kx >>= d; ky >>= d; }
+        else if (d < 0) { kx <<= -d; ky <<= -d; }
+        const bool far = qAbs(d) > 1 || qAbs(kx - x) > keep + 1 || qAbs(ky - y) > keep + 1;
         if (far) it = m_tiles.erase(it);
         else ++it;
     }
@@ -154,6 +159,21 @@ VectorMap::Job VectorMap::prepare(int z, int cx0, int cy0, int grid, QVector<QVe
             auto it = m_tiles.constFind(key(dz, wx, dy));
             if (it == m_tiles.constEnd()) {
                 if (missing) missing->append({dz, wx, dy});
+                // Meanwhile the four finer tiles, if there (route tiles are kept at z14)
+                if (dz < kMaxDataZoom) {
+                    for (int j = 0; j < 2; ++j)
+                        for (int i = 0; i < 2; ++i) {
+                            auto c = m_tiles.constFind(key(dz + 1, wx * 2 + i, dy * 2 + j));
+                            if (c == m_tiles.constEnd()) continue;
+                            const VtLayer *any = (*c)->layers.isEmpty() ? nullptr : &*(*c)->layers.constBegin();
+                            const int extent = any ? any->extent : 4096;
+                            const double half = f / 2.0;
+                            QTransform tr;
+                            tr.translate((dx * f + i * half - cx0) * kTile, (dy * f + j * half - cy0) * kTile);
+                            tr.scale(kTile * half / extent, kTile * half / extent);
+                            job.srcs.append({*c, tr});
+                        }
+                }
                 continue;
             }
             const VtLayer *any = (*it)->layers.isEmpty() ? nullptr : &*(*it)->layers.constBegin();

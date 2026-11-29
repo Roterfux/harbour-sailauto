@@ -24,6 +24,7 @@
 #include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
 #include <QOpenGLTexture>
+#include <QTimer>
 #include <QVector2D>
 #include <QPolygonF>
 #include <QStandardPaths>
@@ -308,6 +309,15 @@ void MapView::requestVector(int z, int x, int y)
     QNetworkReply *r = m_net->get(req);
     r->setProperty("key", key);
     m_pending.insert(key);
+    abortLater(r);
+}
+
+// No answer within 15 s: give up (frees the slot, retried later)
+void MapView::abortLater(QNetworkReply *r)
+{
+    QTimer::singleShot(15000, r, [r]() {
+        if (r->isRunning()) r->abort();
+    });
 }
 
 QString MapView::storePath(int z, int x, int y)
@@ -372,6 +382,7 @@ void MapView::startPrefetch()
         req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
         ++m_prefetchRunning;
         QNetworkReply *r = m_prefetchNet->get(req);
+        abortLater(r);
         connect(r, &QNetworkReply::finished, this, [this, r, t]() {
             r->deleteLater();
             --m_prefetchRunning;
@@ -503,6 +514,7 @@ void MapView::request(int z, int x, int y)
     QNetworkReply *r = m_net->get(req);
     r->setProperty("key", key);
     m_pending.insert(key);
+    abortLater(r);
 }
 
 void MapView::onReply(QNetworkReply *reply)
@@ -565,7 +577,17 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
         std::sort(missing.begin(), missing.end(), [&](const QVector<int> &a, const QVector<int> &b) {
             return qAbs(a[1] + 0.5 - cxD) + qAbs(a[2] + 0.5 - cyD) < qAbs(b[1] + 0.5 - cxD) + qAbs(b[2] + 0.5 - cyD);
         });
-        for (const QVector<int> &m : missing) requestVector(m[0], m[1], m[2]);
+        for (const QVector<int> &m : missing) {
+            requestVector(m[0], m[1], m[2]);
+            // Coarser level missing: the finer tiles kept on the phone stand in
+            if (m[0] < VectorMap::kMaxDataZoom)
+                for (int j = 0; j < 2; ++j)
+                    for (int i = 0; i < 2; ++i)
+                        if (QFile::exists(storePath(m[0] + 1, m[1] * 2 + i, m[2] * 2 + j)))
+                            requestVector(m[0] + 1, m[1] * 2 + i, m[2] * 2 + j);
+        }
+        m_missing = missing;
+        m_missingClock.start();
         if (job.srcs.isEmpty() && !m_canvas.isNull() && m_canvasZ == z) { m_canvasDirty = false; return; }
         m_canvasBusy = true;
         m_canvasDirty = false;
@@ -676,6 +698,15 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     const int ctx = int(car.x() / kTile), cty = int(car.y() / kTile);
     if (m_canvasDirty || z != m_canvasZ || ctx - kGrid / 2 != m_canvasX || cty - kGrid / 2 != m_canvasY)
         rebuildCanvas(z, ctx, cty);
+    else if (!m_missing.isEmpty() && m_missingClock.isValid() && m_missingClock.elapsed() > 5000) {
+        // Tiles that did not come (no network, timeout): ask again, the canvas
+        // is redrawn as soon as one arrives
+        m_missingClock.start();
+        QVector<QVector<int>> still;
+        for (const QVector<int> &m : m_missing)
+            if (!m_vm.has(m[0], m[1], m[2])) { requestVector(m[0], m[1], m[2]); still << m; }
+        m_missing = still;
+    }
     // The vector canvas is drawn in the background: until the new one is there,
     // show the old one (maybe another zoom) at the right place.
     const int cz = m_canvasZ > 0 ? m_canvasZ : z;
@@ -973,8 +1004,26 @@ bool MapView::drawCanvasGL(QPainter &p, const QTransform &m, const QRectF &clipD
         const QSurfaceFormat fmt = ctx->format();
         const bool npotMips = !ctx->isOpenGLES() || fmt.majorVersion() >= 3 || ctx->hasExtension("GL_OES_texture_npot");
         delete m_tex;
-        m_tex = new QOpenGLTexture(m_canvas.convertToFormat(QImage::Format_RGBA8888),
-                                   npotMips ? QOpenGLTexture::GenerateMipMaps : QOpenGLTexture::DontGenerateMipMaps);
+        m_tex = nullptr;
+        while (f->glGetError() != GL_NO_ERROR) {} // only our own errors count below
+        const QImage rgba = m_canvas.convertToFormat(QImage::Format_RGBA8888);
+        if (!rgba.isNull())
+            m_tex = new QOpenGLTexture(rgba, npotMips ? QOpenGLTexture::GenerateMipMaps : QOpenGLTexture::DontGenerateMipMaps);
+        const GLenum err = f->glGetError();
+        if (!m_tex || !m_tex->isCreated() || err != GL_NO_ERROR) {
+            // Upload failed (memory?): a broken texture shows black. Draw this
+            // frame with the CPU and try again; after 3 failures for good.
+            delete m_tex;
+            m_tex = nullptr;
+            m_texKey = -1;
+            if (++m_texFails >= 3) {
+                m_glFailed = true;
+                emit log(QStringLiteral("Karte: GPU-Textur geht nicht (Fehler 0x%1), zeichne die Karte mit der CPU").arg(err, 0, 16));
+            }
+            p.endNativePainting();
+            return false;
+        }
+        m_texFails = 0;
         m_tex->setMinificationFilter(npotMips ? QOpenGLTexture::LinearMipMapLinear : QOpenGLTexture::Linear);
         m_tex->setMagnificationFilter(QOpenGLTexture::Linear);
         m_tex->setWrapMode(QOpenGLTexture::ClampToEdge);

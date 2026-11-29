@@ -87,15 +87,15 @@ void CarScreen::layout()
 {
     const int h = m_safe.height();
     // Strip on the driver side (left), about 84 px on 800x480
-    const int rw = qMax(64, qMin(m_safe.width() / 9, h * 84 / 480));
+    const int rw = qMax(76, qMin(m_safe.width() * 2 / 15, h * 104 / 480));
     m_rail = QRect(m_safe.left(), m_safe.top(), rw, h);
     m_area = m_safe.adjusted(rw, 0, 0, 0);
     const int pad = padding();
     m_body = m_area.adjusted(pad, pad, -pad, -pad);
     m_railItems.clear();
     const Page pages[] = {Home, Navigation, Music, Phone, Apps};
-    const int itemW = rw * 68 / 84, itemH = h * 56 / 480, gap = h * 4 / 480;
-    const int top = m_safe.top() + h * 76 / 480;
+    const int itemW = rw * 88 / 104, itemH = h * 58 / 480, gap = h * 2 / 480;
+    const int top = m_safe.top() + h * 78 / 480;
     for (int i = 0; i < 5; ++i)
         m_railItems.append({QRect(m_rail.left() + (rw - itemW) / 2, top + i * (itemH + gap), itemW, itemH), pages[i]});
     m_statusRect = QRect(m_rail.left(), m_safe.top(), rw, top - m_safe.top() - gap);
@@ -1805,13 +1805,13 @@ void CarScreen::drawRail(QPainter &p)
     p.fillRect(m_rail, railColor(lightUi(), c.bg));
     QFont f = p.font();
     // Clock and phone status (tap: Info)
-    f.setPixelSize(h * 22 / 480);
+    f.setPixelSize(h * 28 / 480);
     f.setBold(true);
     p.setFont(f);
     p.setPen(c.text);
-    p.drawText(QRect(m_rail.left(), m_safe.top() + h * 8 / 480, m_rail.width(), h * 32 / 480), Qt::AlignCenter,
+    p.drawText(QRect(m_rail.left(), m_safe.top() + h * 6 / 480, m_rail.width(), h * 38 / 480), Qt::AlignCenter,
                QTime::currentTime().toString(QStringLiteral("HH:mm")));
-    drawRailStatus(p, QRect(m_rail.left(), m_safe.top() + h * 42 / 480, m_rail.width(), h * 18 / 480));
+    drawRailStatus(p, QRect(m_rail.left(), m_safe.top() + h * 46 / 480, m_rail.width(), h * 22 / 480));
 
     // Pages
     static const char *icons[] = {"home", "map", "music", "phone", "apps"};
@@ -1824,15 +1824,15 @@ void CarScreen::drawRail(QPainter &p)
             p.setBrush(c.panelPressed);
             p.drawRoundedRect(it.rect, it.rect.height() / 4, it.rect.height() / 4);
         }
-        const int is = it.rect.height() * 26 / 56;
+        const int is = it.rect.height() * 30 / 58;
         const QColor col = on ? c.accent : c.dim;
-        drawMdi(p, QRectF(it.rect.center().x() - is / 2.0, it.rect.top() + it.rect.height() * 8 / 56, is, is),
+        drawMdi(p, QRectF(it.rect.center().x() - is / 2.0, it.rect.top() + it.rect.height() * 5 / 58, is, is),
                 QString::fromLatin1(icons[i]), col);
-        f.setPixelSize(qMax(9, h * 11 / 480));
+        f.setPixelSize(qMax(11, h * 14 / 480));
         f.setBold(true);
         p.setFont(f);
-        p.setPen(col);
-        p.drawText(QRect(it.rect.left(), it.rect.top() + it.rect.height() * 36 / 56, it.rect.width(), it.rect.height() * 16 / 56),
+        p.setPen(on ? c.accent : c.text);
+        p.drawText(QRect(it.rect.left(), it.rect.top() + it.rect.height() * 36 / 58, it.rect.width(), it.rect.height() * 20 / 58),
                    Qt::AlignCenter, QString::fromUtf8(names[i]));
     }
 
@@ -1846,13 +1846,13 @@ void CarScreen::drawRail(QPainter &p)
     else if (music) m_ctxKind = 2;
     else if (m_weather.valid && m_page != WeatherPage && !homeSplit) m_ctxKind = 3;
     if (!m_ctxKind) return;
-    const int cw = m_railItems.first().rect.width(), ch = h * 76 / 480;
+    const int cw = m_railItems.first().rect.width(), ch = h * 82 / 480;
     m_ctxRect = QRect(m_rail.left() + (m_rail.width() - cw) / 2, m_safe.bottom() - padding() - ch + 1, cw, ch);
     p.setPen(Qt::NoPen);
     p.setBrush(lightUi() ? c.bg : c.panel); // the light strip is white already
     p.drawRoundedRect(m_ctxRect, cw / 5, cw / 5);
     const QRect in = m_ctxRect.adjusted(cw / 10, ch / 12, -cw / 10, -ch / 12);
-    f.setPixelSize(h * 15 / 480);
+    f.setPixelSize(h * 18 / 480);
     f.setBold(true);
     p.setFont(f);
     p.setPen(c.text);
@@ -1880,7 +1880,7 @@ void CarScreen::drawRail(QPainter &p)
         const int pi = is / 2;
         drawMdi(p, QRectF(cr.center().x() - pi / 2.0, cr.center().y() - pi / 2.0, pi, pi),
                 m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), Qt::white);
-        f.setPixelSize(qMax(8, h * 10 / 480));
+        f.setPixelSize(qMax(9, h * 12 / 480));
         f.setBold(false);
         p.setFont(f);
         p.setPen(c.dim);
@@ -2055,13 +2055,13 @@ void CarScreen::drawHomeSplit(QPainter &p)
             }
             p.restore();
             const QRect tr(cr.right() + cp, cr.top(), in.right() - cr.right() - cp, cs);
-            f.setPixelSize(h * 17 / 480);
+            f.setPixelSize(h * 19 / 480);
             f.setBold(true);
             p.setFont(f);
             p.setPen(c.text);
             drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 3 / 5), Qt::AlignLeft | Qt::AlignBottom | Qt::TextWordWrap,
                     m_title.isEmpty() ? m_player : m_title);
-            f.setPixelSize(h * 14 / 480);
+            f.setPixelSize(h * 16 / 480);
             f.setBold(false);
             p.setFont(f);
             p.setPen(c.dim);
@@ -2129,7 +2129,7 @@ void CarScreen::drawHomeSplit(QPainter &p)
             p.setPen(c.text);
             const int l1 = tr.height() * (rows == 2 ? 11 : 9) / 20;
             drawFit(p, QRect(tr.left(), tr.top(), tr.width(), l1), Qt::AlignLeft | Qt::AlignVCenter, m_nav.destEta);
-            f.setPixelSize(h * 13 / 480);
+            f.setPixelSize(h * 15 / 480);
             p.setFont(f);
             p.setPen(c.dim);
             const int l2 = (tr.height() - l1) / (rows - 1);
@@ -2151,7 +2151,7 @@ void CarScreen::drawHomeSplit(QPainter &p)
                 const int is = br.height() * 2 / 5;
                 drawMdi(p, QRectF(br.center().x() - is / 2.0, br.top() + br.height() / 7.0, is, is), QString::fromLatin1(bs[i].icon),
                         bs[i].on ? c.accent : c.dim);
-                f.setPixelSize(h * 14 / 480);
+                f.setPixelSize(h * 16 / 480);
                 f.setBold(true);
                 p.setFont(f);
                 p.setPen(bs[i].on ? c.text : c.dim);
@@ -2178,7 +2178,7 @@ void CarScreen::drawHomeSplit(QPainter &p)
             p.setPen(c.text);
             drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter,
                     QString::number(qRound(m_weather.temp)) + QStringLiteral("°"));
-            f.setPixelSize(h * 13 / 480);
+            f.setPixelSize(h * 15 / 480);
             p.setFont(f);
             p.setPen(c.dim);
             drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 11 / 20, tr.width(), tr.height() * 9 / 20), Qt::AlignLeft | Qt::AlignVCenter,
