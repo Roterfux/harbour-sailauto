@@ -146,7 +146,7 @@ Page {
             IconSection { text: qsTr("Anzeige im Auto"); icon: "night" }
             ComboBox {
                 label: qsTr("Aussehen")
-                description: qsTr("Automatisch: hell am Tag, dunkel bei Nacht (Lichtsensor des Autos)")
+                description: qsTr("Automatisch: hell am Tag, dunkel ab Sonnenuntergang (Sonnenstand am Ort); schaltet das Auto selbst um (Tunnel), gilt das auch")
                 currentIndex: controller.setting("ui/theme", 0)
                 menu: ContextMenu {
                     MenuItem { text: qsTr("Automatisch") }

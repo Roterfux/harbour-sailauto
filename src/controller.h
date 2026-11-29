@@ -236,6 +236,15 @@ private:
     QElapsedTimer m_navUsed;   // Pure Maps last had a route
     bool m_weatherEnabled = true;
     bool m_mapEnabled = false;
+    // Day / night: the car's night signal (only trusted once it has switched in
+    // this session) and the sun at the current position
+    bool m_carNight = false, m_carNightKnown = false;
+    int m_carNightChanges = 0;
+    double m_sunLat = 999, m_sunLon = 0;
+    int m_shownNight = -1;
+    QTimer m_dayNightTimer;
+    void updateDayNight();
+    static double sunElevation(double lat, double lon, const QDateTime &utc);
     QString m_home, m_work, m_pendingSearch;
     QStringList m_recentDest;
     void pushDestinations();

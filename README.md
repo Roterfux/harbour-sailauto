@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.33.0**: Hell/dunkel „Automatisch“ nach dem Sonnenstand am Ort (dunkel ab
+3° unter dem Horizont, jede Minute geprüft). Das Nachtsignal des Autos zählt
+zusätzlich, sobald es während der Fahrt wirklich umschaltet (Tunnel); ein Auto,
+das immer dasselbe meldet (z. B. Licht an), entscheidet nicht mehr allein. Die
+Karte folgt dem gewählten Aussehen („Immer hell“ = helle Karte). Im Protokoll:
+„Anzeige: hell/dunkel (Grund)“.
+
 **0.32.0**: Leiste breiter (104 px), größere Schrift in Leiste und Karten.
 Karte: hängende Kachel-Anfragen brechen nach 15 s ab (blockierten sonst alle
 weiteren), fehlende Kacheln werden alle 5 s neu angefragt (auch im Stand),

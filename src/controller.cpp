@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QRegExp>
 #include <QGeoPositionInfoSource>
+#include <QtMath>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusArgument>
@@ -114,6 +115,18 @@ Controller::Controller(QObject *parent) : QObject(parent)
         if (m_posSourceIndex <= QGeoPositionInfoSource::availableSources().size()) startPhonePosition();
         else appendLog(QStringLiteral("Telefon-GPS: keine Quelle liefert eine Position (Ortung an? Draußen?)"));
     });
+    // Day / night look: checked every minute (sun), at once on the car's signal
+    {
+        QSettings st;
+        if (st.contains(QStringLiteral("daynight/lat"))) {
+            m_sunLat = st.value(QStringLiteral("daynight/lat")).toDouble();
+            m_sunLon = st.value(QStringLiteral("daynight/lon")).toDouble();
+        }
+    }
+    m_dayNightTimer.setInterval(60000);
+    connect(&m_dayNightTimer, &QTimer::timeout, this, &Controller::updateDayNight);
+    m_dayNightTimer.start();
+    QTimer::singleShot(0, this, &Controller::updateDayNight);
     // Music apps not playing for 2 min while in the car: close them (saves battery).
     m_idleTimer.setInterval(qEnvironmentVariableIsSet("SAILAUTO_IDLE_MS") ? 2000 : 15000);
     connect(&m_idleTimer, &QTimer::timeout, this, [this]() {
@@ -977,6 +990,15 @@ void Controller::stopPhonePosition()
 
 void Controller::positionForNav(double lat, double lon, double bearing, double speed)
 {
+    if (qAbs(lat - m_sunLat) > 0.2 || qAbs(lon - m_sunLon) > 0.2) { // ~20 km: enough for the sun
+        const bool first = m_sunLat > 900;
+        m_sunLat = lat;
+        m_sunLon = lon;
+        QSettings st;
+        st.setValue(QStringLiteral("daynight/lat"), qRound(lat * 10) / 10.0); // rounded, only for sunrise/sunset
+        st.setValue(QStringLiteral("daynight/lon"), qRound(lon * 10) / 10.0);
+        if (first) updateDayNight();
+    }
     m_ownNav.updatePosition(lat, lon, bearing, speed);
     if (m_ownNav.active()) m_traffic.updatePosition(lat, lon);
     if (m_mapEnabled) m_speedLimit.updatePosition(lat, lon, speed);
@@ -1082,6 +1104,8 @@ void Controller::applySettings()
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
     m_screen.setTheme(st.value(QStringLiteral("ui/theme"), 0).toInt());
+    m_shownNight = -1;
+    updateDayNight();
     m_screen.setGpu(st.value(QStringLiteral("ui/gpu"), true).toBool());
     H264Encoder::setHardwareAllowed(st.value(QStringLiteral("video/hw"), true).toBool());
     m_traffic.setKey(st.value(QStringLiteral("traffic/key")).toString());
@@ -1797,9 +1821,12 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
         if (type == 3 && m_encoder.running()) startRouter();
     });
     connect(m_session, &aap::Session::nightModeChanged, this, [this](bool n) {
-        m_screen.setNight(n);
-        m_map.setNight(n);
-        appendLog(n ? QStringLiteral("Nachtmodus an") : QStringLiteral("Nachtmodus aus"));
+        if (m_carNightKnown && n != m_carNight) ++m_carNightChanges;
+        if (!m_carNightKnown || n != m_carNight)
+            appendLog(n ? QStringLiteral("Auto meldet: Nacht") : QStringLiteral("Auto meldet: Tag"));
+        m_carNight = n;
+        m_carNightKnown = true;
+        updateDayNight();
     });
     connect(m_session, &aap::Session::closed, this, &Controller::onSessionClosed);
     connect(m_session, &aap::Session::locationChanged, this, &Controller::onCarLocation);
@@ -2085,4 +2112,51 @@ void Controller::setStatus(const QString &s)
 {
     m_status = s;
     emit statusChanged();
+}
+
+// Sun height above the horizon in degrees (simple solar position, ~0.5 deg)
+double Controller::sunElevation(double lat, double lon, const QDateTime &utc)
+{
+    const double d = utc.toMSecsSinceEpoch() / 86400000.0 + 2440587.5 - 2451545.0; // days since J2000
+    const double rad = M_PI / 180.0;
+    const double g = (357.529 + 0.98560028 * d) * rad;
+    const double q = 280.459 + 0.98564736 * d;
+    const double L = (q + 1.915 * std::sin(g) + 0.020 * std::sin(2 * g)) * rad;
+    const double e = (23.439 - 0.00000036 * d) * rad;
+    const double ra = std::atan2(std::cos(e) * std::sin(L), std::cos(L)) / rad;
+    const double dec = std::asin(std::sin(e) * std::sin(L));
+    const double gmst = std::fmod(18.697374558 + 24.06570982441908 * d, 24.0);
+    const double lha = (gmst * 15.0 + lon - ra) * rad;
+    const double la = lat * rad;
+    return std::asin(std::sin(la) * std::sin(dec) + std::cos(la) * std::cos(dec) * std::cos(lha)) / rad;
+}
+
+// Dark look when the sun is down (civil dusk) at the car's position, or when
+// the car says night and its signal really switches (tunnel, dusk). A car that
+// always sends the same value (headlights on all day) does not decide alone.
+void Controller::updateDayNight()
+{
+    const int theme = QSettings().value(QStringLiteral("ui/theme"), 0).toInt();
+    bool night;
+    QString why;
+    if (m_sunLat < 900) {
+        const double el = sunElevation(m_sunLat, m_sunLon, QDateTime::currentDateTimeUtc());
+        night = el < -3.0;
+        why = QStringLiteral("Sonne %1°").arg(qRound(el));
+        if (!night && m_carNightChanges > 0 && m_carNight) {
+            night = true;
+            why = QStringLiteral("Auto meldet Nacht");
+        }
+    } else {
+        night = m_carNight;
+        why = m_carNightKnown ? QStringLiteral("Auto") : QStringLiteral("noch keine Position");
+    }
+    const bool dark = theme == 2 || (theme == 0 && night);
+    m_screen.setNight(night);
+    m_map.setNight(theme == 0 ? night : theme == 2);
+    if (int(dark) != m_shownNight) {
+        if (m_shownNight >= 0 || m_session)
+            appendLog(QStringLiteral("Anzeige: %1 (%2)").arg(dark ? QStringLiteral("dunkel") : QStringLiteral("hell"), why));
+        m_shownNight = dark;
+    }
 }
