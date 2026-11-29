@@ -83,6 +83,9 @@ public:
     void setNowPlaying(bool hasPlayer, const QString &player, const QString &title, const QString &artist,
                        const QString &album, const QImage &art, bool playing, qint64 posMs, qint64 lenMs);
 
+    // Length only estimated (podcast feed): remaining time with "≈"
+    void setLengthEstimated(bool on) { m_lenEstimated = on; }
+
     // action: 0 press, 1 release, 2 drag (AAP TouchAction)
     void touch(int action, int x, int y);
 
@@ -249,6 +252,7 @@ private:
     QString m_player, m_title, m_artist, m_album;
     QImage m_art;
     qint64 m_posMs = 0, m_lenMs = 0;
+    bool m_lenEstimated = false;
     QElapsedTimer m_posClock;
     bool m_playing = false;
     int m_pressedTile = -1;

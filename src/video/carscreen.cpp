@@ -2391,7 +2391,8 @@ void CarScreen::drawPage(QPainter &p)
                 const QRect tr(bar2.left(), bar2.bottom() + 4, bar2.width(), bar / 2);
                 p.drawText(tr, Qt::AlignLeft | Qt::AlignTop, fmt(pos));
                 if (m_lenMs > 0)
-                    p.drawText(tr, Qt::AlignRight | Qt::AlignTop, QStringLiteral("-") + fmt(m_lenMs - pos));
+                    p.drawText(tr, Qt::AlignRight | Qt::AlignTop,
+                               (m_lenEstimated ? QStringLiteral("noch ca. ") : QStringLiteral("-")) + fmt(m_lenMs - pos));
             }
         }
         drawRound(m_prevButton, false);

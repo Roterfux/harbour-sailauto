@@ -262,6 +262,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_own, &OwnPlayer::log, this, &Controller::appendLog);
     connect(&m_appSources, &AppSources::log, this, &Controller::appendLog);
     connect(&m_appSources, &AppSources::podcastsLoaded, this, [this]() {
+        m_pcLenTitle.clear(); // look the playing episode up again
+        if (m_pcLookupOnly) { // loaded only for the episode length: show nothing
+            m_pcLookupOnly = false;
+            pushNowPlaying();
+            return;
+        }
         QVector<BrowseItem> items;
         const QVector<Podcast> &pcs = m_appSources.podcasts();
         for (int k = 0; k < pcs.size(); ++k)
@@ -322,8 +328,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_phoneStatus, &PhoneStatus::log, this, &Controller::appendLog);
     connect(&m_mpris, &MprisClient::changed, this, [this]() {
         if (m_mpris.showingPreferred()) m_screen.hideLoading();
-        m_screen.setNowPlaying(m_mpris.hasPlayer(), m_mpris.playerName(), m_mpris.title(), m_mpris.artist(),
-                               m_mpris.album(), m_mpris.art(), m_mpris.playing(), m_mpris.positionMs(), m_mpris.lengthMs());
+        pushNowPlaying();
     });
     connect(&m_screen, &CarScreen::mediaCommand, this, &Controller::onMediaCommand);
     connect(&m_screen, &CarScreen::mediaSeek, &m_mpris, &MprisClient::seekToFraction);
@@ -1334,9 +1339,20 @@ void Controller::showBrowseRoot()
             others.append(search);
         }
     }
-    if (AppSources::sailcastInstalled())
-        add({QStringLiteral("sailcast"), QString(), QStringLiteral("Sailcast: Podcasts"), QStringLiteral("deine Abos mit Folgen")},
-            QStringLiteral("sailcast"));
+    if (AppSources::sailcastInstalled()) {
+        const QVector<Podcast> &pcs = m_appSources.podcasts();
+        if (cur.contains(QLatin1String("sailcast"), Qt::CaseInsensitive) && !pcs.isEmpty()) {
+            // Sailcast plays and its feeds are read: the subscriptions right here
+            for (int k = 0; k < pcs.size(); ++k)
+                if (pcs[k].error.isEmpty() && !pcs[k].episodes.isEmpty())
+                    mine.append({QStringLiteral("podcast"), QString::number(k), pcs[k].title,
+                                 QStringLiteral("%1 Folgen · neueste: %2").arg(pcs[k].episodes.size()).arg(pcs[k].episodes.first().title)});
+            mine.append({QStringLiteral("sailcast"), QString(), QStringLiteral("Sailcast: neu laden"), QStringLiteral("Abos und Folgen")});
+        } else {
+            add({QStringLiteral("sailcast"), QString(), QStringLiteral("Sailcast: Podcasts"), QStringLiteral("deine Abos mit Folgen")},
+                QStringLiteral("sailcast"));
+        }
+    }
     root += mine;
     root += others;
     for (const QString &r : OwnPlayer::musicRoots())
@@ -1446,6 +1462,7 @@ void Controller::onBrowsePick(int i)
         showItems(items, true);
     } else if (b.kind == QLatin1String("sailcast")) {
         showItems({{QStringLiteral("none"), QString(), QStringLiteral("Lade Podcasts"), QString()}}, true);
+        m_pcLookupOnly = false; // the list is wanted now
         m_appSources.loadPodcasts();
     } else if (b.kind == QLatin1String("podcast")) {
         const int k = b.value.toInt();
@@ -2159,4 +2176,49 @@ void Controller::updateDayNight()
             appendLog(QStringLiteral("Anzeige: %1 (%2)").arg(dark ? QStringLiteral("dunkel") : QStringLiteral("hell"), why));
         m_shownNight = dark;
     }
+}
+
+void Controller::pushNowPlaying()
+{
+    qint64 len = m_mpris.lengthMs();
+    bool estimated = false;
+    // Sailcast gives no length: take the episode's duration from its feed
+    if (len <= 0 && m_mpris.hasPlayer() && m_mpris.playerName().contains(QStringLiteral("sailcast"), Qt::CaseInsensitive)
+        && !m_mpris.title().isEmpty()) {
+        len = podcastLengthMs(m_mpris.title());
+        estimated = len > 0;
+    }
+    m_screen.setLengthEstimated(estimated);
+    m_screen.setNowPlaying(m_mpris.hasPlayer(), m_mpris.playerName(), m_mpris.title(), m_mpris.artist(), m_mpris.album(),
+                           m_mpris.art(), m_mpris.playing(), m_mpris.positionMs(), len);
+}
+
+qint64 Controller::podcastLengthMs(const QString &title)
+{
+    if (title == m_pcLenTitle) return m_pcLenMs;
+    const QVector<Podcast> &pcs = m_appSources.podcasts();
+    if (pcs.isEmpty()) {
+        if (!m_pcLookupAsked) { // feeds not read yet: once, quietly
+            m_pcLookupAsked = true;
+            m_pcLookupOnly = true;
+            m_appSources.loadPodcasts();
+        }
+        return 0;
+    }
+    auto norm = [](const QString &t) { return t.simplified().toLower(); };
+    const QString want = norm(title);
+    int best = 0;
+    for (const Podcast &pc : pcs)
+        for (const Episode &e : pc.episodes) {
+            if (e.seconds <= 0) continue;
+            const QString have = norm(e.title);
+            if (have == want) { best = e.seconds; break; }
+            // players sometimes add or drop a prefix (show name, "#123:")
+            if (!best && qMin(have.size(), want.size()) >= 10 && (have.contains(want) || want.contains(have))) best = e.seconds;
+        }
+    m_pcLenTitle = title;
+    m_pcLenMs = qint64(best) * 1000;
+    if (best)
+        appendLog(QStringLiteral("Podcast: Länge aus dem Feed %1:%2 (geschätzt)").arg(best / 60).arg(best % 60, 2, 10, QLatin1Char('0')));
+    return m_pcLenMs;
 }

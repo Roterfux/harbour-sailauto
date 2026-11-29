@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.34.0**: Sailcast meldet keine Länge: SailAuto sucht die Folge (Titel) in
+den Feeds deiner Abos und nimmt `itunes:duration` → Fortschrittsbalken und
+„noch ca. 39:23“ (geschätzt; Werbung/Intro kann abweichen). Die Feeds werden
+dafür einmal still geladen. Spielt Sailcast, stehen unter „Liste“ gleich deine
+Abos oben (Abo → Folgen → antippen spielt im SailAuto-Player).
+
 **0.33.0**: Hell/dunkel „Automatisch“ nach dem Sonnenstand am Ort (dunkel ab
 3° unter dem Horizont, jede Minute geprüft). Das Nachtsignal des Autos zählt
 zusätzlich, sobald es während der Fahrt wirklich umschaltet (Tunnel); ein Auto,

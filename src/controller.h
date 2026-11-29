@@ -236,6 +236,12 @@ private:
     QElapsedTimer m_navUsed;   // Pure Maps last had a route
     bool m_weatherEnabled = true;
     bool m_mapEnabled = false;
+    // Podcast player without a length (Sailcast): length from the feed's itunes:duration
+    bool m_pcLookupOnly = false, m_pcLookupAsked = false;
+    QString m_pcLenTitle;
+    qint64 m_pcLenMs = 0;
+    qint64 podcastLengthMs(const QString &title);
+    void pushNowPlaying();
     // Day / night: the car's night signal (only trusted once it has switched in
     // this session) and the sun at the current position
     bool m_carNight = false, m_carNightKnown = false;
