@@ -1,0 +1,111 @@
+#include "services.h"
+
+#include <QSettings>
+#include <QVariantMap>
+
+namespace Services {
+
+namespace {
+struct Info { const char *key; const char *title; const char *online; const char *offline; };
+const Info kInfo[Count] = {
+    {"routing", "Route und Spuren", "https://valhalla1.openstreetmap.de", "http://127.0.0.1:8553"},
+    {"search", "Adresssuche", "https://photon.komoot.io/api/", "http://127.0.0.1:8553/v1/search"},
+    {"places", "Ortsnamen (Fahrten, Wetter)", "https://photon.komoot.io/reverse", ""},
+    {"map", "Karte", "https://tiles.openfreemap.org/planet", "http://127.0.0.1:8553"},
+    {"labels", "Ortsschilder auf der Karte", "https://overpass-api.de/api/interpreter", ""},
+    {"weather", "Wetter", "https://api.open-meteo.com/v1/forecast", ""},
+    {"radio", "Radiosender", "https://all.api.radio-browser.info", ""},
+    {"traffic", "Verkehr (TomTom)", "https://api.tomtom.com/traffic/services/5/incidentDetails", ""},
+};
+
+int rawMode(Kind k)
+{
+    return QSettings().value(QStringLiteral("svc/%1/mode").arg(key(k)), int(Auto)).toInt();
+}
+} // namespace
+
+QString key(Kind k) { return QString::fromLatin1(kInfo[k].key); }
+QString title(Kind k) { return QString::fromUtf8(kInfo[k].title); }
+bool hasOffline(Kind k) { return *kInfo[k].offline; }
+QString defaultOnline(Kind k) { return QString::fromLatin1(kInfo[k].online); }
+QString defaultOffline(Kind k) { return QString::fromLatin1(kInfo[k].offline); }
+
+bool offlineOnly() { return QSettings().value(QStringLiteral("svc/offlineOnly"), false).toBool(); }
+
+Mode mode(Kind k)
+{
+    int m = rawMode(k);
+    if (m < Auto || m > Off) m = Auto;
+    if (!hasOffline(k) && m == Offline) m = Auto;
+    if (m == Custom && QSettings().value(QStringLiteral("svc/%1/url").arg(key(k))).toString().trimmed().isEmpty()) m = Auto;
+    if (offlineOnly()) { // the own address stays allowed: the user typed it
+        if (m == Online) m = hasOffline(k) ? Offline : Off;
+        else if (m == Auto) m = hasOffline(k) ? Offline : Off;
+    }
+    return Mode(m);
+}
+
+bool enabled(Kind k) { return mode(k) != Off; }
+bool allowOffline(Kind k) { const Mode m = mode(k); return hasOffline(k) && (m == Auto || m == Offline); }
+bool allowOnline(Kind k) { const Mode m = mode(k); return m == Auto || m == Online || m == Custom; }
+
+QString onlineUrl(Kind k, const char *envVar)
+{
+    if (rawMode(k) == Custom) {
+        const QString u = QSettings().value(QStringLiteral("svc/%1/url").arg(key(k))).toString().trimmed();
+        if (!u.isEmpty()) return u;
+    }
+    if (envVar) {
+        const QString env = QString::fromLocal8Bit(qgetenv(envVar));
+        if (!env.isEmpty()) return env;
+    }
+    return defaultOnline(k);
+}
+
+QString offlineUrl(Kind k, const char *envVar)
+{
+    if (envVar) {
+        const QString env = QString::fromLocal8Bit(qgetenv(envVar));
+        if (!env.isEmpty()) return env;
+    }
+    return defaultOffline(k);
+}
+
+QVariantList describe()
+{
+    QVariantList out;
+    QSettings st;
+    for (int i = 0; i < Count; ++i) {
+        const Kind k = Kind(i);
+        QVariantMap m;
+        m.insert(QStringLiteral("key"), key(k));
+        m.insert(QStringLiteral("title"), title(k));
+        m.insert(QStringLiteral("mode"), st.value(QStringLiteral("svc/%1/mode").arg(key(k)), int(Auto)).toInt());
+        m.insert(QStringLiteral("url"), st.value(QStringLiteral("svc/%1/url").arg(key(k))).toString());
+        m.insert(QStringLiteral("hasOffline"), hasOffline(k));
+        m.insert(QStringLiteral("customAllowed"), k != Map);
+        m.insert(QStringLiteral("defaultOnline"), defaultOnline(k));
+        out.append(m);
+    }
+    return out;
+}
+
+QString probeUrl(Kind k)
+{
+    const Mode m = mode(k);
+    if (m == Off) return QString();
+    if (m == Offline) {
+        if (k == Routing) return QStringLiteral("http://127.0.0.1:8553/v2/route");
+        if (k == Map) return QStringLiteral("http://127.0.0.1:8553/v1/mbgl/tile?z=0&x=0&y=0");
+        return defaultOffline(k);
+    }
+    QString u = onlineUrl(k);
+    if (k == Routing && rawMode(k) != Custom) u += QStringLiteral("/status");
+    if (k == Search) u += QStringLiteral("?q=Berlin&limit=1");
+    if (k == Places) u += QStringLiteral("?lat=52.52&lon=13.40");
+    if (k == Weather) u += QStringLiteral("?latitude=52.5&longitude=13.4&current=temperature_2m");
+    if (k == Radio) u += QStringLiteral("/json/stats");
+    return u;
+}
+
+} // namespace Services

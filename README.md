@@ -194,6 +194,21 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.37.0 – Hell/dunkel und Dienste**: Das Licht-Signal des Autos zählt erst,
+wenn es 10 s (dunkel) bzw. 30 s (hell) gleich bleibt – Flackern (Brücken,
+Lichtautomatik) wird übergangen. Um die Dämmerung schaltet die Anzeige nicht
+hin und her (Schwelle mit Abstand, höchstens alle 30 s). Karte und Tasten
+wechseln gemeinsam (die Tasten warten auf das neue Kartenbild). Beim Start
+gilt der letzte Zustand, bis Sonne oder Auto etwas sagen. „Aussehen“ hat jetzt
+auch „Nur Sonnenstand“ und „Nur Auto“. Info-Seite im Auto: „Anzeige: dunkel ·
+Sonne −5°“ (warum) und „Dienste“.
+Neue Seite **Dienste** (Pull-down): je Server (Route, Adresssuche, Ortsnamen,
+Karte, Ortsschilder, Wetter, Radio, Verkehr) Automatisch / Nur Telefon (OSM
+Scout Server) / Nur online / Eigene Adresse / Aus, mit „Testen“ (antwortet?
+wie schnell?). Schalter „Nur offline“: nichts geht ins Internet. Schalter für
+TuneBridge, Sailcast, SailWave, Kontakte, Benachrichtigungen. Unten: was auf
+dem Telefon gefunden wurde (Video-Chip, OSM Scout Server, Pure Maps, …).
+
 **0.36.0**: Protokoll bleibt: jede App-Sitzung als Datei in
 `~/Documents/SailAuto/Protokolle/` (die letzten 30), in der App unter
 Protokoll → „Frühere Protokolle“ (antippen = ansehen, kopieren). Karte: fehlen

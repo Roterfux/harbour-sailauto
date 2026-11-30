@@ -93,6 +93,10 @@ public:
     Q_INVOKABLE QVariantList trips() const { return m_tripLog.trips(); }
     Q_INVOKABLE QString exportTrips();
     Q_INVOKABLE void clearTrips() { m_tripLog.clear(); }
+    // Dienste page: outside servers and links to other apps
+    Q_INVOKABLE QVariantList services() const;
+    Q_INVOKABLE void testService(const QString &key);
+    Q_INVOKABLE QVariantList dependencies() const;
     // Simple settings for the settings page (stored in QSettings, applied at once):
     // map/marker 0 car 1 arrow, map/range -1 near 0 normal 1 far, map/smooth, power/save
     Q_INVOKABLE QVariant setting(const QString &key, const QVariant &fallback) const;
@@ -157,6 +161,7 @@ public:
 
 signals:
     void tripsChanged();
+    void serviceTested(const QString &key, bool ok, const QString &text);
     void listeningChanged();
     void statusChanged();
     void logChanged();
@@ -254,11 +259,23 @@ private:
     // Day / night: the car's night signal (only trusted once it has switched in
     // this session) and the sun at the current position
     bool m_carNight = false, m_carNightKnown = false;
+    bool m_carNightStable = false;   // car signal after it stayed the same a while
+    QTimer m_carNightTimer;          // debounce of the car signal
     int m_carNightChanges = 0;
     double m_sunLat = 999, m_sunLon = 0;
+    int m_sunNight = -1;             // with hysteresis: -1 unknown
     int m_shownNight = -1;
+    int m_pendingDark = -1;          // waits for the map to have its new colours
+    QElapsedTimer m_darkSwitchClock; // the screen switched last (no flicker)
+    QElapsedTimer m_darkWaitClock;
+    QTimer m_darkSyncTimer;
+    QString m_darkWhy;
     QTimer m_dayNightTimer;
     void updateDayNight();
+    bool m_darkRecheck = false;
+    class QNetworkAccessManager *m_probeNet = nullptr;
+    static bool linkOn(const char *app); // link to another app allowed (Dienste page)
+    QString servicesSummary() const;
     static double sunElevation(double lat, double lon, const QDateTime &utc);
     QString m_home, m_work, m_pendingSearch;
     QStringList m_recentDest;

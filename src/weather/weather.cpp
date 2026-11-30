@@ -1,5 +1,7 @@
 #include "weather.h"
 
+#include "../net/services.h"
+
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -24,15 +26,14 @@ void WeatherClient::setPosition(double lat, double lon)
 
 void WeatherClient::fetch()
 {
-    if (m_busy || !m_havePos) return;
+    if (m_busy || !m_havePos || !Services::enabled(Services::Weather)) return;
     m_busy = true;
     m_lastFetch.start();
     // Round: ~10 km is plenty for weather and keeps the exact position private.
     const double lat = qRound(m_lat * 10) / 10.0, lon = qRound(m_lon * 10) / 10.0;
     m_fetchedLat = m_lat;
     m_fetchedLon = m_lon;
-    QString base = QString::fromLocal8Bit(qgetenv("SAILAUTO_WEATHER_URL"));
-    if (base.isEmpty()) base = QStringLiteral("https://api.open-meteo.com/v1/forecast");
+    const QString base = Services::onlineUrl(Services::Weather, "SAILAUTO_WEATHER_URL");
     const QUrl url(base + QStringLiteral("?latitude=%1&longitude=%2&current=temperature_2m,weather_code,is_day"
                                          "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min"
                                          "&timezone=auto&forecast_days=3").arg(lat).arg(lon));
@@ -78,24 +79,26 @@ void WeatherClient::fetch()
         d.place = m_data.place;
         m_data = d;
         // Place name for the page (Photon reverse geocoding, same rounded position)
-        QUrl rev(QStringLiteral("https://photon.komoot.io/reverse"));
-        QUrlQuery rq;
-        rq.addQueryItem(QStringLiteral("lat"), QString::number(m_fetchedLat, 'f', 2));
-        rq.addQueryItem(QStringLiteral("lon"), QString::number(m_fetchedLon, 'f', 2));
-        rq.addQueryItem(QStringLiteral("lang"), QStringLiteral("de"));
-        rev.setQuery(rq);
-        QNetworkRequest rr(rev);
-        rr.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
-        QNetworkReply *pr = m_net->get(rr);
-        connect(pr, &QNetworkReply::finished, this, [this, pr]() {
-            pr->deleteLater();
-            const QJsonArray fs = QJsonDocument::fromJson(pr->readAll()).object().value(QStringLiteral("features")).toArray();
-            if (fs.isEmpty()) return;
-            const QJsonObject p = fs.first().toObject().value(QStringLiteral("properties")).toObject();
-            QString name = p.value(QStringLiteral("city")).toString();
-            if (name.isEmpty()) name = p.value(QStringLiteral("name")).toString();
-            if (!name.isEmpty() && name != m_data.place) { m_data.place = name; emit changed(); }
-        });
+        if (Services::allowOnline(Services::Places)) {
+            QUrl rev(Services::onlineUrl(Services::Places));
+            QUrlQuery rq;
+            rq.addQueryItem(QStringLiteral("lat"), QString::number(m_fetchedLat, 'f', 2));
+            rq.addQueryItem(QStringLiteral("lon"), QString::number(m_fetchedLon, 'f', 2));
+            rq.addQueryItem(QStringLiteral("lang"), QStringLiteral("de"));
+            rev.setQuery(rq);
+            QNetworkRequest rr(rev);
+            rr.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
+            QNetworkReply *pr = m_net->get(rr);
+            connect(pr, &QNetworkReply::finished, this, [this, pr]() {
+                pr->deleteLater();
+                const QJsonArray fs = QJsonDocument::fromJson(pr->readAll()).object().value(QStringLiteral("features")).toArray();
+                if (fs.isEmpty()) return;
+                const QJsonObject p = fs.first().toObject().value(QStringLiteral("properties")).toObject();
+                QString name = p.value(QStringLiteral("city")).toString();
+                if (name.isEmpty()) name = p.value(QStringLiteral("name")).toString();
+                if (!name.isEmpty() && name != m_data.place) { m_data.place = name; emit changed(); }
+            });
+        }
         if (!m_logged) {
             m_logged = true;
             emit log(QStringLiteral("Wetter: %1 °C, %2").arg(qRound(d.temp)).arg(describe(d.code)));

@@ -1,5 +1,7 @@
 #include "speedlimit.h"
 
+#include "../net/services.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,7 +27,7 @@ QString traceUrl(bool online)
 {
     const QString env = QString::fromLocal8Bit(qgetenv(online ? "SAILAUTO_TRACE_ONLINE_URL" : "SAILAUTO_TRACE_URL"));
     if (!env.isEmpty()) return env;
-    return online ? QStringLiteral("https://valhalla1.openstreetmap.de/trace_attributes")
+    return online ? Services::onlineUrl(Services::Routing) + QStringLiteral("/trace_attributes")
                   : QStringLiteral("http://127.0.0.1:8553/v2/trace_attributes");
 }
 
@@ -91,7 +93,7 @@ void SpeedLimit::post(const QByteArray &json, bool online, int kind, int windowS
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
         const QJsonArray edges = o.value(QStringLiteral("edges")).toArray();
         if (r->error() != QNetworkReply::NoError || edges.isEmpty()) {
-            if (!online) { // OSM Scout Server without trace_attributes: online
+            if (!online && Services::allowOnline(Services::Routing)) { // OSM Scout Server without trace_attributes: online
                 m_offlineFailed = true;
                 post(json, true, kind, windowStart);
             } else {
@@ -147,7 +149,8 @@ void SpeedLimit::requestWindow()
     filters.insert(QStringLiteral("action"), QStringLiteral("include"));
     q.insert(QStringLiteral("filters"), filters);
     m_windowEnd = end;
-    post(QJsonDocument(q).toJson(QJsonDocument::Compact), m_offlineFailed, Window, start);
+    if (!Services::enabled(Services::Routing)) return;
+    post(QJsonDocument(q).toJson(QJsonDocument::Compact), m_offlineFailed || !Services::allowOffline(Services::Routing), Window, start);
 }
 
 void SpeedLimit::requestSnap()
@@ -164,7 +167,8 @@ void SpeedLimit::requestSnap()
     filters.insert(QStringLiteral("attributes"), QJsonArray{QStringLiteral("edge.speed_limit")});
     filters.insert(QStringLiteral("action"), QStringLiteral("include"));
     q.insert(QStringLiteral("filters"), filters);
-    post(QJsonDocument(q).toJson(QJsonDocument::Compact), m_offlineFailed, Snap, 0);
+    if (!Services::enabled(Services::Routing)) return;
+    post(QJsonDocument(q).toJson(QJsonDocument::Compact), m_offlineFailed || !Services::allowOffline(Services::Routing), Snap, 0);
 }
 
 void SpeedLimit::updatePosition(double lat, double lon, double speedMs)

@@ -1,5 +1,7 @@
 #include "geosearch.h"
 
+#include "../net/services.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,8 +15,15 @@ GeoSearch::GeoSearch(QObject *parent) : QObject(parent), m_net(new QNetworkAcces
 
 void GeoSearch::search(const QString &text)
 {
-    QString base = QString::fromLocal8Bit(qgetenv("SAILAUTO_GEOCODER_URL"));
-    if (base.isEmpty()) base = QStringLiteral("http://127.0.0.1:8553/v1/search");
+    if (!Services::enabled(Services::Search)) {
+        emit finished(text, QVector<GeoResult>(), QStringLiteral("Adresssuche ist aus (Seite Dienste)"));
+        return;
+    }
+    if (!Services::allowOffline(Services::Search)) {
+        searchPhoton(text, QString());
+        return;
+    }
+    const QString base = Services::offlineUrl(Services::Search, "SAILAUTO_GEOCODER_URL");
     QUrl url(base);
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("limit"), QStringLiteral("8"));
@@ -30,6 +39,10 @@ void GeoSearch::search(const QString &text)
         r->deleteLater();
         QVector<GeoResult> out;
         if (r->error() != QNetworkReply::NoError) {
+            if (!Services::allowOnline(Services::Search)) {
+                emit finished(text, out, QStringLiteral("OSM Scout Server: ") + r->errorString());
+                return;
+            }
             searchPhoton(text, r->errorString());
             return;
         }
@@ -48,8 +61,7 @@ void GeoSearch::search(const QString &text)
 
 void GeoSearch::searchPhoton(const QString &text, const QString &firstError)
 {
-    QString base = QString::fromLocal8Bit(qgetenv("SAILAUTO_PHOTON_URL"));
-    if (base.isEmpty()) base = QStringLiteral("https://photon.komoot.io/api/");
+    const QString base = Services::onlineUrl(Services::Search, "SAILAUTO_PHOTON_URL");
     QUrl url(base);
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("q"), text);
@@ -67,7 +79,7 @@ void GeoSearch::searchPhoton(const QString &text, const QString &firstError)
         r->deleteLater();
         QVector<GeoResult> out;
         if (r->error() != QNetworkReply::NoError) {
-            emit finished(text, out, firstError + QStringLiteral(" / Photon: ") + r->errorString());
+            emit finished(text, out, (firstError.isEmpty() ? QString() : firstError + QStringLiteral(" / ")) + QStringLiteral("Photon: ") + r->errorString());
             return;
         }
         // GeoJSON: features[].geometry.coordinates [lon, lat], properties name/street/...

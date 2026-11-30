@@ -1,5 +1,7 @@
 #include "mapview.h"
 
+#include "../net/services.h"
+
 #include <QDateTime>
 #include <QSet>
 #include <QDirIterator>
@@ -58,6 +60,30 @@ QString MapView::tileTemplate() const
     // picture, the upright overlay keeps the important ones readable).
     if (m_online) return QStringLiteral("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
     return m_url;
+}
+
+void MapView::setSourceMode(int mode)
+{
+    if (mode == m_srcMode) return;
+    m_srcMode = mode;
+    if (mode == 1) { // phone only: back to OSM Scout Server
+        m_vtSource = 0;
+        m_online = false;
+    } else if (mode == 2 && m_vtSource == 0) {
+        m_vtSource = 1; // OpenFreeMap (TileJSON comes on the next tile request)
+    }
+    m_vtFails = 0;
+    m_vtOk = 0;
+    m_failed.clear();
+    m_canvasDirty = true;
+    emit log(mode == 1 ? QStringLiteral("Karte: nur OSM Scout Server") : mode == 2 ? QStringLiteral("Karte: nur online")
+                       : QStringLiteral("Karte: automatisch (Telefon, sonst online)"));
+}
+
+bool MapView::nightReady() const
+{
+    if (!vectorMode() || m_canvas.isNull()) return true;
+    return m_canvasNight == m_night;
 }
 
 void MapView::setTileUrl(const QString &url)
@@ -432,8 +458,7 @@ void MapView::fetchTileJson()
     if (m_tilejsonBusy) return;
     m_tilejsonBusy = true;
     if (!m_placesNet) m_placesNet = new QNetworkAccessManager(this);
-    QString tj = QString::fromLocal8Bit(qgetenv("SAILAUTO_TILEJSON_URL"));
-    if (tj.isEmpty()) tj = QStringLiteral("https://tiles.openfreemap.org/planet");
+    const QString tj = Services::onlineUrl(Services::Map, "SAILAUTO_TILEJSON_URL");
     QNetworkRequest req{QUrl(tj)};
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     QNetworkReply *r = m_placesNet->get(req);
@@ -485,7 +510,7 @@ void MapView::onVectorReply(QNetworkReply *reply, const QString &key)
     m_failed.insert(key, QDateTime::currentMSecsSinceEpoch());
     const QString err = reply->error() != QNetworkReply::NoError ? reply->errorString() : QStringLiteral("unlesbare Kachel");
     // OSM Scout Server missing or without vector maps: go online
-    if (m_vtSource == 0 && m_vtOk == 0 && qgetenv("SAILAUTO_VT_URL").isEmpty() && ++m_vtFails >= 2) {
+    if (m_vtSource == 0 && m_vtOk == 0 && m_srcMode != 1 && qgetenv("SAILAUTO_VT_URL").isEmpty() && ++m_vtFails >= 2) {
         m_vtSource = 1;
         m_failed.clear();
         emit log(QStringLiteral("Karte: OSM Scout Server ohne Vektorkarte (%1), versuche online").arg(err));
@@ -533,7 +558,7 @@ void MapView::onReply(QNetworkReply *reply)
     if (img.isNull()) {
         // OSM Scout Server not running at all: switch to online tiles once.
         const auto e = reply->error();
-        if (!m_online && !m_customUrl
+        if (!m_online && !m_customUrl && m_srcMode != 1
             && (e == QNetworkReply::ConnectionRefusedError || e == QNetworkReply::HostNotFoundError
                 || e == QNetworkReply::TimeoutError || e == QNetworkReply::RemoteHostClosedError)) {
             m_online = true;
@@ -617,6 +642,7 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
             }
             if (o.job.night != m_night || o.job.minimal != m_vm.minimal()) { m_canvasDirty = true; return; }
             m_canvas = o.img;
+            m_canvasNight = o.job.night;
             m_vm.setLabels(o.labels);
             m_canvasZ = o.job.z;
             m_canvasX = o.job.cx0;
@@ -1134,7 +1160,7 @@ void MapView::paint(QPainter &p, const QRect &r)
 
 void MapView::fetchPlaces(double lat, double lon)
 {
-    if (m_placesBusy) return;
+    if (m_placesBusy || !Services::allowOnline(Services::Labels)) return;
     if (m_placesLat < 900 && qAbs(lat - m_placesLat) < 0.05 && qAbs(lon - m_placesLon) < 0.08) return;
     m_placesBusy = true;
     m_placesLat = lat;
@@ -1142,8 +1168,7 @@ void MapView::fetchPlaces(double lat, double lon)
     const double dlat = 0.15, dlon = 0.25; // ~17 x 17 km
     const QString q = QStringLiteral("[out:json][timeout:15];node[place~\"^(city|town|village|suburb|hamlet)$\"][name](%1,%2,%3,%4);out 300;")
                           .arg(lat - dlat, 0, 'f', 3).arg(lon - dlon, 0, 'f', 3).arg(lat + dlat, 0, 'f', 3).arg(lon + dlon, 0, 'f', 3);
-    QString base = QString::fromLocal8Bit(qgetenv("SAILAUTO_OVERPASS_URL"));
-    if (base.isEmpty()) base = QStringLiteral("https://overpass-api.de/api/interpreter");
+    const QString base = Services::onlineUrl(Services::Labels, "SAILAUTO_OVERPASS_URL");
     QUrl url(base);
     QUrlQuery uq;
     uq.addQueryItem(QStringLiteral("data"), q);

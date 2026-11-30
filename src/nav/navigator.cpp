@@ -1,5 +1,7 @@
 #include "navigator.h"
 
+#include "../net/services.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -51,7 +53,7 @@ QString routeUrl(bool online)
 {
     const QString env = QString::fromLocal8Bit(qgetenv(online ? "SAILAUTO_ROUTE_ONLINE_URL" : "SAILAUTO_ROUTE_URL"));
     if (!env.isEmpty()) return env;
-    return online ? QStringLiteral("https://valhalla1.openstreetmap.de/route")
+    return online ? Services::onlineUrl(Services::Routing) + QStringLiteral("/route")
                   : QStringLiteral("http://127.0.0.1:8553/v2/route");
 }
 } // namespace
@@ -117,7 +119,7 @@ void Navigator::requestRoute(bool reroute)
             const QByteArray body = rep->readAll();
             const bool ok = rep->error() == QNetworkReply::NoError
                             && QJsonDocument::fromJson(body).object().contains(QStringLiteral("trip"));
-            if (!ok && !online) { // offline server missing or no route: online
+            if (!ok && !online && Services::allowOnline(Services::Routing)) { // offline server missing or no route: online
                 self(true, self);
                 return;
             }
@@ -138,7 +140,14 @@ void Navigator::requestRoute(bool reroute)
                               online ? QStringLiteral("online") : QStringLiteral("offline")));
         });
     };
-    send(false, send);
+    if (!Services::enabled(Services::Routing)) {
+        m_busy = false;
+        emit log(QStringLiteral("Navigation (SailAuto): Routendienst ist aus (Seite Dienste)"));
+        m_state.narrative = QStringLiteral("Routendienst aus");
+        emit changed();
+        return;
+    }
+    send(!Services::allowOffline(Services::Routing), send);
 }
 
 void Navigator::parseRoute(const QByteArray &json)

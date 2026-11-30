@@ -57,6 +57,10 @@ public:
     // Load the map along the route ahead of time and keep it on the phone
     void prefetchRoute(const QVector<QPointF> &latlon);
     void setPrefetch(bool on) { m_prefetchOn = on; }
+    // 0 automatic (phone first, then internet), 1 phone only, 2 internet only
+    void setSourceMode(int mode);
+    // The picture on screen already has the current day/night colours
+    bool nightReady() const;
     // Settings: marker 0 = car, 1 = arrow; range -1 near, 0 normal, 1 far;
     // smooth: redraw every video frame (else ~15/s)
     void setMarker(int m) { m_marker = m; }
@@ -88,6 +92,8 @@ private:
     QString tileTemplate() const;
     // Vector tiles: 0 = OSM Scout Server, 1 = OpenFreeMap (online), 2 = none (raster)
     int m_vtSource = 0;
+    int m_srcMode = 0;
+    bool m_canvasNight = false;
     QString m_vtOnline;            // tile URL template from the OpenFreeMap TileJSON
     bool m_tilejsonBusy = false;
     int m_vtFails = 0, m_vtOk = 0;

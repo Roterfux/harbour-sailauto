@@ -1,0 +1,195 @@
+import QtQuick 2.2
+import Sailfish.Silica 1.0
+import "../components"
+
+// Outside servers and links to other apps: what SailAuto may use
+Page {
+    id: page
+    allowedOrientations: Orientation.All
+
+    property var services: controller.services()
+    property var deps: controller.dependencies()
+    property var results: ({})
+
+    function reload() { services = controller.services() }
+
+    Connections {
+        target: controller
+        onServiceTested: {
+            var r = page.results
+            r[key] = (ok ? "✓ " : "✗ ") + text
+            page.results = r
+            page.resultsChanged()
+        }
+    }
+
+    SilicaFlickable {
+        anchors.fill: parent
+        contentHeight: column.height + Theme.paddingLarge
+
+        PullDownMenu {
+            MenuItem {
+                text: qsTr("Alle testen")
+                onClicked: {
+                    for (var i = 0; i < page.services.length; ++i) {
+                        var r = page.results
+                        r[page.services[i].key] = qsTr("prüfe …")
+                        page.results = r
+                        controller.testService(page.services[i].key)
+                    }
+                    page.resultsChanged()
+                }
+            }
+        }
+
+        Column {
+            id: column
+            width: parent.width
+            spacing: Theme.paddingSmall
+
+            IconHeader { title: qsTr("Dienste"); icon: "link" }
+
+            IconSwitch {
+                icon: "wifi"
+                text: qsTr("Nur offline")
+                description: qsTr("Nichts geht ins Internet. Karte, Route und Suche kommen dann nur vom OSM Scout Server "
+                                  + "auf dem Telefon; Wetter, Ortsschilder, Radiosuche und Verkehr sind aus. "
+                                  + "Eigene Adressen unten bleiben erlaubt.")
+                checked: controller.setting("svc/offlineOnly", false)
+                onCheckedChanged: { controller.setSetting("svc/offlineOnly", checked); page.reload() }
+            }
+
+            IconSection { text: qsTr("Server"); icon: "link" }
+
+            Repeater {
+                model: page.services
+                delegate: Column {
+                    width: column.width
+                    property var svc: modelData
+                    ComboBox {
+                        id: combo
+                        label: svc.title
+                        // menu entries -> stored mode (0 auto, 1 phone, 2 online, 3 own address, 4 off)
+                        property var modes: {
+                            var m = [0]
+                            if (svc.hasOffline) m.push(1)
+                            m.push(2)
+                            if (svc.customAllowed) m.push(3)
+                            if (svc.key !== "map") m.push(4)
+                            return m
+                        }
+                        currentIndex: Math.max(0, modes.indexOf(svc.mode))
+                        description: {
+                            var t = ""
+                            if (svc.effective !== svc.mode)
+                                t = svc.effective === 4 ? qsTr("Jetzt aus (Nur offline). ")
+                                                        : qsTr("Jetzt nur Telefon (Nur offline). ")
+                            if (svc.key === "map") t += qsTr("Eigene Kartenadresse und Karte aus: Seite Ziele. ")
+                            t += qsTr("Standard: ") + svc.defaultOnline
+                            return t
+                        }
+                        menu: ContextMenu {
+                            Repeater {
+                                model: combo.modes
+                                MenuItem {
+                                    text: [svc.hasOffline ? qsTr("Automatisch (Telefon, sonst online)") : qsTr("An"),
+                                           qsTr("Nur Telefon (OSM Scout Server)"), qsTr("Nur online"),
+                                           qsTr("Eigene Adresse"), qsTr("Aus")][modelData]
+                                }
+                            }
+                        }
+                        onCurrentIndexChanged: {
+                            var m = modes[currentIndex]
+                            if (m === undefined || m === svc.mode) return
+                            controller.setSetting("svc/" + svc.key + "/mode", m)
+                            page.reload()
+                        }
+                    }
+                    TextField {
+                        visible: svc.mode === 3
+                        width: parent.width
+                        label: qsTr("Adresse für %1").arg(svc.title)
+                        placeholderText: svc.defaultOnline
+                        text: svc.url
+                        inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
+                        EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                        EnterKey.onClicked: { focus = false }
+                        onActiveFocusChanged: if (!activeFocus && text !== svc.url) {
+                            controller.setSetting("svc/" + svc.key + "/url", text.trim())
+                            page.reload()
+                        }
+                    }
+                    BackgroundItem {
+                        width: parent.width
+                        height: Theme.itemSizeExtraSmall
+                        onClicked: {
+                            var r = page.results
+                            r[svc.key] = qsTr("prüfe …")
+                            page.results = r
+                            page.resultsChanged()
+                            controller.testService(svc.key)
+                        }
+                        Label {
+                            x: Theme.horizontalPageMargin
+                            width: parent.width - 2 * Theme.horizontalPageMargin
+                            anchors.verticalCenter: parent.verticalCenter
+                            truncationMode: TruncationMode.Fade
+                            font.pixelSize: Theme.fontSizeExtraSmall
+                            color: parent.highlighted ? Theme.highlightColor : Theme.secondaryHighlightColor
+                            text: page.results[svc.key] ? page.results[svc.key] : qsTr("Testen")
+                        }
+                    }
+                }
+            }
+
+            IconSection { text: qsTr("Andere Apps"); icon: "apps" }
+
+            IconSwitch {
+                icon: "music"
+                text: qsTr("TuneBridge")
+                description: qsTr("Listen und Suche von TuneBridge in der Musikliste im Auto")
+                checked: controller.setting("link/tunebridge", true)
+                onCheckedChanged: controller.setSetting("link/tunebridge", checked)
+            }
+            IconSwitch {
+                icon: "podcast"
+                text: qsTr("Sailcast")
+                description: qsTr("Podcast-Abos und Folgenlänge aus Sailcast")
+                checked: controller.setting("link/sailcast", true)
+                onCheckedChanged: controller.setSetting("link/sailcast", checked)
+            }
+            IconSwitch {
+                icon: "radio"
+                text: qsTr("SailWave")
+                description: qsTr("Deine Radiosender aus SailWave")
+                checked: controller.setting("link/sailwave", true)
+                onCheckedChanged: controller.setSetting("link/sailwave", checked)
+            }
+            IconSwitch {
+                icon: "account"
+                text: qsTr("Kontakte und Anrufliste")
+                description: qsTr("Telefonseite im Auto mit deinen Kontakten (wirkt ab der nächsten Verbindung)")
+                checked: controller.setting("link/contacts", true)
+                onCheckedChanged: controller.setSetting("link/contacts", checked)
+            }
+            IconSwitch {
+                icon: "bell"
+                text: qsTr("Benachrichtigungen")
+                description: qsTr("Nachrichten anderer Apps als Hinweis im Auto")
+                checked: controller.notifyToCar
+                onCheckedChanged: controller.notifyToCar = checked
+            }
+
+            IconSection { text: qsTr("Auf dem Telefon gefunden"); icon: "info" }
+
+            Repeater {
+                model: page.deps
+                delegate: DetailItem {
+                    label: modelData.name
+                    value: (modelData.found ? qsTr("ja") : qsTr("nein")) + " · " + modelData.note
+                }
+            }
+        }
+        VerticalScrollDecorator {}
+    }
+}

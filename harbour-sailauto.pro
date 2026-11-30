@@ -58,6 +58,7 @@ HEADERS += \
     src/trips/triplog.h \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
+    src/net/services.h \
     src/nav/speedlimit.h \
     src/nav/traffic.h \
     src/media/tunebridge.h \
@@ -94,6 +95,7 @@ SOURCES += \
     src/trips/triplog.cpp \
     src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
+    src/net/services.cpp \
     src/nav/speedlimit.cpp \
     src/nav/traffic.cpp \
     src/media/tunebridge.cpp \
@@ -134,6 +136,7 @@ DISTFILES += \
     qml/pages/DestinationsPage.qml \
     qml/cover/CoverPage.qml \
     qml/pages/TripsPage.qml \
+    qml/pages/ServicesPage.qml \
     qml/pages/LogHistoryPage.qml \
     qml/pages/LogFilePage.qml \
     qml/components/IconSwitch.qml \

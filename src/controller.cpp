@@ -1,5 +1,7 @@
 #include "controller.h"
 
+#include "net/services.h"
+
 #include <cstring>
 
 #include <QCoreApplication>
@@ -22,6 +24,9 @@
 #include <QNetworkInterface>
 #include <QStandardPaths>
 #include <QTcpSocket>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 
 #include "aap/usbaccessory.h"
 
@@ -85,6 +90,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_calls, &CallMonitor::log, this, &Controller::appendLog);
     connect(&m_phonebook, &PhoneBook::log, this, &Controller::appendLog);
     connect(&m_phonebook, &PhoneBook::loaded, this, [this]() {
+        if (!linkOn("contacts")) { // phone page without the address book
+            m_screen.setContacts({});
+            m_screen.setRecentCalls({});
+            m_calls.setContacts({});
+            return;
+        }
         m_screen.setContacts(m_phonebook.contacts());
         m_screen.setRecentCalls(m_phonebook.recentCalls());
         m_calls.setContacts(m_phonebook.contacts());
@@ -123,6 +134,23 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_sunLon = st.value(QStringLiteral("daynight/lon")).toDouble();
         }
     }
+    m_carNightTimer.setSingleShot(true);
+    connect(&m_carNightTimer, &QTimer::timeout, this, [this]() {
+        if (m_carNightStable == m_carNight) return;
+        m_carNightStable = m_carNight;
+        ++m_carNightChanges;
+        updateDayNight();
+    });
+    m_darkSyncTimer.setInterval(30);
+    connect(&m_darkSyncTimer, &QTimer::timeout, this, [this]() {
+        if (m_pendingDark < 0) { m_darkSyncTimer.stop(); return; }
+        // Map and buttons change together: wait for the map picture, at most 1.5 s
+        if (!m_map.nightReady() && m_darkWaitClock.elapsed() < 1500) return;
+        m_darkSyncTimer.stop();
+        const bool d = m_pendingDark;
+        m_pendingDark = -1;
+        m_screen.setNight(d);
+    });
     m_dayNightTimer.setInterval(60000);
     connect(&m_dayNightTimer, &QTimer::timeout, this, &Controller::updateDayNight);
     m_dayNightTimer.start();
@@ -1113,9 +1141,13 @@ void Controller::applySettings()
     m_map.setMinimal(st.value(QStringLiteral("map/detail"), 0).toInt() == 0);
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
-    m_screen.setTheme(st.value(QStringLiteral("ui/theme"), 0).toInt());
     m_shownNight = -1;
     updateDayNight();
+    {
+        const Services::Mode mm = Services::mode(Services::Map);
+        m_map.setSourceMode(mm == Services::Offline ? 1 : mm == Services::Online ? 2 : 0);
+    }
+    m_screen.setServicesInfo(servicesSummary());
     m_screen.setGpu(st.value(QStringLiteral("ui/gpu"), true).toBool());
     H264Encoder::setHardwareAllowed(st.value(QStringLiteral("video/hw"), true).toBool());
     m_traffic.setKey(st.value(QStringLiteral("traffic/key")).toString());
@@ -1327,10 +1359,10 @@ void Controller::showBrowseRoot()
             mine.append({QStringLiteral("mprislists"), QString(), QStringLiteral("Listen von ") + m_mpris.playerName(),
                          QStringLiteral("%1 Einträge").arg(m_browse.size())});
     }
-    if (!AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty())
+    if (linkOn("sailwave") && !AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty())
         add({QStringLiteral("sailwave"), QString(), QStringLiteral("SailWave: Sender"), QStringLiteral("deine Sender aus SailWave")},
             QStringLiteral("sailwave"));
-    if (TuneBridgeSource::installed()) {
+    if (linkOn("tunebridge") && TuneBridgeSource::installed()) {
         const bool parked = m_drivingStatus == 0 || m_gear == 101;
         const BrowseItem search{QStringLiteral("tbsearch"), QString(), QStringLiteral("TuneBridge: Suchen"),
                                 parked ? QStringLiteral("in deinen Songs") : QStringLiteral("nur im Stand")};
@@ -1345,7 +1377,7 @@ void Controller::showBrowseRoot()
             others.append(search);
         }
     }
-    if (AppSources::sailcastInstalled()) {
+    if (linkOn("sailcast") && AppSources::sailcastInstalled()) {
         const QVector<Podcast> &pcs = m_appSources.podcasts();
         if (cur.contains(QLatin1String("sailcast"), Qt::CaseInsensitive) && !pcs.isEmpty()) {
             // Sailcast plays and its feeds are read: the subscriptions right here
@@ -1872,12 +1904,18 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
         if (type == 3 && m_encoder.running()) startRouter();
     });
     connect(m_session, &aap::Session::nightModeChanged, this, [this](bool n) {
-        if (m_carNightKnown && n != m_carNight) ++m_carNightChanges;
         if (!m_carNightKnown || n != m_carNight)
             appendLog(n ? QStringLiteral("Auto meldet: Nacht") : QStringLiteral("Auto meldet: Tag"));
         m_carNight = n;
-        m_carNightKnown = true;
-        updateDayNight();
+        if (!m_carNightKnown) { // first value counts at once
+            m_carNightKnown = true;
+            m_carNightStable = n;
+            updateDayNight();
+            return;
+        }
+        // Short flickers (headlights, bridges) are ignored: dark after 10 s, light after 30 s
+        if (n == m_carNightStable) m_carNightTimer.stop();
+        else if (!m_carNightTimer.isActive()) m_carNightTimer.start(n ? 10000 : 30000);
     });
     connect(m_session, &aap::Session::closed, this, &Controller::onSessionClosed);
     connect(m_session, &aap::Session::locationChanged, this, &Controller::onCarLocation);
@@ -2242,34 +2280,66 @@ double Controller::sunElevation(double lat, double lon, const QDateTime &utc)
     return std::asin(std::sin(la) * std::sin(dec) + std::cos(la) * std::cos(dec) * std::cos(lha)) / rad;
 }
 
-// Dark look when the sun is down (civil dusk) at the car's position, or when
-// the car says night and its signal really switches (tunnel, dusk). A car that
+// Look: 0 automatic (sun; the car's signal when it really switches, e.g. in a
+// tunnel), 1 always light, 2 always dark, 3 sun only, 4 car only. A car that
 // always sends the same value (headlights on all day) does not decide alone.
 void Controller::updateDayNight()
 {
-    const int theme = QSettings().value(QStringLiteral("ui/theme"), 0).toInt();
-    bool night;
-    QString why;
+    QSettings st;
+    const int theme = st.value(QStringLiteral("ui/theme"), 0).toInt();
     if (m_sunLat < 900) {
         const double el = sunElevation(m_sunLat, m_sunLon, QDateTime::currentDateTimeUtc());
-        night = el < -3.0;
-        why = QStringLiteral("Sonne %1°").arg(qRound(el));
-        if (!night && m_carNightChanges > 0 && m_carNight) {
+        if (el < -3.0) m_sunNight = 1;            // civil dusk
+        else if (el > -1.0 || m_sunNight < 0) m_sunNight = 0; // hysteresis around dusk
+        m_darkWhy = QStringLiteral("Sonne %1°").arg(qRound(el));
+    }
+    const int remembered = st.value(QStringLiteral("daynight/last"), 0).toInt();
+    bool night = remembered;
+    QString why = QStringLiteral("zuletzt");
+    const bool sunKnown = m_sunNight >= 0;
+    if (theme == 4 && m_carNightKnown) {
+        night = m_carNightStable;
+        why = QStringLiteral("Auto");
+    } else if (sunKnown) {
+        night = m_sunNight;
+        why = m_darkWhy;
+        if (theme == 0 && !night && m_carNightChanges > 0 && m_carNightStable) {
             night = true;
             why = QStringLiteral("Auto meldet Nacht");
         }
-    } else {
-        night = m_carNight;
-        why = m_carNightKnown ? QStringLiteral("Auto") : QStringLiteral("noch keine Position");
+    } else if (theme != 3 && m_carNightKnown) {
+        night = m_carNightStable;
+        why = QStringLiteral("Auto, noch keine Position");
     }
-    const bool dark = theme == 2 || (theme == 0 && night);
-    m_screen.setNight(night);
-    m_map.setNight(theme == 0 ? night : theme == 2);
-    if (int(dark) != m_shownNight) {
-        if (m_shownNight >= 0 || m_session)
-            appendLog(QStringLiteral("Anzeige: %1 (%2)").arg(dark ? QStringLiteral("dunkel") : QStringLiteral("hell"), why));
-        m_shownNight = dark;
+    if (theme == 1) { night = false; why = QStringLiteral("immer hell"); }
+    if (theme == 2) { night = true; why = QStringLiteral("immer dunkel"); }
+    const bool dark = night;
+    m_screen.setNightReason(why);
+    if (int(dark) == m_shownNight) return;
+    // Automatic switches at most every 30 s (no flicker at dusk); a new setting at once
+    if (m_shownNight >= 0 && (theme == 0 || theme >= 3) && m_darkSwitchClock.isValid()
+        && m_darkSwitchClock.elapsed() < 30000) {
+        if (!m_darkRecheck) {
+            m_darkRecheck = true;
+            QTimer::singleShot(int(30000 - m_darkSwitchClock.elapsed()) + 50, this, [this]() {
+                m_darkRecheck = false;
+                updateDayNight();
+            });
+        }
+        return;
     }
+    if (m_shownNight >= 0 || m_session)
+        appendLog(QStringLiteral("Anzeige: %1 (%2)").arg(dark ? QStringLiteral("dunkel") : QStringLiteral("hell"), why));
+    const bool first = m_shownNight < 0;
+    m_shownNight = dark;
+    if (first) m_darkSwitchClock.invalidate();
+    else m_darkSwitchClock.start();
+    if (dark != bool(remembered)) st.setValue(QStringLiteral("daynight/last"), int(dark));
+    m_map.setNight(dark);
+    if (first || !m_mapEnabled) { m_screen.setNight(dark); return; }
+    m_pendingDark = dark;
+    m_darkWaitClock.start();
+    m_darkSyncTimer.start();
 }
 
 void Controller::pushNowPlaying()
@@ -2277,7 +2347,7 @@ void Controller::pushNowPlaying()
     qint64 len = m_mpris.lengthMs();
     bool estimated = false;
     // Sailcast gives no length: take the episode's duration from its feed
-    if (len <= 0 && m_mpris.hasPlayer() && m_mpris.playerName().contains(QStringLiteral("sailcast"), Qt::CaseInsensitive)
+    if (len <= 0 && linkOn("sailcast") && m_mpris.hasPlayer() && m_mpris.playerName().contains(QStringLiteral("sailcast"), Qt::CaseInsensitive)
         && !m_mpris.title().isEmpty()) {
         len = podcastLengthMs(m_mpris.title());
         estimated = len > 0;
@@ -2322,4 +2392,94 @@ QString Controller::exportTrips()
     QString err;
     const QString file = m_tripLog.exportCsv(&err);
     return file.isEmpty() ? QStringLiteral("Fehler: ") + err : file;
+}
+
+bool Controller::linkOn(const char *app)
+{
+    return QSettings().value(QStringLiteral("link/") + QLatin1String(app), true).toBool();
+}
+
+QVariantList Controller::services() const
+{
+    QVariantList out = Services::describe();
+    for (int i = 0; i < out.size(); ++i) {
+        QVariantMap m = out[i].toMap();
+        m.insert(QStringLiteral("effective"), int(Services::mode(Services::Kind(i))));
+        out[i] = m;
+    }
+    return out;
+}
+
+QString Controller::servicesSummary() const
+{
+    if (Services::offlineOnly()) return QStringLiteral("nur offline");
+    int on = 0, off = 0, offline = 0;
+    for (int i = 0; i < Services::Count; ++i) {
+        const Services::Mode m = Services::mode(Services::Kind(i));
+        if (m == Services::Off) ++off;
+        else if (m == Services::Offline) ++offline;
+        else ++on;
+    }
+    QStringList parts;
+    if (on) parts << QStringLiteral("%1 online").arg(on);
+    if (offline) parts << QStringLiteral("%1 Telefon").arg(offline);
+    if (off) parts << QStringLiteral("%1 aus").arg(off);
+    if (QFileInfo::exists(QStringLiteral("/usr/bin/harbour-osmscout-server"))) parts << QStringLiteral("OSM Scout Server");
+    return parts.join(QStringLiteral(" · "));
+}
+
+void Controller::testService(const QString &key)
+{
+    int kind = -1;
+    for (int i = 0; i < Services::Count; ++i)
+        if (Services::key(Services::Kind(i)) == key) kind = i;
+    if (kind < 0) return;
+    const QString url = Services::probeUrl(Services::Kind(kind));
+    if (url.isEmpty()) {
+        emit serviceTested(key, false, QStringLiteral("ist aus"));
+        return;
+    }
+    if (!m_probeNet) m_probeNet = new QNetworkAccessManager(this);
+    QNetworkRequest req{QUrl(url)};
+    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
+    QNetworkReply *r = m_probeNet->get(req);
+    QElapsedTimer clock;
+    clock.start();
+    QTimer::singleShot(8000, r, [r]() { if (r->isRunning()) r->abort(); });
+    connect(r, &QNetworkReply::finished, this, [this, r, key, clock, url]() {
+        r->deleteLater();
+        const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString host = QUrl(url).host() + (QUrl(url).port() > 0 ? QStringLiteral(":%1").arg(QUrl(url).port()) : QString());
+        // Any HTTP answer below 500 means: the server is there
+        const bool ok = code > 0 && code < 500;
+        const QString text = ok ? QStringLiteral("%1 antwortet in %2 ms").arg(host).arg(clock.elapsed())
+                                : QStringLiteral("%1: %2").arg(host, code ? QStringLiteral("HTTP %1").arg(code) : r->errorString());
+        appendLog(QStringLiteral("Dienste: %1 – %2").arg(key, text));
+        emit serviceTested(key, ok, text);
+    });
+}
+
+QVariantList Controller::dependencies() const
+{
+    QVariantList out;
+    auto add = [&out](const QString &name, bool found, const QString &note) {
+        QVariantMap m;
+        m.insert(QStringLiteral("name"), name);
+        m.insert(QStringLiteral("found"), found);
+        m.insert(QStringLiteral("note"), note);
+        out.append(m);
+    };
+    auto exists = [](const char *p) { return QFileInfo::exists(QString::fromLatin1(p)); };
+    QString why;
+    const bool hw = DroidMediaEncoder::available(&why);
+    add(QStringLiteral("Video-Chip (droidmedia)"), hw, hw ? QStringLiteral("Bild über den Video-Chip") : QStringLiteral("Software-Encoder (") + why + QLatin1Char(')'));
+    add(QStringLiteral("OSM Scout Server"), exists("/usr/bin/harbour-osmscout-server"),
+        QStringLiteral("Karte, Route und Suche ohne Internet"));
+    add(QStringLiteral("Pure Maps"), exists("/usr/bin/harbour-pure-maps"), QStringLiteral("Navigation, wenn die eigene aus ist"));
+    add(QStringLiteral("TuneBridge"), TuneBridgeSource::installed(), QStringLiteral("Listen und Suche"));
+    add(QStringLiteral("Sailcast"), AppSources::sailcastInstalled(), QStringLiteral("Podcast-Abos"));
+    add(QStringLiteral("SailWave"), !AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty(), QStringLiteral("deine Radiosender"));
+    add(QStringLiteral("USB-Dienste"), exists("/usr/lib/systemd/system/harbour-sailauto-aoa.service"),
+        QStringLiteral("Auto per USB-Kabel"));
+    return out;
 }

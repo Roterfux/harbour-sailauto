@@ -1,5 +1,7 @@
 #include "traffic.h"
 
+#include "../net/services.h"
+
 #include <QDate>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -141,8 +143,8 @@ void TrafficService::query()
     }
     if (minLat > maxLat) return;
     const double pad = 0.01;
-    QString base = QString::fromLocal8Bit(qgetenv("SAILAUTO_TRAFFIC_URL"));
-    if (base.isEmpty()) base = QStringLiteral("https://api.tomtom.com/traffic/services/5/incidentDetails");
+    if (!Services::allowOnline(Services::Traffic)) return;
+    const QString base = Services::onlineUrl(Services::Traffic, "SAILAUTO_TRAFFIC_URL");
     QUrl url(base);
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("key"), m_key);

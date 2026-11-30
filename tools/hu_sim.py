@@ -415,6 +415,8 @@ def main():
     ap.add_argument("--out", help="write the received H.264 stream here")
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
+    ap.add_argument("--night-at", action="append", default=[],
+                    help="send the car's night signal V (0/1) at S seconds after focus: S:V, repeatable")
     ap.add_argument("--silent-after", type=float, default=0, help="stop sending anything after N s (car off, link stale)")
     ap.add_argument("--drive", action="store_true", help="send car GPS once a second, driving 50 km/h with turns")
     ap.add_argument("--straight", action="store_true", help="with --drive: straight north instead of curves")
@@ -450,6 +452,9 @@ def main():
     for fo in args.focus:
         st, _, at = fo.partition("@")
         taps.append((float(at or 3), "focus", int(st)))
+    for na in args.night_at:
+        at, _, v = na.partition(":")
+        taps.append((float(at), "night", int(v or 1)))
     taps.sort(key=lambda t: t[0])
 
     end = time.time() + args.seconds
@@ -459,6 +464,9 @@ def main():
             if x == "focus":
                 hu.log("car focus ->", y)
                 hu.send(CH_CONTROL, 0x13, f_varint(1, y) + f_varint(2, 1))
+            elif x == "night":
+                hu.log("night signal ->", y)
+                hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(10, f_varint(1, y)))
             elif x == "key":
                 hu.log("key", *y)
                 hu.key(*y)

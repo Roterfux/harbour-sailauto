@@ -1,5 +1,7 @@
 #include "triplog.h"
 
+#include "../net/services.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -132,8 +134,9 @@ void TripLog::end()
 void TripLog::lookupPlace(const QString &startIso, bool isStart, double lat, double lon)
 {
     // Photon reverse geocoding (as the destination search's online fallback)
+    if (!Services::allowOnline(Services::Places)) return;
     QString base = QString::fromLocal8Bit(qgetenv("SAILAUTO_PHOTON_URL"));
-    if (base.isEmpty()) base = QStringLiteral("https://photon.komoot.io/api/");
+    if (base.isEmpty()) base = Services::onlineUrl(Services::Places);
     base.replace(QStringLiteral("/api/"), QStringLiteral("/reverse"));
     if (base.endsWith(QLatin1String("/api"))) base.replace(base.size() - 4, 4, QStringLiteral("/reverse"));
     QUrl url(base);

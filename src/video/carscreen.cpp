@@ -2475,11 +2475,14 @@ void CarScreen::drawPage(QPainter &p)
         break;
     case Info: {
         const QStringList keys = {QStringLiteral("SailAuto"), QStringLiteral("Auto"), QStringLiteral("Bild"),
-                                  QStringLiteral("Encoder"), QStringLiteral("Leistung"), QStringLiteral("Nachtmodus")};
+                                  QStringLiteral("Encoder"), QStringLiteral("Leistung"), QStringLiteral("Anzeige"),
+                                  QStringLiteral("Dienste")};
         const QStringList vals = {m_version, m_headUnit.isEmpty() ? QStringLiteral("?") : m_headUnit,
                                   QStringLiteral("%1×%2").arg(m_image.width()).arg(m_image.height()), m_encoder,
                                   QStringLiteral("%1 fps · %2 kbit/s").arg(m_fps, 0, 'f', 1).arg(m_kbps, 0, 'f', 0),
-                                  m_night ? QStringLiteral("an") : QStringLiteral("aus")};
+                                  (m_night ? QStringLiteral("dunkel") : QStringLiteral("hell"))
+                                      + (m_nightWhy.isEmpty() ? QString() : QStringLiteral(" · ") + m_nightWhy),
+                                  m_servicesInfo.isEmpty() ? QStringLiteral("?") : m_servicesInfo};
         const int rh = qMin(bar, (body.height() - 10) / keys.size());
         for (int i = 0; i < keys.size(); ++i) {
             const QRect r(body.left(), body.top() + i * rh, body.width(), rh - 6);
@@ -2489,7 +2492,7 @@ void CarScreen::drawPage(QPainter &p)
             f.setPixelSize(rh * 2 / 5);
             f.setBold(true);
             p.setFont(f);
-            static const char *infoIcons[] = {"info", "car", "monitor", "chip", "speed", "night"};
+            static const char *infoIcons[] = {"info", "car", "monitor", "chip", "speed", "night", "link"};
             const int is = r.height() / 2;
             drawMdi(p, QRectF(r.left() + 14, r.center().y() - is / 2.0, is, is), QString::fromLatin1(infoIcons[i]), c.accent);
             p.setPen(c.dim);

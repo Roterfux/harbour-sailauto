@@ -22,6 +22,10 @@ Page {
                 onClicked: controller.repairAudio()
             }
             MenuItem {
+                text: qsTr("Dienste")
+                onClicked: pageStack.animatorPush(Qt.resolvedUrl("ServicesPage.qml"))
+            }
+            MenuItem {
                 text: qsTr("Fahrten")
                 onClicked: pageStack.animatorPush(Qt.resolvedUrl("TripsPage.qml"))
             }

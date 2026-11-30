@@ -27,10 +27,11 @@ public:
     void setGeometry(int width, int height, int marginWidth, int marginHeight);
     void setNight(bool night);
     // 0 automatic (light by day, dark at night), 1 always light, 2 always dark
-    void setTheme(int theme) { m_theme = theme; }
+    void setNightReason(const QString &why) { m_nightWhy = why; }
+    void setServicesInfo(const QString &s) { m_servicesInfo = s; }
     // Draw with the GPU (OpenGL framebuffer); falls back to software by itself
     void setGpu(bool on) { m_gpuWanted = on; }
-    bool lightUi() const { return m_theme == 1 || (m_theme == 0 && !m_night); }
+    bool lightUi() const { return !m_night; } // m_night: the dark look is on
     void setInfo(const QString &headUnit, const QString &encoder);
     void setStats(double fps, double kbps);
     void setVersion(const QString &v) { m_version = v; }
@@ -148,7 +149,7 @@ private:
     void drawHomeSplit(QPainter &p);
     void homeAction(const QString &action);
     bool m_night = false;
-    int m_theme = 0;
+    QString m_nightWhy, m_servicesInfo;
     // GPU drawing
     bool m_gpuWanted = true, m_gpuFailed = false, m_gpuActive = false;
     int m_gpuChecks = 0;

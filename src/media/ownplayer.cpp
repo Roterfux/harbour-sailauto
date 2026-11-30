@@ -1,5 +1,7 @@
 #include "ownplayer.h"
 
+#include "../net/services.h"
+
 #include <QCryptographicHash>
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
@@ -88,9 +90,8 @@ private:
 
 QString radioApi()
 {
-    const QString env = QString::fromLocal8Bit(qgetenv("SAILAUTO_RADIO_URL"));
     // all.api.radio-browser.info resolves to the mirrors
-    return env.isEmpty() ? QStringLiteral("https://all.api.radio-browser.info") : env;
+    return Services::onlineUrl(Services::Radio, "SAILAUTO_RADIO_URL");
 }
 } // namespace
 
@@ -500,6 +501,10 @@ static QVector<RadioStation> parseStations(const QByteArray &json)
 
 void OwnPlayer::searchStations(const QString &text)
 {
+    if (!Services::enabled(Services::Radio)) {
+        emit stationsFound({}, QStringLiteral("Radiosuche ist aus (Seite Dienste)"));
+        return;
+    }
     QUrl url(radioApi() + QStringLiteral("/json/stations/search"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("name"), text);
@@ -520,6 +525,10 @@ void OwnPlayer::searchStations(const QString &text)
 
 void OwnPlayer::topStations(const QString &countryCode)
 {
+    if (!Services::enabled(Services::Radio)) {
+        emit stationsFound({}, QStringLiteral("Radiosuche ist aus (Seite Dienste)"));
+        return;
+    }
     QUrl url(radioApi() + QStringLiteral("/json/stations/search"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("countrycode"), countryCode);
