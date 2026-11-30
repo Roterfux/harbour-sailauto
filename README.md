@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.38.1**: Karte dreht in Kurven gleichmäßig statt in Rucken: ohne
+Gyroskop-Daten des Autos rechnet SailAuto die Drehrate aus den GPS-Richtungen
+und dreht zwischen den Positionen weiter; Sprünge zur neuen Position werden
+über ~0,5 s weich ausgeglichen. „Schlicht“ zeigt wieder etwas mehr: Feldwege
+(dünn gestrichelt), Zufahrten in voller Breite und mit Namen, Ansicht etwas
+näher.
+
 **0.38.0 – Podcasts und SailWave im eigenen Player**: Wählt man im Auto
 SailWave oder Sailcast als App, öffnet SailAuto deren Liste und spielt selbst
 (die Apps lieferten im Auto keinen Ton bzw. keine Länge). SailWave: Weiter /

@@ -148,6 +148,13 @@ void MapView::latLonOf(const QPointF &w, double *lat, double *lon)
     *lat = qRadiansToDegrees(std::atan(std::sinh(M_PI * (1 - 2 * w.y() / n))));
 }
 
+QPointF MapView::currentCorrection() const
+{
+    if (!m_corrClock.isValid() || m_corr.isNull()) return QPointF();
+    const double t = m_corrClock.elapsed() / 1000.0;
+    return t > 2.0 ? QPointF() : m_corr * std::exp(-t / 0.35);
+}
+
 QPointF MapView::estimate20(double *bearing)
 {
     const QPointF fix = worldPixel(m_lat, m_lon, 20);
@@ -158,7 +165,8 @@ QPointF MapView::estimate20(double *bearing)
         // normal: the last fix moved on a little (smooth between fixes); with the
         // gyroscope the heading follows a turn at once, the position along the arc
         m_dr = false;
-        const double turn = gyroFresh() ? qBound(-120.0, m_gyroSinceFix, 120.0) : 0;
+        const double turn = gyroFresh() ? qBound(-120.0, m_gyroSinceFix, 120.0)
+                                        : qBound(-60.0, m_yawRate * qMin(ageS, 1.5), 60.0); // GPS turn rate
         *bearing = m_bearing + turn;
         const double mid = qDegreesToRadians(m_bearing + turn / 2);
         const double d = speedNow() * qMin(ageS, 2.0) / mpp;
@@ -240,6 +248,25 @@ void MapView::updateFix(double lat, double lon, double bearing, double speed)
             bearing = qRadiansToDegrees(qAtan2(b.x() - a.x(), -(b.y() - a.y())));
     }
     if (!m_haveFix) m_shownBearing = bearing >= 0 ? bearing : 0;
+    // Where the map showed the car just now: the jump to the new fix is spread over ~0.5 s
+    QPointF shownBefore;
+    const bool blend = m_haveFix && !m_dr;
+    if (blend) {
+        double b0;
+        shownBefore = estimate20(&b0) + currentCorrection();
+    }
+    // Turn rate from the GPS bearings: keeps a curve turning between fixes
+    if (m_haveFix && bearing >= 0 && m_fixAge.isValid() && speed > 3 && !gyroFresh()) {
+        const double dt = m_fixAge.elapsed() / 1000.0;
+        if (dt > 0.3 && dt < 3.0) {
+            const double rate = qBound(-45.0, std::remainder(bearing - m_bearing, 360.0) / dt, 45.0);
+            m_yawRate = 0.5 * m_yawRate + 0.5 * rate;
+        } else {
+            m_yawRate = 0;
+        }
+    } else if (speed >= 0 && speed <= 3) {
+        m_yawRate = 0;
+    }
     m_prevLat = m_lat;
     m_prevLon = m_lon;
     m_lat = lat;
@@ -265,6 +292,16 @@ void MapView::updateFix(double lat, double lon, double bearing, double speed)
     m_fixAge.start();
     if (!m_haveFix) emit log(QStringLiteral("Karte: erste Auto-Position"));
     m_haveFix = true;
+    if (blend) {
+        const QPointF d = shownBefore - worldPixel(m_lat, m_lon, 20);
+        const double mpp = 156543.03392 * std::cos(qDegreesToRadians(m_lat)) / std::pow(2.0, 20);
+        if (QLineF(QPointF(), d).length() * mpp < 40) { // small: glide; big (new fix far off): jump
+            m_corr = d;
+            m_corrClock.start();
+        } else {
+            m_corr = QPointF();
+        }
+    }
     updateZoom(false);
 }
 
@@ -273,7 +310,7 @@ double MapView::targetZoom() const
     // Continuous zoom by speed: slow = close, fast = far (17.4 standing, 16.5
     // at 50 km/h, 15.6 at 100, 15 at 130), shifted by the view range setting
     const double kmh = speedNow() * 3.6;
-    return qBound(14.8, 17.4 - kmh * 0.0185, 17.4) - m_range;
+    return qBound(15.0, 17.6 - kmh * 0.0185, 17.6) - m_range;
 }
 
 void MapView::updateZoom(bool force)
@@ -747,10 +784,13 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     const int z = m_zoom;
     // Estimated position: last fix moved on; in a tunnel along the route
     double heading = m_bearing;
-    QPointF car = estimate20(&heading) / std::pow(2.0, 20 - z);
-    // Smooth turning of the map
+    QPointF car = (estimate20(&heading) + currentCorrection()) / std::pow(2.0, 20 - z);
+    // Smooth turning of the map: eased by time (same feel at any frame rate)
+    const double dt = m_frameClock.isValid() ? qBound(0.0, m_frameClock.restart() / 1000.0, 0.5) : (m_frameClock.start(), 0.033);
     double diff = std::remainder(heading - m_shownBearing, 360.0);
-    m_shownBearing += diff * 0.25;
+    m_shownBearing += diff * (1.0 - std::exp(-dt / 0.22));
+    static const bool dbgTurn = !qgetenv("SAILAUTO_TURNLOG").isEmpty();
+    if (dbgTurn) qInfo("turn %.3f shown %.2f target %.2f", dt, m_shownBearing, heading);
 
     const int ctx = int(car.x() / kTile), cty = int(car.y() / kTile);
     if (m_canvasDirty || z != m_canvasZ || ctx - kGrid / 2 != m_canvasX || cty - kGrid / 2 != m_canvasY)

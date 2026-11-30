@@ -420,6 +420,7 @@ def main():
     ap.add_argument("--silent-after", type=float, default=0, help="stop sending anything after N s (car off, link stale)")
     ap.add_argument("--drive", action="store_true", help="send car GPS once a second, driving 50 km/h with turns")
     ap.add_argument("--straight", action="store_true", help="with --drive: straight north instead of curves")
+    ap.add_argument("--no-gyro", action="store_true", help="with --drive: send no gyroscope data (cars without it)")
     ap.add_argument("--origin", default="52.4229,10.7865", help="with --drive: start position lat,lon")
     ap.add_argument("--tunnel", help="with --drive: no GPS from A to B seconds (e.g. 6-14), wheel speed goes on")
     ap.add_argument("--focus", action="append", default=[],
@@ -473,7 +474,7 @@ def main():
             else:
                 hu.log("tap", x, y)
                 hu.tap(x, y)
-        if args.drive and getattr(hu, "drive_at", None) and time.time() - getattr(hu, "gyro_last", 0) >= 0.1:
+        if args.drive and not args.no_gyro and getattr(hu, "drive_at", None) and time.time() - getattr(hu, "gyro_last", 0) >= 0.1:
             # gyroscope 10x a second: z up, counter-clockwise positive (curve drive turns clockwise 6 deg/s)
             hu.gyro_last = time.time()
             import math

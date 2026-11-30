@@ -305,9 +305,8 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                 RoadStyle st = roadStyle(cls, night);
                 if (st.order < 0) continue;
                 if (minimal) {
-                    if (st.dashed) continue; // paths, tracks, rails
-                    if (cls == QLatin1String("service") || cls == QLatin1String("raceway")) st.width *= 0.8;
-                    else if (st.order >= 5) st.width *= 1.15; // main roads a bit bolder
+                    if (st.dashed && cls != QLatin1String("track")) continue; // paths, rails (field tracks stay, thin)
+                    if (st.order >= 5) st.width *= 1.15; // main roads a bit bolder
                     if (!night && st.casing.isValid()) st.casing = st.casing.darker(112); // clearer edges
                 }
                 const bool ramp = ft.tags.value(QStringLiteral("ramp")).toInt() == 1;
@@ -358,7 +357,7 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                 const QString cls = ft.str("class");
                 const int rank = roadRank(cls);
                 if (rank < 2 && cls != QLatin1String("path")) continue;
-                if (job.minimal && rank < 4) continue; // no names of paths, tracks, service roads
+                if (job.minimal && rank < 3) continue; // no names of paths and tracks
                 const QString name = pickName(ft), ref = ft.str("ref");
                 for (const QVector<QPoint> &line : ft.parts) {
                     QPolygonF poly;

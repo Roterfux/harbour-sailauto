@@ -117,6 +117,11 @@ private:
     bool m_haveFix = false;
     double m_lat = 0, m_lon = 0, m_bearing = 0, m_speed = 0;
     QElapsedTimer m_fixAge;
+    // Smooth motion between GPS fixes without the car's gyroscope:
+    double m_yawRate = 0;         // deg/s from the last bearings, carries a turn on between fixes
+    QPointF m_corr;               // z20 px: where the picture was minus the new fix, fades out
+    QElapsedTimer m_corrClock;
+    QElapsedTimer m_frameClock;   // time-based easing of the rotation
     double m_prevLat = 0, m_prevLon = 0;
     double m_shownBearing = 0;
 
@@ -180,6 +185,7 @@ private:
     QElapsedTimer m_satsAge;
     double speedNow() const;
     QPointF estimate20(double *bearing);
+    QPointF currentCorrection() const;
     static void latLonOf(const QPointF &world20, double *lat, double *lon);
     int m_marker = 0, m_range = 0;
     bool m_smooth = true;
