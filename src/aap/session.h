@@ -79,6 +79,13 @@ public:
     bool canSendAudio(int channel) const;
     void sendAudio(int channel, const QByteArray &pcm, quint64 timestampUs);
 
+    // ---- Car maker's own channel (VW: ExLAP, XML). Opened only when wanted.
+    void setVendorWanted(bool on) { m_vendorWanted = on; }
+    bool vendorOpen() const { return m_vendorOpen; }
+    QString vendorName() const { return m_vendorName; }
+    // prefixed: the car puts a 2-byte message id before the data (learned by the caller)
+    void sendVendor(const QByteArray &data, bool prefixed, quint16 id = 0);
+
 signals:
     void stateChanged(aap::Session::State state);
     void log(const QString &line);
@@ -97,6 +104,8 @@ signals:
     void speedChanged(double metersPerSecond); // car's speed sensor (wheels)
     void gyroChanged(double x, double y, double z); // rad/s, car frame (z = up)
     void satellitesChanged(int inUse, int inView); // car's GPS: satellites used / seen (-1 unknown)
+    void vendorOpened(const QString &name);            // car maker's channel is open
+    void vendorData(const QByteArray &message);         // one whole message on it, as it came
     // Streaming, but the car sent nothing for ~20 s (switched off / stale USB)
     void carSilent();
     // Audio focus from the car; unsolicited = the car decided (not an answer to us)
@@ -148,6 +157,9 @@ private:
     int m_videoChannel = -1;
     int m_inputChannel = -1;
     int m_sensorChannel = -1;
+    int m_vendorChannel = -1;
+    bool m_vendorWanted = false, m_vendorOpen = false;
+    QString m_vendorName;
     int m_pendingOpens = 0;
     // Every channel the HU offered: id -> kind; audio channels -> stream type
     QHash<int, Trace::Kind> m_kinds;

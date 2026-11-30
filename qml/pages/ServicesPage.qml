@@ -166,6 +166,15 @@ Page {
                 onCheckedChanged: controller.setSetting("link/sailwave", checked)
             }
             IconSwitch {
+                icon: "car"
+                text: qsTr("Fahrzeugdaten (VW, ExLAP)")
+                description: qsTr("Bei VW, Audi, Skoda, Seat: Tank, Reichweite, Temperaturen über den Datenkanal des Autos. "
+                                  + "Alles wird für die Auswertung in Dokumente/SailAuto/Fahrzeugdaten gespeichert (bleibt am Telefon). "
+                                  + "Wirkt ab der nächsten Verbindung.")
+                checked: controller.setting("link/exlap", true)
+                onCheckedChanged: controller.setSetting("link/exlap", checked)
+            }
+            IconSwitch {
                 icon: "account"
                 text: qsTr("Kontakte und Anrufliste")
                 description: qsTr("Telefonseite im Auto mit deinen Kontakten (wirkt ab der nächsten Verbindung)")

@@ -1,0 +1,86 @@
+// ExLAP: the in-car data protocol of VW / Audi / Skoda / Seat MIB2 head units
+// (fuel level, range, temperatures, ...). It runs as XML on the Android Auto
+// channel "com.vwag.infotainment.gal.exlap". Several logins ("credentials")
+// share that channel, each inside <ExlapStatement session_id="...">; each
+// login sees a different set of data addresses (URLs).
+//
+// Protocol and the public logins: see the exlap crate (MIT/Apache) and the
+// aa-proxy-rs project. This is an own implementation for SailAuto.
+//
+// Everything that comes in is written to ~/Documents/SailAuto/Fahrzeugdaten/
+// for analysis; the known values (range, tank, outside temperature) are used.
+#pragma once
+
+#include <QElapsedTimer>
+#include <QFile>
+#include <QHash>
+#include <QObject>
+#include <QPointer>
+#include <QSet>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantMap>
+#include <QVector>
+
+namespace aap { class Session; }
+
+class Exlap : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Exlap(QObject *parent = nullptr);
+
+    void attach(aap::Session *session); // a new car connection
+    void detach();
+
+    bool active() const { return m_ready > 0; }
+    double rangeKm() const { return m_rangeKm; }          // -1 unknown
+    double tankPercent() const { return m_tankPct; }      // -1 unknown
+    double outsideTemp() const { return m_outside; }      // -999 unknown
+    double yawRate() const { return m_yaw; }              // deg/s, -999 unknown
+    QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
+    QString status() const { return m_status; }
+    QString dumpFile() const { return m_file.fileName(); }
+
+    // ExLAP digest: base64(sha256(user:pass:nonce:cnonce)), each part cut to 44 characters
+    static QString digest(const QString &user, const QString &pass, const QString &nonce, const QString &cnonce);
+
+signals:
+    void log(const QString &line);
+    void changed(); // a known value changed
+
+private:
+    enum St { Pending, WaitConn, WaitInit, Caps, Challenge, AuthResult, Directory, Ready, Failed };
+    struct Sess { int cred = 0; QString sid; St st = Pending; int dirReq = -1; int urls = 0; };
+
+    void onOpened(const QString &name);
+    void onData(const QByteArray &msg);
+    void handleXml(const QString &xml);
+    void feed(int idx, const QString &inner);
+    void handleDat(const QString &xml);
+    void startNext();
+    void resetSessions();
+    int request(int idx, const QString &body);
+    void sendXml(const QString &xml);
+    void dump(const QString &dir, const QString &text);
+    void openDump();
+    void setStatus(const QString &s);
+
+    QPointer<aap::Session> m_session;
+    QVector<Sess> m_sess;
+    int m_framing = -1;     // -1 unknown, 0 plain XML, 1 with a 2-byte message id
+    quint16 m_frameId = 0;
+    int m_badFrames = 0;
+    QTimer m_probe;         // no beacon from the car: try the framings ourselves
+    int m_probeStep = 0;
+    int m_ready = 0;
+    QSet<QString> m_subscribed;
+    QHash<QString, QString> m_lastRaw;    // url -> last Dat (log only changes)
+    QVariantMap m_values;
+    QSet<QString> m_seenUrls;
+    double m_rangeKm = -1, m_tankPct = -1, m_outside = -999, m_yaw = -999;
+    QElapsedTimer m_valueLog;
+    QString m_status;
+    QFile m_file;
+    QString m_partial;      // XML split over several messages
+};

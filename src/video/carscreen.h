@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QRect>
+#include <QVariant>
 #include <QVector>
 
 #include "../phone/phonestatus.h"
@@ -31,6 +32,10 @@ public:
     void setServicesInfo(const QString &s) { m_servicesInfo = s; }
     // "Aussehen" setting (0 auto, 1 light, 2 dark, 3 sun only, 4 car only) for the Info page switch
     void setThemeChoice(int t) { m_themeChoice = t; }
+    void setCarInfo(const QString &s) { m_carInfo = s; }
+    // Settings shown in the car (Info page, tab "Einstellungen")
+    struct SettingRow { QString key, label, icon; QStringList options; QVariantList values; int current = 0; };
+    void setSettingRows(const QVector<SettingRow> &rows) { m_settingRows = rows; }
     // Draw with the GPU (OpenGL framebuffer); falls back to software by itself
     void setGpu(bool on) { m_gpuWanted = on; }
     bool lightUi() const { return !m_night; } // m_night: the dark look is on
@@ -42,7 +47,9 @@ public:
     void setApps(const QVector<CarApp> &apps);
     void showMusic() { m_page = Music; }
     // Banner for a phone notification (8 s, tap closes). Text only when parked.
-    void showNotification(const QString &app, const QString &title, const QString &body);
+    void showNotification(const QString &app, const QString &title, const QString &body, const QString &action = QString());
+    // Fuel stations: navigation page, result list (filled with setSearchResults)
+    void openFuel();
     void setParked(bool parked) { m_parked = parked; }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
@@ -109,13 +116,14 @@ signals:
     void navStart();
     void navPick(int index); // a search result
     void navStop();
+    void navFuel();  // "Tanken": fuel stations around, cheapest first
     // Music page: "Liste" tapped / an entry picked
     void musicListRequested();
     void musicListPicked(int index);
     void musicListBack();                 // "Zurück" inside the list
     void radioSearch(const QString &text);
     void gpuStatus(const QString &line); // GPU drawing on / off (log)
-    void themePicked(int theme);         // Info page: Auto / Hell / Dunkel tapped
+    void settingPicked(const QString &key, const QVariant &value); // Info page, tab Einstellungen
 
 public:
     enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage };
@@ -154,8 +162,14 @@ private:
     bool m_night = false;
     QString m_nightWhy, m_servicesInfo;
     int m_themeChoice = 0;
-    struct ThemeSeg { QRect rect; int theme; };
-    QVector<ThemeSeg> m_themeSegs;
+    QString m_carInfo;            // car data (ExLAP) for the Info page
+    int m_infoTab = 0;            // 0 Info, 1 Einstellungen
+    QRect m_infoTabs[2];
+    QVector<SettingRow> m_settingRows;
+    struct SettingSeg { QRect rect; QString key; QVariant value; };
+    QVector<SettingSeg> m_settingSegs;
+    int m_settingsPage = 0;
+    QRect m_setUp, m_setDown;
     // GPU drawing
     bool m_gpuWanted = true, m_gpuFailed = false, m_gpuActive = false;
     int m_gpuChecks = 0;
@@ -180,7 +194,7 @@ private:
     int m_pressedApp = -1;
     void layoutApps();
     // Notification banner
-    struct Banner { QString app, title, body; };
+    struct Banner { QString app, title, body, action; }; // action: "fuel" = tap opens the stations
     QVector<Banner> m_banners;    // queue, front is shown
     QElapsedTimer m_bannerClock;
     QRect m_bannerRect;
@@ -194,6 +208,7 @@ private:
     // Destination entry (navigation page without a running route)
     struct NavButton { QRect rect; QString kind, value; };
     QVector<NavButton> m_navButtons;
+    bool m_fuelList = false;     // the result list holds fuel stations
     int m_navView = 0;           // 0 choose, 1 keyboard, 2 contacts with address, 3 search results
     QVector<GeoResult> m_results;
     bool m_searching = false;

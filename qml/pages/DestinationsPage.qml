@@ -97,6 +97,51 @@ Page {
                 onCurrentIndexChanged: controller.setSetting("map/detail", currentIndex)
             }
             IconSwitch {
+                icon: "terrain"
+                visible: controller.mapEnabled
+                text: qsTr("Hangschatten")
+                description: qsTr("Berge und Täler leicht schattiert. Die Höhendaten kommen aus dem Internet "
+                                  + "(Terrain Tiles bei Amazon) und werden am Telefon gespeichert.")
+                checked: controller.setting("map/hillshade", false)
+                onCheckedChanged: controller.setSetting("map/hillshade", checked)
+            }
+            IconSwitch {
+                icon: "buildings"
+                visible: controller.mapEnabled
+                text: qsTr("3D-Gebäude")
+                description: qsTr("Gebäude als Blöcke rund ums Auto, nur langsam (unter 50 km/h) und nah. "
+                                  + "Kostet etwas Rechenzeit.")
+                checked: controller.setting("map/buildings3d", false)
+                onCheckedChanged: controller.setSetting("map/buildings3d", checked)
+            }
+            IconSection { text: qsTr("Tanken"); icon: "fuel" }
+            ComboBox {
+                label: qsTr("Sprit")
+                property var types: ["DIE", "SUP", "GAS"]
+                currentIndex: Math.max(0, types.indexOf(controller.setting("fuel/type", "DIE")))
+                menu: ContextMenu {
+                    MenuItem { text: qsTr("Diesel") }
+                    MenuItem { text: qsTr("Super 95") }
+                    MenuItem { text: qsTr("Erdgas") }
+                }
+                onCurrentIndexChanged: controller.setSetting("fuel/type", types[currentIndex])
+            }
+            ComboBox {
+                label: qsTr("Tankwarnung")
+                description: qsTr("Meldet das Auto (VW, ExLAP) weniger Reichweite, zeigt SailAuto einmal die günstigsten "
+                                  + "Tankstellen in der Nähe (Spritpreise: E-Control, nur Österreich). "
+                                  + "Im Auto auch jederzeit: Karte → Ziel → Tanken.")
+                property var kms: [0, 50, 80, 120]
+                currentIndex: Math.max(0, kms.indexOf(controller.setting("fuel/warnKm", 80)))
+                menu: ContextMenu {
+                    MenuItem { text: qsTr("Aus") }
+                    MenuItem { text: qsTr("unter 50 km") }
+                    MenuItem { text: qsTr("unter 80 km") }
+                    MenuItem { text: qsTr("unter 120 km") }
+                }
+                onCurrentIndexChanged: controller.setSetting("fuel/warnKm", kms[currentIndex])
+            }
+            IconSwitch {
                 icon: "download"
                 visible: controller.mapEnabled
                 text: qsTr("Karte entlang der Route vorladen")

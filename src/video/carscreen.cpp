@@ -133,7 +133,7 @@ QString CarScreen::subTitle() const
 {
     if (m_page == Navigation)
         return m_navView == 1 ? QStringLiteral("Adresse") : m_navView == 2 ? QStringLiteral("Kontakte")
-               : m_navView == 3 ? QStringLiteral("Suchergebnisse") : QStringLiteral("Ziel wählen");
+               : m_navView == 3 ? (m_fuelList ? QStringLiteral("Tankstellen") : QStringLiteral("Suchergebnisse")) : QStringLiteral("Ziel wählen");
     if (m_page == Music) return m_musicKb ? QStringLiteral("Suche") : QStringLiteral("Liste");
     if (m_page == Phone) return m_contacts.value(m_phoneDetail).name;
     return QString();
@@ -149,10 +149,23 @@ void CarScreen::leaveSubLevel()
     m_phoneDetail = -1;
 }
 
-void CarScreen::showNotification(const QString &app, const QString &title, const QString &body)
+void CarScreen::openFuel()
+{
+    m_page = Navigation;
+    m_navChoosing = true;
+    m_navView = 3;
+    m_fuelList = true;
+    m_results.clear();
+    m_searching = true;
+    m_resultNote = QStringLiteral("Keine Tankstelle gefunden");
+    m_resultPage = 0;
+    emit navFuel();
+}
+
+void CarScreen::showNotification(const QString &app, const QString &title, const QString &body, const QString &action)
 {
     if (m_banners.size() >= 5) m_banners.removeFirst(); // flood: keep the newest
-    m_banners.append({app, title, body});
+    m_banners.append({app, title, body, action});
     if (m_banners.size() == 1) m_bannerClock.start();
 }
 
@@ -1186,7 +1199,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         y += bar + 6;
     }
     const int gap = 10;
-    const int w = (body.width() - 3 * gap) / 4;
+    const int w = (body.width() - 4 * gap) / 5;
     const int bh = bar * 3 / 2;
     auto iconButton = [&](const QRect &r, const QString &kind, const QString &value, const QString &label,
                           const QString &icon, bool enabled) {
@@ -1210,6 +1223,8 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
                QStringLiteral("keyboard"), m_parked);
     iconButton(QRect(body.left() + 3 * (w + gap), y, w, bh2), QStringLiteral("contacts"), QString(), QStringLiteral("Kontakte"),
                QStringLiteral("account"), true);
+    iconButton(QRect(body.left() + 4 * (w + gap), y, w, bh2), QStringLiteral("fuel"), QString(), QStringLiteral("Tanken"),
+               QStringLiteral("fuel"), true);
     y += bh2 - bh;
     y += bh + 10;
     // Recent destinations
@@ -1247,7 +1262,10 @@ void CarScreen::navButtonTapped(const NavButton &b)
         }
         m_navView = 3;
         m_searching = true;
+        m_fuelList = false;
         emit navSearch(b.value);
+    } else if (b.kind == QLatin1String("fuel")) {
+        openFuel();
     } else if (b.kind == QLatin1String("keyboard")) {
         m_navView = 1;
     } else if (b.kind == QLatin1String("contacts")) {
@@ -1274,6 +1292,7 @@ void CarScreen::navButtonTapped(const NavButton &b)
         m_navView = 3;
         m_searching = true;
         m_navInput.clear();
+        m_fuelList = false;
         emit navSearch(t);
     }
 }
@@ -1662,7 +1681,9 @@ void CarScreen::touch(int action, int x, int y)
             return;
         }
         if (!m_banners.isEmpty() && m_bannerRect.contains(m_touch)) {
+            const QString action = m_banners.first().action;
             m_banners.removeFirst();
+            if (action == QLatin1String("fuel")) openFuel();
             m_bannerClock.start();
             m_pressedTile = -1;
             m_pressedApp = -1;
@@ -1729,10 +1750,15 @@ void CarScreen::touch(int action, int x, int y)
                 emit tapped(QStringLiteral("Zurück"));
             }
         } else if (m_page == Info) {
-            for (const ThemeSeg &s : m_themeSegs)
-                if (s.rect.contains(m_touch)) {
-                    m_themeChoice = s.theme;
-                    emit themePicked(s.theme);
+            for (int k = 0; k < 2; ++k)
+                if (m_infoTabs[k].contains(m_touch)) m_infoTab = k;
+            if (m_setUp.contains(m_touch)) --m_settingsPage;
+            else if (m_setDown.contains(m_touch)) ++m_settingsPage;
+            for (const SettingSeg &sg : m_settingSegs)
+                if (sg.rect.contains(m_touch)) {
+                    for (SettingRow &sr : m_settingRows) // show the choice at once
+                        if (sr.key == sg.key) sr.current = sr.values.indexOf(sg.value);
+                    emit settingPicked(sg.key, sg.value);
                     break;
                 }
         } else if (m_page == Phone) {
@@ -2481,61 +2507,120 @@ void CarScreen::drawPage(QPainter &p)
         drawWeatherPage(p, body);
         break;
     case Info: {
-        const QStringList keys = {QStringLiteral("SailAuto"), QStringLiteral("Auto"), QStringLiteral("Bild"),
-                                  QStringLiteral("Encoder"), QStringLiteral("Leistung"), QStringLiteral("Anzeige"),
-                                  QStringLiteral("Dienste")};
-        const QStringList vals = {m_version, m_headUnit.isEmpty() ? QStringLiteral("?") : m_headUnit,
-                                  QStringLiteral("%1×%2").arg(m_image.width()).arg(m_image.height()), m_encoder,
-                                  QStringLiteral("%1 fps · %2 kbit/s").arg(m_fps, 0, 'f', 1).arg(m_kbps, 0, 'f', 0),
-                                  (m_night ? QStringLiteral("dunkel") : QStringLiteral("hell"))
-                                      + (m_nightWhy.isEmpty() || m_themeChoice == 1 || m_themeChoice == 2
-                                             ? QString() : QStringLiteral(" · ") + m_nightWhy),
-                                  m_servicesInfo.isEmpty() ? QStringLiteral("?") : m_servicesInfo};
-        const int rh = qMin(bar, (body.height() - 10) / keys.size());
-        m_themeSegs.clear();
-        for (int i = 0; i < keys.size(); ++i) {
-            const QRect r(body.left(), body.top() + i * rh, body.width(), rh - 6);
-            p.setPen(Qt::NoPen);
-            p.setBrush(c.panel);
-            p.drawRoundedRect(r, 12, 12);
+        // Tabs: Info | Einstellungen
+        const int th = bar * 4 / 5;
+        const QRect tabs(body.left(), body.top(), qMin(body.width(), bar * 6), th);
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.panel);
+        p.drawRoundedRect(tabs, th / 2.0, th / 2.0);
+        static const char *tabText[] = {"Info", "Einstellungen"};
+        f.setPixelSize(th * 2 / 5);
+        f.setBold(true);
+        p.setFont(f);
+        for (int k = 0; k < 2; ++k) {
+            m_infoTabs[k] = QRect(tabs.left() + k * tabs.width() / 2, tabs.top(), tabs.width() / 2, th);
+            if (k == m_infoTab) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(c.accent);
+                p.drawRoundedRect(m_infoTabs[k].adjusted(3, 3, -3, -3), (th - 6) / 2.0, (th - 6) / 2.0);
+            }
+            p.setPen(k == m_infoTab ? QColor(255, 255, 255) : c.text);
+            p.drawText(m_infoTabs[k], Qt::AlignCenter, QString::fromUtf8(tabText[k]));
+        }
+        const QRect area = body.adjusted(0, th + 10, 0, 0);
+        m_settingSegs.clear();
+        m_setUp = m_setDown = QRect();
+        if (m_infoTab == 0) {
+            const QStringList keys = {QStringLiteral("SailAuto"), QStringLiteral("Auto"), QStringLiteral("Bild"),
+                                      QStringLiteral("Anzeige"), QStringLiteral("Dienste"), QStringLiteral("Fahrzeug")};
+            const QStringList vals = {m_version, m_headUnit.isEmpty() ? QStringLiteral("?") : m_headUnit,
+                                      QStringLiteral("%1×%2 · %3 · %4 fps · %5 kbit/s").arg(m_image.width()).arg(m_image.height())
+                                          .arg(m_encoder).arg(m_fps, 0, 'f', 1).arg(m_kbps, 0, 'f', 0),
+                                      (m_night ? QStringLiteral("dunkel") : QStringLiteral("hell"))
+                                          + (m_nightWhy.isEmpty() || m_themeChoice == 1 || m_themeChoice == 2
+                                                 ? QString() : QStringLiteral(" · ") + m_nightWhy),
+                                      m_servicesInfo.isEmpty() ? QStringLiteral("?") : m_servicesInfo,
+                                      m_carInfo.isEmpty() ? QStringLiteral("keine Daten") : m_carInfo};
+            static const char *infoIcons[] = {"info", "car", "monitor", "night", "link", "fuel"};
+            const int rh = qMin(bar, (area.height() + 6) / keys.size());
             f.setPixelSize(rh * 2 / 5);
             f.setBold(true);
-            p.setFont(f);
-            static const char *infoIcons[] = {"info", "car", "monitor", "chip", "speed", "night", "link"};
-            const int is = r.height() / 2;
-            drawMdi(p, QRectF(r.left() + 14, r.center().y() - is / 2.0, is, is), QString::fromLatin1(infoIcons[i]), c.accent);
-            p.setPen(c.dim);
-            p.drawText(r.adjusted(28 + is, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, keys[i]);
-            f.setBold(false);
-            p.setFont(f);
-            p.setPen(c.text);
             int keyW = 0;
             for (const QString &k : keys) keyW = qMax(keyW, QFontMetrics(f).width(k));
-            QRect valR = r.adjusted(28 + is + keyW + 24, 0, -16, 0);
-            if (i == 5) { // night mode switch: Auto | Hell | Dunkel
-                const int segW = qMax(rh * 3 / 2, QFontMetrics(f).width(QStringLiteral("Dunkel")) + 20);
-                const QRect sw(r.right() - 8 - 3 * segW, r.top() + 6, 3 * segW, r.height() - 12);
-                valR.setRight(sw.left() - 12);
+            for (int i = 0; i < keys.size(); ++i) {
+                const QRect r(area.left(), area.top() + i * rh, area.width(), rh - 6);
                 p.setPen(Qt::NoPen);
+                p.setBrush(c.panel);
+                p.drawRoundedRect(r, 12, 12);
+                f.setBold(true);
+                p.setFont(f);
+                const int is = r.height() / 2;
+                drawMdi(p, QRectF(r.left() + 14, r.center().y() - is / 2.0, is, is), QString::fromLatin1(infoIcons[i]), c.accent);
+                p.setPen(c.dim);
+                p.drawText(r.adjusted(28 + is, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, keys[i]);
+                f.setBold(false);
+                p.setFont(f);
+                p.setPen(c.text);
+                drawFit(p, r.adjusted(28 + is + keyW + 24, 0, -16, 0), Qt::AlignLeft | Qt::AlignVCenter, vals[i]);
+            }
+        } else {
+            // Settings: one row per setting, the choices as a segmented switch
+            const int rh = qMax(bar * 9 / 10, 50);
+            const int perPage = qMax(1, (area.height() + 6) / rh);
+            const bool paged = m_settingRows.size() > perPage;
+            const int pages = (m_settingRows.size() + perPage - 1) / perPage;
+            m_settingsPage = qBound(0, m_settingsPage, qMax(0, pages - 1));
+            const QRect list = paged ? area.adjusted(0, 0, -(bar * 6 / 5 + 10), 0) : area;
+            f.setPixelSize(rh * 2 / 5);
+            f.setBold(true);
+            int keyW = 0;
+            for (const SettingRow &sr : m_settingRows) keyW = qMax(keyW, QFontMetrics(f).width(sr.label));
+            for (int n = 0; n < perPage; ++n) {
+                const int i = m_settingsPage * perPage + n;
+                if (i >= m_settingRows.size()) break;
+                const SettingRow &sr = m_settingRows[i];
+                const QRect r(list.left(), list.top() + n * rh, list.width(), rh - 6);
+                p.setPen(Qt::NoPen);
+                p.setBrush(c.panel);
+                p.drawRoundedRect(r, 12, 12);
+                f.setBold(true);
+                p.setFont(f);
+                const int is = r.height() / 2;
+                drawMdi(p, QRectF(r.left() + 14, r.center().y() - is / 2.0, is, is), sr.icon, c.accent);
+                p.setPen(c.text);
+                p.drawText(r.adjusted(28 + is, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, sr.label);
+                // segmented switch, right aligned
+                f.setBold(false);
+                f.setPixelSize(rh * 7 / 20);
+                p.setFont(f);
+                int segW = rh * 5 / 4;
+                for (const QString &o : sr.options) segW = qMax(segW, QFontMetrics(f).width(o) + 24);
+                const int avail = r.width() - (28 + is + keyW + 24) - 8;
+                segW = qMin(segW, avail / qMax(1, int(sr.options.size())));
+                const QRect sw(r.right() - 6 - segW * int(sr.options.size()), r.top() + 5, segW * int(sr.options.size()), r.height() - 10);
                 p.setBrush(c.bg);
                 p.drawRoundedRect(sw, sw.height() / 2.0, sw.height() / 2.0);
-                const int active = m_themeChoice == 1 ? 1 : m_themeChoice == 2 ? 2 : 0;
-                static const char *segText[] = {"Auto", "Hell", "Dunkel"};
-                for (int k = 0; k < 3; ++k) {
-                    const QRect sr(sw.left() + k * segW, sw.top(), segW, sw.height());
-                    if (k == active) {
+                for (int k = 0; k < sr.options.size(); ++k) {
+                    const QRect sg(sw.left() + k * segW, sw.top(), segW, sw.height());
+                    if (k == sr.current) {
                         p.setPen(Qt::NoPen);
                         p.setBrush(c.accent);
-                        p.drawRoundedRect(sr.adjusted(2, 2, -2, -2), (sr.height() - 4) / 2.0, (sr.height() - 4) / 2.0);
+                        p.drawRoundedRect(sg.adjusted(2, 2, -2, -2), (sg.height() - 4) / 2.0, (sg.height() - 4) / 2.0);
                     }
-                    p.setPen(k == active ? QColor(255, 255, 255) : c.text);
-                    p.drawText(sr, Qt::AlignCenter, QString::fromLatin1(segText[k]));
-                    // touch area: the whole row height
-                    m_themeSegs.append({QRect(sr.left(), r.top(), sr.width(), r.height()), k});
+                    p.setPen(k == sr.current ? QColor(255, 255, 255) : c.text);
+                    drawFit(p, sg.adjusted(6, 0, -6, 0), Qt::AlignCenter, sr.options[k]);
+                    m_settingSegs.append({QRect(sg.left(), r.top(), sg.width(), r.height()), sr.key, sr.values.value(k)});
                 }
-                p.setPen(c.text);
+                f.setPixelSize(rh * 2 / 5);
             }
-            drawFit(p, valR, Qt::AlignLeft | Qt::AlignVCenter, vals[i]);
+            if (paged) {
+                const int pw = bar * 6 / 5;
+                const int ph = (area.height() - 10) / 2;
+                m_setUp = QRect(area.right() - pw, area.top(), pw, ph);
+                m_setDown = QRect(area.right() - pw, area.top() + ph + 10, pw, ph);
+                drawPager(p, m_setUp, true, m_settingsPage > 0);
+                drawPager(p, m_setDown, false, m_settingsPage + 1 < pages);
+            }
         }
         break;
     }

@@ -88,6 +88,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         if (a && a->media) m_mpris.setPreferred(id);
     });
     connect(&m_calls, &CallMonitor::log, this, &Controller::appendLog);
+    connect(&m_exlap, &Exlap::log, this, &Controller::appendLog);
     connect(&m_phonebook, &PhoneBook::log, this, &Controller::appendLog);
     connect(&m_phonebook, &PhoneBook::loaded, this, [this]() {
         if (!linkOn("contacts")) { // phone page without the address book
@@ -100,10 +101,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_screen.setRecentCalls(m_phonebook.recentCalls());
         m_calls.setContacts(m_phonebook.contacts());
     });
-    connect(&m_screen, &CarScreen::themePicked, this, [this](int t) {
-        static const char *names[] = {"automatisch", "immer hell", "immer dunkel"};
-        appendLog(QStringLiteral("Anzeige im Auto gewählt: ") + QLatin1String(names[qBound(0, t, 2)]));
-        setSetting(QStringLiteral("ui/theme"), t);
+    connect(&m_screen, &CarScreen::settingPicked, this, [this](const QString &key, const QVariant &value) {
+        appendLog(QStringLiteral("Einstellung im Auto: %1 = %2").arg(key, value.toString()));
+        if (key == QLatin1String("notifyToCar")) setNotifyToCar(value.toBool());
+        else setSetting(key, value);
     });
     connect(&m_screen, &CarScreen::dial, this, [this](const QString &number, const QString &name, const QImage &photo) {
         appendLog(QStringLiteral("Telefonbuch: Anruf vom Auto aus"));
@@ -211,6 +212,39 @@ Controller::Controller(QObject *parent) : QObject(parent)
         }
         appendLog(QStringLiteral("Navigation: %1 Treffer").arg(res.size()));
         m_screen.setSearchResults(res, false, QStringLiteral("Nichts gefunden. Anders schreiben?"));
+    });
+    connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
+    connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
+    connect(&m_exlap, &Exlap::changed, this, &Controller::refreshCarInfo);
+    connect(&m_fuel, &FuelPrices::found, this, [this](const QVector<FuelStation> &st, const QString &err) {
+        const QString type = QSettings().value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString();
+        QVector<GeoResult> res;
+        for (const FuelStation &s : st) {
+            GeoResult g;
+            g.title = s.name + (s.price > 0 ? QStringLiteral(" · %1 €").arg(QLocale(QLocale::German).toString(s.price, 'f', 3)) : QString());
+            QStringList sub;
+            if (!s.address.isEmpty()) sub << s.address + (s.city.isEmpty() ? QString() : QStringLiteral(", ") + s.city);
+            if (s.distanceKm >= 0) sub << QStringLiteral("%1 km").arg(QLocale(QLocale::German).toString(s.distanceKm, 'f', 1));
+            if (!s.open) sub << QStringLiteral("geschlossen");
+            g.region = sub.join(QStringLiteral(" · "));
+            g.lat = s.lat;
+            g.lon = s.lon;
+            res.append(g);
+        }
+        m_geoResults = res;
+        if (!err.isEmpty()) appendLog(QStringLiteral("Tanken: ") + err);
+        else appendLog(QStringLiteral("Tanken: %1 Tankstellen, günstigste %2").arg(st.size()).arg(res.value(0).title));
+        m_screen.setSearchResults(res, false, err.isEmpty() ? QStringLiteral("Keine Tankstelle gefunden") : err);
+        if (m_fuelForBanner) {
+            m_fuelForBanner = false;
+            const double km = m_exlap.rangeKm();
+            const QString head = km >= 0 ? QStringLiteral("Tank: noch %1 km").arg(qRound(km))
+                                         : QStringLiteral("Tank fast leer (%1 %)").arg(qRound(m_exlap.tankPercent()));
+            m_screen.showNotification(QStringLiteral("Tanken"), head,
+                                      st.isEmpty() ? QStringLiteral("Antippen: Tankstellen") 
+                                                   : QStringLiteral("%1 (%2) – antippen").arg(res.first().title, FuelPrices::fuelName(type)),
+                                      QStringLiteral("fuel"));
+        }
     });
     connect(&m_screen, &CarScreen::navPick, this, [this](int i) {
         if (i < 0 || i >= m_geoResults.size()) return;
@@ -366,6 +400,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     m_soundToCar = QSettings().value(QStringLiteral("soundToCar"), true).toBool();
     m_autostart = QSettings().value(QStringLiteral("autostart"), false).toBool();
     m_notifyToCar = QSettings().value(QStringLiteral("notifyToCar"), true).toBool();
+    refreshCarSettings();
     // Repair a phone left silent by an older version or a crash.
     QTimer::singleShot(1500, this, [this]() { if (!m_router.running() && !m_session) m_router.repairSilentStreams(); });
     {
@@ -800,6 +835,7 @@ void Controller::setNotifyToCar(bool on)
     emit notifyToCarChanged();
     if (!on) m_notify.stop();
     else if (m_encoder.running()) m_notify.start();
+    refreshCarSettings();
 }
 
 void Controller::updateParked()
@@ -1138,9 +1174,12 @@ void Controller::applySettings()
     m_map.setSmooth(st.value(QStringLiteral("map/smooth"), true).toBool());
     m_map.setAnisotropic(st.value(QStringLiteral("map/aniso"), true).toBool());
     m_map.setMinimal(st.value(QStringLiteral("map/detail"), 0).toInt() == 0);
+    m_map.setHillshade(st.value(QStringLiteral("map/hillshade"), false).toBool());
+    m_map.setBuildings3d(st.value(QStringLiteral("map/buildings3d"), false).toBool());
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
     m_screen.setThemeChoice(st.value(QStringLiteral("ui/theme"), 0).toInt());
+    refreshCarSettings();
     m_shownNight = -1;
     updateDayNight();
     {
@@ -1948,6 +1987,10 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     m_session = new aap::Session(io, m_certDir + QStringLiteral("/cert.pem"),
                                  m_certDir + QStringLiteral("/key.pem"), this);
     connect(m_session, &aap::Session::log, this, &Controller::appendLog);
+    // VW group cars: their own data channel (ExLAP: fuel, range, temperatures)
+    m_session->setVendorWanted(linkOn("exlap"));
+    m_exlap.attach(m_session);
+    m_fuelWarned = false;
     connect(m_session, &aap::Session::stateChanged, this, &Controller::onSessionState);
     connect(m_session, &aap::Session::videoStart, this, &Controller::onVideoStart);
     connect(m_session, &aap::Session::videoStop, this, &Controller::onVideoStop);
@@ -2188,6 +2231,7 @@ void Controller::flush()
 void Controller::onSessionClosed(const QString &reason)
 {
     if (!m_session) return;
+    m_exlap.detach();
     m_audioTest.stop();
     stopRouter();
     m_mpris.stop();
@@ -2542,6 +2586,8 @@ QVariantList Controller::dependencies() const
     add(QStringLiteral("TuneBridge"), TuneBridgeSource::installed(), QStringLiteral("Listen und Suche"));
     add(QStringLiteral("Sailcast"), AppSources::sailcastInstalled(), QStringLiteral("Podcast-Abos"));
     add(QStringLiteral("SailWave"), !AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty(), QStringLiteral("deine Radiosender"));
+    add(QStringLiteral("Fahrzeugdaten (ExLAP)"), m_exlap.active(),
+        m_exlap.status().isEmpty() ? QStringLiteral("nur VW-Konzern, bei Verbindung") : m_exlap.status());
     add(QStringLiteral("USB-Dienste"), exists("/usr/lib/systemd/system/harbour-sailauto-aoa.service"),
         QStringLiteral("Auto per USB-Kabel"));
     return out;
@@ -2598,4 +2644,90 @@ void Controller::playEpisodeList(const QVector<QPair<int, int>> &list, int index
     }
     m_mpris.setPreferred(QStringLiteral("harbour-sailauto"));
     m_own.playEpisodes(urls, titles, index, names.value(index), images.value(index), secs, names, images);
+}
+
+bool Controller::currentPosition(double *lat, double *lon)
+{
+    double b, sp;
+    if (m_map.estimate(lat, lon, &b, &sp) || (*lat != 0 && *lon != 0)) return true;
+    if (m_parked.valid) { *lat = m_parked.lat; *lon = m_parked.lon; return true; }
+    return false;
+}
+
+void Controller::searchFuel(bool forBanner)
+{
+    double lat = 0, lon = 0;
+    if (!currentPosition(&lat, &lon)) {
+        m_screen.setSearchResults({}, false, QStringLiteral("Noch keine Position"));
+        return;
+    }
+    m_fuelForBanner = forBanner;
+    m_fuel.search(lat, lon, QSettings().value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString());
+}
+
+// Low fuel (ExLAP): once per drive a banner with the cheapest station around
+void Controller::checkFuel()
+{
+    const int warnKm = QSettings().value(QStringLiteral("fuel/warnKm"), 80).toInt();
+    if (warnKm <= 0) return;
+    const double km = m_exlap.rangeKm(), pct = m_exlap.tankPercent();
+    const bool low = km >= 0 ? km < warnKm : (pct >= 0 && pct < 10);
+    if (!low) {
+        if (km > warnKm + 50) m_fuelWarned = false; // refuelled
+        return;
+    }
+    if (m_fuelWarned || !m_session) return;
+    m_fuelWarned = true;
+    appendLog(km >= 0 ? QStringLiteral("Tanken: Reichweite %1 km, suche Tankstellen").arg(qRound(km))
+                      : QStringLiteral("Tanken: Tank %1 %, suche Tankstellen").arg(qRound(pct)));
+    searchFuel(true);
+}
+
+// The settings that make sense in the car (Info page, tab "Einstellungen")
+void Controller::refreshCarSettings()
+{
+    QSettings st;
+    QVector<CarScreen::SettingRow> rows;
+    auto add = [&](const QString &key, const QString &label, const QString &icon, const QStringList &opts,
+                   const QVariantList &vals, const QVariant &cur) {
+        CarScreen::SettingRow r;
+        r.key = key;
+        r.label = label;
+        r.icon = icon;
+        r.options = opts;
+        r.values = vals;
+        r.current = qMax(0, vals.indexOf(cur));
+        rows.append(r);
+    };
+    const int theme = st.value(QStringLiteral("ui/theme"), 0).toInt();
+    add(QStringLiteral("ui/theme"), QStringLiteral("Anzeige"), QStringLiteral("night"),
+        {QStringLiteral("Auto"), QStringLiteral("Hell"), QStringLiteral("Dunkel")}, {0, 1, 2}, theme >= 3 ? 0 : theme);
+    add(QStringLiteral("map/detail"), QStringLiteral("Karte"), QStringLiteral("map"),
+        {QStringLiteral("Schlicht"), QStringLiteral("Ausführlich")}, {0, 1}, st.value(QStringLiteral("map/detail"), 0).toInt());
+    add(QStringLiteral("map/hillshade"), QStringLiteral("Hangschatten"), QStringLiteral("terrain"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("map/hillshade"), false).toBool());
+    add(QStringLiteral("map/buildings3d"), QStringLiteral("3D-Gebäude"), QStringLiteral("buildings"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("map/buildings3d"), false).toBool());
+    add(QStringLiteral("fuel/type"), QStringLiteral("Sprit"), QStringLiteral("fuel"),
+        {QStringLiteral("Diesel"), QStringLiteral("Super"), QStringLiteral("Gas")},
+        {QStringLiteral("DIE"), QStringLiteral("SUP"), QStringLiteral("GAS")}, st.value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString());
+    add(QStringLiteral("fuel/warnKm"), QStringLiteral("Tankwarnung"), QStringLiteral("alert"),
+        {QStringLiteral("Aus"), QStringLiteral("50 km"), QStringLiteral("80 km"), QStringLiteral("120 km")}, {0, 50, 80, 120},
+        st.value(QStringLiteral("fuel/warnKm"), 80).toInt());
+    add(QStringLiteral("notifyToCar"), QStringLiteral("Hinweise"), QStringLiteral("bell"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, m_notifyToCar);
+    add(QStringLiteral("power/save"), QStringLiteral("Stromsparen"), QStringLiteral("battery"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("power/save"), true).toBool());
+    m_screen.setSettingRows(rows);
+}
+
+// Car data line for the Info page (ExLAP)
+void Controller::refreshCarInfo()
+{
+    QStringList parts;
+    if (m_exlap.rangeKm() >= 0) parts << QStringLiteral("Reichweite %1 km").arg(qRound(m_exlap.rangeKm()));
+    if (m_exlap.tankPercent() >= 0) parts << QStringLiteral("Tank %1 %").arg(qRound(m_exlap.tankPercent()));
+    if (m_exlap.outsideTemp() > -999) parts << QStringLiteral("%1 °C").arg(QLocale(QLocale::German).toString(m_exlap.outsideTemp(), 'f', 1));
+    if (parts.isEmpty() && !m_exlap.status().isEmpty()) parts << QStringLiteral("ExLAP: ") + m_exlap.status();
+    m_screen.setCarInfo(parts.join(QStringLiteral(" · ")));
 }

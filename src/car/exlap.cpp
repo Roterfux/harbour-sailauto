@@ -1,0 +1,406 @@
+#include "exlap.h"
+
+#include "../aap/session.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <cmath>
+#include <random>
+
+namespace {
+// The logins MIB2 head units accept (public: aa-proxy-rs / exlap crate). Each
+// one sees a different set of addresses; index 2 the most.
+const char *const kUsers[4] = {"Test_TB-105000", "RSE_L-CA2000", "RSE_3-DE1400", "ML_74-125000"};
+const char *const kPass[4] = {
+    "s4T2K6BAv0a7LQvrv3vdaUl17xEl2WJOpTmAThpRZe0==",
+    "T53Facvq51jO8vQJrBNx3MqLWmPcHf/hkow7yLu7SuA==",
+    "KozPo8iE0j72pkbWXKcP0QihpxgML3Opp8fNJZ0wN24==",
+    "Fo7arEpPhAgMMznzxRlV8B7eeZgNDIYQcy0Gr7Ad1Fg==",
+};
+const int kOrder[4] = {2, 1, 3, 0};
+const int kIvalMs = 3000; // never "every change": that floods the channel
+
+int g_reqId = 99; // request ids for all sessions (answers are told apart by id)
+
+QString attr(const QString &xml, const QString &tag, const QString &name)
+{
+    const int t = xml.indexOf(QLatin1Char('<') + tag);
+    if (t < 0) return QString();
+    const int end = xml.indexOf(QLatin1Char('>'), t);
+    const QString el = xml.mid(t, end < 0 ? -1 : end - t);
+    const QRegularExpression re(QStringLiteral("\\b%1=\"([^\"]*)\"").arg(name));
+    const QRegularExpressionMatch m = re.match(el);
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+QString rootTag(const QString &xml)
+{
+    const QRegularExpression re(QStringLiteral("<([A-Za-z_][A-Za-z0-9_]*)"));
+    const QRegularExpressionMatch m = re.match(xml);
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+QString innerOf(const QString &xml)
+{
+    const int open = xml.indexOf(QLatin1String("<ExlapStatement"));
+    if (open < 0) return xml;
+    const int gt = xml.indexOf(QLatin1Char('>'), open);
+    const int close = xml.lastIndexOf(QLatin1String("</ExlapStatement>"));
+    if (gt < 0) return xml;
+    return xml.mid(gt + 1, close > gt ? close - gt - 1 : -1);
+}
+
+QString esc(const QString &s)
+{
+    QString o = s;
+    o.replace(QLatin1Char('&'), QLatin1String("&amp;")).replace(QLatin1Char('"'), QLatin1String("&quot;"))
+        .replace(QLatin1Char('<'), QLatin1String("&lt;"));
+    return o;
+}
+} // namespace
+
+Exlap::Exlap(QObject *parent) : QObject(parent)
+{
+    m_probe.setSingleShot(true);
+    connect(&m_probe, &QTimer::timeout, this, [this]() {
+        if (m_framing >= 0 || !m_session || !m_session->vendorOpen()) return;
+        // The car sent no beacon: try plain XML, then with a message id
+        ++m_probeStep;
+        if (m_probeStep > 2) {
+            setStatus(QStringLiteral("keine Antwort vom Auto"));
+            emit log(QStringLiteral("ExLAP: das Auto antwortet nicht (beide Formate versucht)"));
+            return;
+        }
+        emit log(QStringLiteral("ExLAP: kein Signal vom Auto, versuche %1")
+                     .arg(m_probeStep == 1 ? QStringLiteral("reines XML") : QStringLiteral("XML mit Nachrichtennummer")));
+        resetSessions();
+        startNext();
+        m_probe.start(8000);
+    });
+}
+
+QString Exlap::digest(const QString &user, const QString &pass, const QString &nonce, const QString &cnonce)
+{
+    const QString in = user.left(44) + QLatin1Char(':') + pass.left(44) + QLatin1Char(':') + nonce.left(44)
+                       + QLatin1Char(':') + cnonce.left(44);
+    return QString::fromLatin1(QCryptographicHash::hash(in.toUtf8(), QCryptographicHash::Sha256).toBase64());
+}
+
+void Exlap::attach(aap::Session *session)
+{
+    detach();
+    m_session = session;
+    if (!session) return;
+    m_framing = -1;
+    m_badFrames = 0;
+    m_probeStep = 0;
+    m_ready = 0;
+    m_subscribed.clear();
+    m_lastRaw.clear();
+    m_seenUrls.clear();
+    m_partial.clear();
+    resetSessions();
+    setStatus(QStringLiteral("wartet auf den Kanal"));
+    connect(session, &aap::Session::vendorOpened, this, &Exlap::onOpened);
+    connect(session, &aap::Session::vendorData, this, &Exlap::onData);
+}
+
+void Exlap::detach()
+{
+    if (m_session) disconnect(m_session, nullptr, this, nullptr);
+    m_session = nullptr;
+    m_probe.stop();
+    if (m_file.isOpen()) m_file.close();
+    m_ready = 0;
+}
+
+void Exlap::setStatus(const QString &s)
+{
+    if (s == m_status) return;
+    m_status = s;
+    emit changed();
+}
+
+void Exlap::openDump()
+{
+    if (m_file.isOpen()) return;
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/SailAuto/Fahrzeugdaten");
+    QDir().mkpath(dir);
+    // keep the newest 20 recordings
+    QDir d(dir);
+    const QStringList old = d.entryList({QStringLiteral("exlap-*.log")}, QDir::Files, QDir::Name);
+    for (int i = 0; i + 19 < old.size(); ++i) d.remove(old[i]);
+    m_file.setFileName(dir + QStringLiteral("/exlap-%1.log").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
+    if (m_file.open(QIODevice::WriteOnly | QIODevice::Text))
+        emit log(QStringLiteral("ExLAP: zeichne Fahrzeugdaten auf in %1").arg(m_file.fileName()));
+}
+
+void Exlap::dump(const QString &dir, const QString &text)
+{
+    openDump();
+    if (!m_file.isOpen()) return;
+    QTextStream ts(&m_file);
+    ts.setCodec("UTF-8");
+    ts << QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")) << ' ' << dir << ' ' << text << '\n';
+    ts.flush();
+}
+
+void Exlap::onOpened(const QString &name)
+{
+    emit log(QStringLiteral("ExLAP: Kanal \"%1\" offen, warte auf das Auto").arg(name));
+    setStatus(QStringLiteral("Kanal offen"));
+    openDump();
+    dump(QStringLiteral("--"), QStringLiteral("Kanal offen: ") + name);
+    // The car normally sends <ExlapBeacon/> every few seconds; if not, probe.
+    m_probe.start(8000);
+}
+
+void Exlap::onData(const QByteArray &msg)
+{
+    QByteArray body = msg;
+    if (!msg.isEmpty() && msg.at(0) == '<') {
+        if (m_framing != 0) { m_framing = 0; emit log(QStringLiteral("ExLAP: Auto sendet reines XML")); }
+    } else if (msg.size() > 2 && msg.at(2) == '<') {
+        if (m_framing != 1) {
+            m_framing = 1;
+            m_frameId = quint16((quint8(msg.at(0)) << 8) | quint8(msg.at(1)));
+            emit log(QStringLiteral("ExLAP: Auto sendet XML mit Nachrichtennummer 0x%1").arg(m_frameId, 4, 16, QLatin1Char('0')));
+        }
+        body = msg.mid(2);
+    } else if (!m_partial.isEmpty()) {
+        // continuation of a long message
+    } else {
+        if (++m_badFrames <= 5) {
+            emit log(QStringLiteral("ExLAP: unbekanntes Format (%1 B): %2").arg(msg.size()).arg(QString::fromLatin1(msg.left(24).toHex())));
+            dump(QStringLiteral("<?"), QString::fromLatin1(msg.toHex()));
+        }
+        return;
+    }
+    m_probe.stop();
+    QString xml = m_partial + QString::fromUtf8(body);
+    // incomplete element (split message): wait for the rest, at most 256 KB
+    const QString root = rootTag(xml);
+    if (!root.isEmpty() && !xml.trimmed().endsWith(QLatin1String("/>"))
+        && !xml.contains(QStringLiteral("</") + root + QLatin1Char('>')) && xml.size() < 262144) {
+        m_partial = xml;
+        return;
+    }
+    m_partial.clear();
+    handleXml(xml.trimmed());
+}
+
+void Exlap::sendXml(const QString &xml)
+{
+    if (!m_session) return;
+    dump(QStringLiteral(">>"), xml);
+    // until the car showed its format: the one being probed (1 = plain first)
+    const bool prefixed = m_framing == 1 || (m_framing < 0 && m_probeStep == 2);
+    m_session->sendVendor(xml.toUtf8(), prefixed, m_frameId);
+}
+
+int Exlap::request(int idx, const QString &body)
+{
+    if (++g_reqId > 999999998) g_reqId = 1;
+    const int id = g_reqId;
+    sendXml(QStringLiteral("<ExlapStatement session_id=\"%1\"><Req id=\"%2\">%3</Req></ExlapStatement>")
+                .arg(m_sess[idx].sid).arg(id).arg(body));
+    return id;
+}
+
+void Exlap::resetSessions()
+{
+    m_sess.clear();
+    for (int c : kOrder) {
+        Sess s;
+        s.cred = c;
+        m_sess.append(s);
+    }
+    m_ready = 0;
+}
+
+void Exlap::startNext()
+{
+    for (const Sess &s : m_sess)
+        if (s.st == WaitConn) return; // one connection request at a time
+    for (Sess &s : m_sess) {
+        if (s.st != Pending) continue;
+        QByteArray rnd(16, 0);
+        std::random_device rd;
+        for (char &c : rnd) c = char(rd() & 0xff);
+        s.sid = QString::fromLatin1(rnd.toHex());
+        s.st = WaitConn;
+        sendXml(QStringLiteral("<ExlapConnectionRequest session_id=\"%1\"/>").arg(s.sid));
+        return;
+    }
+}
+
+void Exlap::handleXml(const QString &xml)
+{
+    dump(QStringLiteral("<<"), xml);
+    const QString root = rootTag(xml);
+    if (root == QLatin1String("ExlapBeacon")) {
+        startNext();
+    } else if (root == QLatin1String("ExlapConnectionClosed")) {
+        emit log(QStringLiteral("ExLAP: Auto hat die Verbindung geschlossen, neu"));
+        resetSessions();
+        startNext();
+    } else if (root == QLatin1String("ExlapConnectionReturn")) {
+        for (int i = 0; i < m_sess.size(); ++i) {
+            if (m_sess[i].st != WaitConn) continue;
+            if (attr(xml, QStringLiteral("ExlapConnectionReturn"), QStringLiteral("connected")) == QLatin1String("true")) {
+                m_sess[i].st = WaitInit;
+                setStatus(QStringLiteral("verbunden, melde an"));
+            } else {
+                m_sess[i].st = Pending; // server not ready yet: next beacon
+            }
+            break;
+        }
+    } else if (root == QLatin1String("ExlapStatement")) {
+        const QString sid = attr(xml, QStringLiteral("ExlapStatement"), QStringLiteral("session_id"));
+        const QString inner = innerOf(xml);
+        for (int i = 0; i < m_sess.size(); ++i)
+            if (!sid.isEmpty() && m_sess[i].sid == sid) { feed(i, inner); return; }
+        if (inner.contains(QLatin1String("<Dat "))) handleDat(inner); // another client's data: still useful
+    } else if (root == QLatin1String("Status")) {
+        if (xml.contains(QLatin1String("Bye"))) {
+            emit log(QStringLiteral("ExLAP: Auto beendet alle Sitzungen"));
+            resetSessions();
+        }
+    } else if (root == QLatin1String("Dat")) {
+        handleDat(xml);
+    }
+}
+
+void Exlap::feed(int idx, const QString &inner)
+{
+    Sess &s = m_sess[idx];
+    const QString user = QString::fromLatin1(kUsers[s.cred]);
+    if (inner.startsWith(QLatin1String("<Status"))) {
+        if (inner.contains(QLatin1String("Alive"))) { request(idx, QStringLiteral("<Alive/>")); return; }
+        if (inner.contains(QLatin1String("Bye"))) { s.st = Failed; return; }
+        if (inner.contains(QLatin1String("Init")) && s.st == WaitInit) {
+            request(idx, QStringLiteral("<Protocol version=\"1\" returnCapabilities=\"true\"/>"));
+            s.st = Caps;
+        }
+        return;
+    }
+    if (inner.contains(QLatin1String("<Dat "))) { handleDat(inner); return; }
+    switch (s.st) {
+    case Caps:
+        request(idx, QStringLiteral("<Authenticate phase=\"challenge\" useHash=\"sha256\"/>"));
+        s.st = Challenge;
+        break;
+    case Challenge: {
+        const QString nonce = attr(inner, QStringLiteral("Challenge"), QStringLiteral("nonce"));
+        if (nonce.isEmpty()) {
+            emit log(QStringLiteral("ExLAP: %1 – keine Anmelde-Aufgabe: %2").arg(user, inner.left(200)));
+            s.st = Failed;
+            startNext();
+            return;
+        }
+        QByteArray rnd(16, 0);
+        std::random_device rd;
+        for (char &c : rnd) c = char(rd() & 0xff);
+        const QString cn = QString::fromLatin1(rnd.toBase64());
+        request(idx, QStringLiteral("<Authenticate phase=\"response\" user=\"%1\" cnonce=\"%2\" digest=\"%3\"/>")
+                         .arg(user, cn, digest(user, QString::fromLatin1(kPass[s.cred]), nonce, cn)));
+        s.st = AuthResult;
+        break;
+    }
+    case AuthResult: {
+        const QString st = attr(inner, QStringLiteral("Rsp"), QStringLiteral("status"));
+        if (!st.isEmpty() && st != QLatin1String("ok")) {
+            emit log(QStringLiteral("ExLAP: Anmeldung %1 abgelehnt (%2)").arg(user, st));
+            s.st = Failed;
+            startNext();
+            return;
+        }
+        request(idx, QStringLiteral("<Heartbeat ival=\"10\"/>"));
+        s.dirReq = request(idx, QStringLiteral("<Dir urlPattern=\"*\" fromEntry=\"1\" numOfEntries=\"999999999\"/>"));
+        s.st = Directory;
+        break;
+    }
+    case Directory: {
+        if (attr(inner, QStringLiteral("Rsp"), QStringLiteral("id")).toInt() != s.dirReq) return;
+        QStringList urls;
+        const QRegularExpression re(QStringLiteral("<Match\\b[^>]*\\burl=\"([^\"]+)\""));
+        auto it = re.globalMatch(inner);
+        while (it.hasNext()) urls << it.next().captured(1);
+        s.urls = urls.size();
+        s.st = Ready;
+        ++m_ready;
+        int fresh = 0;
+        for (const QString &u : urls) {
+            if (m_subscribed.contains(u)) continue;
+            m_subscribed.insert(u);
+            ++fresh;
+            request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u)).arg(kIvalMs));
+        }
+        emit log(QStringLiteral("ExLAP: angemeldet als %1, %2 Adressen, %3 neu abonniert").arg(user).arg(urls.size()).arg(fresh));
+        dump(QStringLiteral("--"), QStringLiteral("Adressen %1: %2").arg(user, urls.join(QLatin1Char(' '))));
+        setStatus(QStringLiteral("aktiv, %1 Adressen").arg(m_subscribed.size()));
+        startNext();
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void Exlap::handleDat(const QString &xml)
+{
+    const QString url = attr(xml, QStringLiteral("Dat"), QStringLiteral("url"));
+    if (url.isEmpty()) return;
+    if (m_lastRaw.value(url) == xml) return;
+    m_lastRaw.insert(url, xml);
+    // values: <Abs name="level" val="45"/>, <Rel ...>, <Act ...>, <Enm ...>, <Txt ...>
+    const QRegularExpression re(QStringLiteral("<(Abs|Rel|Act|Enm|Txt)\\b([^>]*)/?>"));
+    auto it = re.globalMatch(xml);
+    QString unit;
+    QHash<QString, QString> vals;
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        const QString el = QStringLiteral("<x ") + m.captured(2) + QLatin1Char('>');
+        const QString name = attr(el, QStringLiteral("x"), QStringLiteral("name"));
+        const QString val = attr(el, QStringLiteral("x"), QStringLiteral("val"));
+        const QString state = attr(el, QStringLiteral("x"), QStringLiteral("state"));
+        if (val.isEmpty() || state == QLatin1String("nodata") || state == QLatin1String("error")) continue;
+        if (name == QLatin1String("unit")) { unit = val; continue; }
+        vals.insert(name, val);
+        m_values.insert(url + QLatin1Char('/') + name, val);
+    }
+    if (!m_seenUrls.contains(url)) m_seenUrls.insert(url);
+    bool known = false;
+    for (auto v = vals.constBegin(); v != vals.constEnd(); ++v) {
+        bool ok = false;
+        const double d = v.value().toDouble(&ok);
+        if (!ok) continue;
+        const QString key = (url + QLatin1Char('/') + v.key()).toLower();
+        if (key.contains(QLatin1String("range")) && !key.contains(QLatin1String("secondary")) && d >= 0 && d < 3000) {
+            const double km = unit.contains(QLatin1String("mi"), Qt::CaseInsensitive) ? d * 1.609 : d;
+            if (qAbs(km - m_rangeKm) >= 1) { m_rangeKm = km; known = true; }
+        } else if (url == QLatin1String("tankLevelPrimary")) {
+            const double pct = d <= 1.0 ? d * 100 : d; // fraction or percent
+            if (qAbs(pct - m_tankPct) >= 0.5) { m_tankPct = pct; known = true; }
+        } else if (url == QLatin1String("outsideTemperature")) {
+            if (qAbs(d - m_outside) >= 0.5) { m_outside = d; known = true; }
+        } else if (url == QLatin1String("yawRate")) {
+            m_yaw = d;
+        }
+    }
+    if (known) {
+        emit changed();
+        if (!m_valueLog.isValid() || m_valueLog.elapsed() > 60000) {
+            m_valueLog.start();
+            QStringList parts;
+            if (m_rangeKm >= 0) parts << QStringLiteral("Reichweite %1 km").arg(qRound(m_rangeKm));
+            if (m_tankPct >= 0) parts << QStringLiteral("Tank %1 %").arg(qRound(m_tankPct));
+            if (m_outside > -999) parts << QStringLiteral("außen %1 °C").arg(m_outside, 0, 'f', 1);
+            emit log(QStringLiteral("ExLAP: ") + parts.join(QStringLiteral(", ")));
+        }
+    }
+}

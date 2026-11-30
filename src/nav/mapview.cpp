@@ -82,6 +82,163 @@ void MapView::setSourceMode(int mode)
                        : QStringLiteral("Karte: automatisch (Telefon, sonst online)"));
 }
 
+// Elevation tiles (Terrarium PNG: height = R*256 + G + B/256 - 32768 m) ->
+// shade: dark on slopes facing away from the light (north-west, 45 deg),
+// slightly bright on slopes facing it; flat land stays clear.
+QImage MapView::hillshade(const QImage &terrarium, int z, int y)
+{
+    const QImage src = terrarium.convertToFormat(QImage::Format_RGB32);
+    const int w = src.width(), h = src.height();
+    QVector<float> e(w * h);
+    for (int j = 0; j < h; ++j) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(src.constScanLine(j));
+        for (int i = 0; i < w; ++i)
+            e[j * w + i] = qRed(line[i]) * 256.0f + qGreen(line[i]) + qBlue(line[i]) / 256.0f - 32768.0f;
+    }
+    const double n = M_PI * (1.0 - 2.0 * (y + 0.5) / double(1 << z));
+    const double lat = std::atan(std::sinh(n));
+    const double px = 156543.03392 * std::cos(lat) / double(1 << z) * 256.0 / w; // metres per pixel
+    const double zen = qDegreesToRadians(45.0), az = qDegreesToRadians(135.0); // light from north-west
+    const double cz = std::cos(zen), sz = std::sin(zen);
+    QImage out(w, h, QImage::Format_ARGB32_Premultiplied);
+    auto at = [&](int i, int j) { return e[qBound(0, j, h - 1) * w + qBound(0, i, w - 1)]; };
+    for (int j = 0; j < h; ++j) {
+        QRgb *o = reinterpret_cast<QRgb *>(out.scanLine(j));
+        for (int i = 0; i < w; ++i) {
+            const double a = at(i - 1, j - 1), b = at(i, j - 1), c = at(i + 1, j - 1);
+            const double d = at(i - 1, j), f = at(i + 1, j);
+            const double g = at(i - 1, j + 1), hh = at(i, j + 1), ii = at(i + 1, j + 1);
+            const double dx = ((c + 2 * f + ii) - (a + 2 * d + g)) / (8 * px);
+            const double dy = ((g + 2 * hh + ii) - (a + 2 * b + c)) / (8 * px);
+            const double slope = std::atan(std::sqrt(dx * dx + dy * dy));
+            const double aspect = std::atan2(dy, -dx);
+            const double hs = cz * std::cos(slope) + sz * std::sin(slope) * std::cos(az - aspect);
+            if (hs < cz) { // shadow
+                const int al = qBound(0, int((cz - hs) * 255 * 0.9), 120);
+                o[i] = qRgba(0, 0, 0, al);
+            } else { // lit
+                const int al = qBound(0, int((hs - cz) * 255 * 0.5), 40);
+                o[i] = qRgba(al, al, al, al);
+            }
+        }
+    }
+    return out;
+}
+
+void MapView::requestShade(int z, int x, int y)
+{
+    const QString key = QStringLiteral("h/%1/%2/%3").arg(z).arg(x).arg(y);
+    if (m_pending.contains(key)) return;
+    const qint64 failedAt = m_failed.value(key, 0);
+    if (failedAt && QDateTime::currentMSecsSinceEpoch() - failedAt < 60000) return;
+    QString url = Services::onlineUrl(Services::Terrain, "SAILAUTO_TERRAIN_URL");
+    url.replace(QStringLiteral("{z}"), QString::number(z)).replace(QStringLiteral("{x}"), QString::number(x))
+        .replace(QStringLiteral("{y}"), QString::number(y));
+    QNetworkRequest req{QUrl(url)};
+    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
+    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
+    QNetworkReply *r = m_net->get(req);
+    r->setProperty("key", key);
+    m_pending.insert(key);
+    abortLater(r);
+}
+
+void MapView::addShade(VectorMap::Job &job, int z, int x0, int y0)
+{
+    if (!Services::allowOnline(Services::Terrain)) return;
+    if (!m_shadeAsked) {
+        m_shadeAsked = true;
+        emit log(QStringLiteral("Karte: Hangschatten an, lade Geländedaten"));
+    }
+    const int dz = qBound(5, z - 3, 13); // ~20 m per height point at z16: smooth enough
+    const int n = 1 << (z - dz);
+    const int tx0 = x0 / n, ty0 = y0 / n, tx1 = (x0 + kGrid - 1) / n, ty1 = (y0 + kGrid - 1) / n;
+    for (int ty = ty0; ty <= ty1; ++ty)
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            const QString key = QStringLiteral("%1/%2/%3").arg(dz).arg(tx).arg(ty);
+            const auto it = m_shade.constFind(key);
+            if (it == m_shade.constEnd()) { requestShade(dz, tx, ty); continue; }
+            job.shade.append(qMakePair(it.value(), QRectF((tx * n - x0) * kTile, (ty * n - y0) * kTile, kTile * n, kTile * n)));
+        }
+    job.shadeOpacity = m_night ? 0.6 : 1.0;
+}
+
+// Buildings as blocks: the footprint on the ground, walls straight up on the
+// screen (the ground view is tilted, so "up" is screen-up), the height scaled
+// like the ground at that spot. Far ones first, so near ones cover them.
+void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &origin, int cz,
+                              const QPointF &carWorld, const QRectF &clipDevice)
+{
+    const double toCz = std::pow(2.0, cz - VectorMap::kMaxDataZoom);
+    const QPointF carCanvas = carWorld - origin;
+    const QPointF car14 = carWorld / toCz;
+    const double mppCz = 156543.03392 * std::cos(qDegreesToRadians(m_lat)) / std::pow(2.0, cz);
+    const double radius14 = 220.0 / (mppCz * toCz); // ~220 m around the car
+    const QVector<VectorMap::Building> list = m_vm.buildingsNear(car14, radius14);
+    if (list.isEmpty()) return;
+    struct Item { QPolygonF base, roof; double dist; float h; };
+    QVector<Item> items;
+    items.reserve(list.size());
+    for (const VectorMap::Building &b : list) {
+        Item it;
+        it.h = b.height;
+        double cxs = 0, cys = 0;
+        bool behind = false;
+        for (const QPointF &w14 : b.ring) {
+            const QPointF cpt = w14 * toCz - origin; // canvas pixels
+            const QPointF d = M.map(cpt);
+            // ground scale here (device px per canvas px): how tall a metre is
+            const double s = QLineF(d, M.map(cpt + QPointF(1, 0))).length() * 0.5
+                             + QLineF(d, M.map(cpt + QPointF(0, 1))).length() * 0.5;
+            // a bit taller than true: reads better in the flat tilt
+            const double up = (b.height - b.minHeight) / mppCz * s * 1.1;
+            const double lift = b.minHeight / mppCz * s * 1.1;
+            it.base << d - QPointF(0, lift);
+            it.roof << d - QPointF(0, lift + up);
+            cxs += cpt.x();
+            cys += cpt.y();
+            if (d.y() < clipDevice.top() - 50) behind = true;
+        }
+        if (behind) continue; // reaches past the horizon: skip rather than draw it wrongly
+        const QRectF bb = it.roof.boundingRect().united(it.base.boundingRect());
+        if (!bb.intersects(clipDevice)) continue;
+        cxs /= b.ring.size();
+        cys /= b.ring.size();
+        it.dist = QLineF(QPointF(cxs, cys), carCanvas).length();
+        items.append(it);
+    }
+    std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.dist > b.dist; });
+    if (items.size() > 260) items.erase(items.begin(), items.end() - 260); // the nearest ones
+    static const bool dbg3d = !qgetenv("SAILAUTO_MAPTIME").isEmpty();
+    if (dbg3d) qInfo("3d: %d buildings near, %d drawn", list.size(), items.size());
+    const QColor wallA = m_night ? QColor(58, 64, 80) : QColor(196, 190, 181);
+    const QColor wallB = m_night ? QColor(44, 49, 62) : QColor(172, 166, 158);
+    const QColor roof = m_night ? QColor(76, 83, 101) : QColor(226, 222, 214);
+    const QColor edge = m_night ? QColor(92, 100, 120) : QColor(160, 154, 146);
+    p.save();
+    p.setTransform(QTransform());
+    p.setClipRect(clipDevice);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    for (const Item &it : items) {
+        // walls: the ones facing the viewer (lower on screen) last
+        const int n = it.base.size();
+        QVector<QPair<double, int>> walls;
+        for (int i = 0; i + 1 < n; ++i) walls.append(qMakePair(-(it.base[i].y() + it.base[i + 1].y()), i));
+        std::sort(walls.begin(), walls.end());
+        p.setPen(QPen(edge, 1));
+        for (const QPair<double, int> &wv : walls) {
+            const int i = wv.second;
+            const QPointF a = it.base[i], b = it.base[i + 1];
+            // light from the left: walls facing left a bit brighter
+            p.setBrush(b.x() < a.x() ? wallA : wallB);
+            p.drawPolygon(QPolygonF({a, b, it.roof[i + 1], it.roof[i]}));
+        }
+        p.setBrush(roof);
+        p.drawPolygon(it.roof);
+    }
+    p.restore();
+}
+
 bool MapView::nightReady() const
 {
     if (!vectorMode() || m_canvas.isNull()) return true;
@@ -602,6 +759,25 @@ void MapView::onReply(QNetworkReply *reply)
         onVectorReply(reply, key);
         return;
     }
+    if (key.startsWith(QLatin1String("h/"))) { // elevation for the hill shading
+        QImage dem;
+        if (reply->error() == QNetworkReply::NoError) dem.loadFromData(reply->readAll());
+        const QStringList k = key.split(QLatin1Char('/'));
+        if (dem.isNull()) {
+            m_failed.insert(key, QDateTime::currentMSecsSinceEpoch());
+            if (!m_shadeLogged) {
+                m_shadeLogged = true;
+                emit log(QStringLiteral("Karte: Geländedaten nicht geladen (%1)").arg(reply->errorString()));
+            }
+            return;
+        }
+        if (m_shade.size() > 48) m_shade.clear(); // a few tiles around the car are enough
+        m_shade.insert(key.mid(2), hillshade(dem, k.value(1).toInt(), k.value(3).toInt()));
+        static const QString dumpDir = QString::fromLocal8Bit(qgetenv("SAILAUTO_SHADEDUMP")); // tests
+        if (!dumpDir.isEmpty()) m_shade.value(key.mid(2)).save(dumpDir + QLatin1Char('/') + k.mid(1).join(QLatin1Char('_')) + QStringLiteral(".png"));
+        m_canvasDirty = true;
+        return;
+    }
     QImage img;
     if (reply->error() == QNetworkReply::NoError) img.loadFromData(reply->readAll());
     if (img.isNull() && m_online && reply->url().host() == QLatin1String("127.0.0.1")) return; // late offline replies
@@ -656,7 +832,8 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
             }
         }
         QVector<QVector<int>> missing;
-        const VectorMap::Job job = m_vm.prepare(z, x0, y0, kGrid, &missing);
+        VectorMap::Job job = m_vm.prepare(z, x0, y0, kGrid, &missing);
+        if (m_hillshade) addShade(job, z, x0, y0);
         const int dz = qMin(z, int(VectorMap::kMaxDataZoom));
         const double cxD = (cx + 0.5) / double(1 << (z - dz)), cyD = (cy + 0.5) / double(1 << (z - dz));
         std::sort(missing.begin(), missing.end(), [&](const QVector<int> &a, const QVector<int> &b) {
@@ -857,6 +1034,10 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
         }
     }
     p.restore();
+    // 3D buildings near the car (slow, close): on top of the flat map, below names and car
+    if (m_buildings3d && vectorMode() && cz >= 16 && speedNow() * 3.6 < 50)
+        drawBuildings3d(p, t * rot * proj * base, QPointF(m_canvasX * kTile, m_canvasY * kTile), cz,
+                        car, base.mapRect(QRectF(0, horizon, w, h - horizon)));
     // Haze towards the horizon
     QLinearGradient haze(0, horizon, 0, horizon + h * 0.06);
     QColor hz = sky;

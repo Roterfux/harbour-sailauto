@@ -120,7 +120,11 @@ void drawHaloPath(QPainter &p, const QPainterPath &path, const QColor &text, con
 
 QColor VectorMap::backgroundFor(bool night) { return night ? QColor(0x1b, 0x1f, 0x2a) : QColor(0xf1, 0xee, 0xe8); }
 
-void VectorMap::insert(int z, int x, int y, const QSharedPointer<VectorTile> &tile) { m_tiles.insert(key(z, x, y), tile); }
+void VectorMap::insert(int z, int x, int y, const QSharedPointer<VectorTile> &tile)
+{
+    m_tiles.insert(key(z, x, y), tile);
+    m_buildings.remove(key(z, x, y));
+}
 
 void VectorMap::prune(int z, int x, int y, int keep)
 {
@@ -185,6 +189,61 @@ VectorMap::Job VectorMap::prepare(int z, int cx0, int cy0, int grid, QVector<QVe
             job.srcs.append({*it, tr});
         }
     return job;
+}
+
+QVector<VectorMap::Building> VectorMap::buildingsNear(const QPointF &world14, double radius14) const
+{
+    QVector<Building> out;
+    const int n = 1 << kMaxDataZoom;
+    const int tx0 = int(std::floor((world14.x() - radius14) / kTile)), tx1 = int(std::floor((world14.x() + radius14) / kTile));
+    const int ty0 = int(std::floor((world14.y() - radius14) / kTile)), ty1 = int(std::floor((world14.y() + radius14) / kTile));
+    if (m_buildings.size() > 64) m_buildings.clear();
+    for (int ty = qMax(0, ty0); ty <= qMin(n - 1, ty1); ++ty)
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            const int wx = ((tx % n) + n) % n;
+            const QString k = key(kMaxDataZoom, wx, ty);
+            auto cached = m_buildings.constFind(k);
+            if (cached == m_buildings.constEnd()) {
+                auto it = m_tiles.constFind(k);
+                if (it == m_tiles.constEnd()) continue;
+                QVector<Building> list;
+                if (const VtLayer *l = (*it)->layer(QStringLiteral("building"))) {
+                    const double sc = double(kTile) / l->extent;
+                    for (const VtFeature &ft : l->features) {
+                        if (ft.type != VtFeature::Polygon || ft.parts.isEmpty()) continue;
+                        if (ft.tags.value(QStringLiteral("hide_3d")).toBool()) continue;
+                        const double hgt = ft.tags.value(QStringLiteral("render_height")).toDouble();
+                        const float height = float(hgt > 0 ? qMin(hgt, 300.0) : 8.0);
+                        const float minH = float(qMax(0.0, ft.tags.value(QStringLiteral("render_min_height")).toDouble()));
+                        // One feature can hold many buildings: every ring turning like the
+                        // first is an outline of its own, the others are courtyards.
+                        auto area = [](const QVector<QPoint> &r) {
+                            qint64 a2 = 0;
+                            for (int i = 0; i < r.size(); ++i) {
+                                const QPoint &p0 = r[i], &p1 = r[(i + 1) % r.size()];
+                                a2 += qint64(p0.x()) * p1.y() - qint64(p1.x()) * p0.y();
+                            }
+                            return a2;
+                        };
+                        const bool outerPos = area(ft.parts.first()) > 0;
+                        for (const QVector<QPoint> &part : ft.parts) {
+                            if (part.size() < 3 || (area(part) > 0) != outerPos) continue;
+                            Building b;
+                            b.height = height;
+                            b.minHeight = minH;
+                            for (const QPoint &pt : part) b.ring << QPointF(tx * kTile + pt.x() * sc, ty * kTile + pt.y() * sc);
+                            list.append(b);
+                        }
+                    }
+                }
+                cached = m_buildings.insert(k, list);
+            }
+            for (const Building &b : cached.value()) {
+                const QPointF c = b.ring.boundingRect().center();
+                if (qAbs(c.x() - world14.x()) < radius14 && qAbs(c.y() - world14.y()) < radius14) out.append(b);
+            }
+        }
+    return out;
 }
 
 void VectorMap::renderCanvas(QPainter &p, int z, int cx0, int cy0, int grid, QVector<QVector<int>> *missing)
@@ -284,6 +343,14 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
             p.setPen(QPen(w, 1.8 * zoomScale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             for (const QPolygonF &pl : small) p.drawPolyline(pl);
         }
+    }
+    // Hill shading (optional): above the land areas, below buildings and roads
+    if (!job.shade.isEmpty()) {
+        p.save();
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.setOpacity(job.shadeOpacity);
+        for (const QPair<QImage, QRectF> &sh : job.shade) p.drawImage(sh.second, sh.first);
+        p.restore();
     }
     if (!minimal) fillLayer("building", 15);
     p.setRenderHint(QPainter::Antialiasing);

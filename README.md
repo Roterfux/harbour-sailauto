@@ -194,6 +194,25 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.39.0 – Fahrzeugdaten, Tanken, Gelände, 3D**:
+- *Fahrzeugdaten (VW, Audi, Skoda, Seat)*: SailAuto öffnet den Datenkanal des
+  Autos (ExLAP), meldet sich mit den bekannten öffentlichen Zugängen an und
+  abonniert alles, was das Auto anbietet (alle 3 s). Alles kommt zur Auswertung
+  in `~/Documents/SailAuto/Fahrzeugdaten/exlap-*.log` (die letzten 20).
+  Genutzt werden schon: Reichweite, Tank, Außentemperatur (Info-Seite im
+  Auto, Zeile „Fahrzeug“). Schalter: Dienste → Fahrzeugdaten.
+- *Tanken*: Karte → Ziel → „Tanken“ zeigt die Tankstellen in der Nähe, die
+  günstigste zuerst (Spritpreise: E-Control, nur Österreich); antippen =
+  Route. Meldet das Auto weniger als 80 km Reichweite (einstellbar), kommt
+  einmal pro Fahrt ein Hinweis mit der günstigsten; antippen öffnet die Liste.
+- *Hangschatten* (Schalter, aus): Berge und Täler leicht schattiert, aus
+  freien Höhendaten (Terrain Tiles), am Telefon gespeichert.
+- *3D-Gebäude* (Schalter, aus): Gebäude als Blöcke rund ums Auto, unter
+  50 km/h und nah.
+- *Einstellungen im Auto*: Info-Seite (Uhr antippen) → „Einstellungen“:
+  Anzeige, Karte, Hangschatten, 3D-Gebäude, Sprit, Tankwarnung, Hinweise,
+  Stromsparen.
+
 **0.38.1**: Karte dreht in Kurven gleichmäßig statt in Rucken: ohne
 Gyroskop-Daten des Autos rechnet SailAuto die Drehrate aus den GPS-Richtungen
 und dreht zwischen den Positionen weiter; Sprünge zur neuen Position werden

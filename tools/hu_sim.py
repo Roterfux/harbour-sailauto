@@ -23,6 +23,7 @@ import time
 
 # ---- protocol constants (same values as aasdk) ----------------------------
 CH_CONTROL, CH_INPUT, CH_SENSOR, CH_VIDEO, CH_MEDIA_AUDIO, CH_BT = 0, 1, 2, 3, 4, 8
+CH_EXLAP = 9
 F_FIRST, F_LAST, F_BULK, F_CONTROL, F_ENC = 1, 2, 3, 4, 8
 
 VERSION_REQUEST, VERSION_RESPONSE, SSL_HANDSHAKE, AUTH_COMPLETE = 1, 2, 3, 4
@@ -241,6 +242,9 @@ class HeadUnit:
             self.send(CH_CONTROL, AUTH_COMPLETE, f_varint(1, 0), enc=False)
 
     def handle(self, ch, flags, msg):
+        if ch == CH_EXLAP and not flags & F_CONTROL:
+            self.exlap_in(msg)
+            return
         msg_id = struct.unpack_from(">H", msg)[0]
         p = msg[2:]
         if ch == CH_CONTROL:
@@ -282,6 +286,8 @@ class HeadUnit:
                 self.errors.append("channel open without CONTROL flag")
             self.opened.append(ch)
             self.send(ch, CH_OPEN_RESPONSE, f_varint(1, 0), control=True)
+            if ch == CH_EXLAP:
+                self.exlap_open()
             return
         if ch == self.ch_video:
             self.handle_video(msg_id, p)
@@ -371,11 +377,116 @@ class HeadUnit:
                                           f_bytes(3, f_varint(1, 16000) + f_varint(2, 16) + f_varint(3, 1)))
         mic = f_varint(1, 7) + f_bytes(5, f_varint(1, 1) + f_bytes(2, f_varint(1, 16000) + f_varint(2, 16) + f_varint(3, 1)))
         bt = f_varint(1, CH_BT) + f_bytes(6, f_bytes(1, "AA:BB:CC:DD:EE:FF") + f_bytes(2, varint(2) + varint(4)))
-        body = b"".join(f_bytes(1, c) for c in (audio, speech, video, inp, sensor, mic, bt))
+        chans = [audio, speech, video, inp, sensor, mic, bt]
+        if self.args.exlap:
+            chans.append(f_varint(1, CH_EXLAP) + f_bytes(12, f_bytes(1, "com.vwag.infotainment.gal.exlap")
+                                                          + f_bytes(2, "de.vw.exlap.android")))
+        body = b"".join(f_bytes(1, c) for c in chans)
         body += f_bytes(2, "OpenAuto") + f_bytes(3, "Universal") + f_bytes(4, "2018") + f_bytes(5, "20180301")
         body += f_varint(6, 1) + f_bytes(7, "f1x") + f_bytes(8, "OpenAuto Autoapp") + f_bytes(9, "1") + f_bytes(10, "1.0")
         body += f_varint(11, 0) + f_varint(12, 0)
         return body
+
+    # ---- fake VW ExLAP server on the vendor channel
+    EXLAP_CREDS = {"Test_TB-105000": "s4T2K6BAv0a7LQvrv3vdaUl17xEl2WJOpTmAThpRZe0==",
+                   "RSE_L-CA2000": "T53Facvq51jO8vQJrBNx3MqLWmPcHf/hkow7yLu7SuA==",
+                   "RSE_3-DE1400": "KozPo8iE0j72pkbWXKcP0QihpxgML3Opp8fNJZ0wN24==",
+                   "ML_74-125000": "Fo7arEpPhAgMMznzxRlV8B7eeZgNDIYQcy0Gr7Ad1Fg=="}
+    EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange"],
+                  "RSE_L-CA2000": ["vehicleSpeed", "totalRange"], "ML_74-125000": [], "Test_TB-105000": ["yawRate"]}
+
+    def exlap_send(self, xml):
+        data = xml.encode()
+        if self.args.exlap == "prefixed":
+            data = b"\x00\x00" + data
+        with self.lock:
+            self._frame(CH_EXLAP, F_ENC | F_BULK, data, None)
+
+    def exlap_open(self):
+        import threading
+        self.ex_sessions = {}   # sid -> {"user":..., "nonce":...}
+        self.ex_subs = []
+        self.ex_frames = 0
+        self.ex_auth_ok = 0
+        def loop():
+            t0 = time.time()
+            while not self.done:
+                time.sleep(1.0)
+                if self.args.exlap != "silent":
+                    self.exlap_send("<ExlapBeacon/>")
+                el = time.time() - t0
+                for sid, url in list(self.ex_subs):
+                    if url == "totalRange":
+                        body = '<Abs name="range" val="%d"/><Txt name="unit" val="km"/>' % max(0, 95 - int(el * 2))
+                    elif url == "tankLevelPrimary":
+                        body = '<Rel name="level" val="%.2f"/>' % max(0.0, 0.12 - el / 500)
+                    elif url == "outsideTemperature":
+                        body = '<Abs name="temperature" val="3.5"/>'
+                    elif url == "yawRate":
+                        body = '<Abs name="yawRate" val="-6.0"/>'
+                    else:
+                        body = '<Abs name="speed" val="50"/>'
+                    self.exlap_send('<ExlapStatement session_id="%s"><Dat url="%s">%s</Dat></ExlapStatement>' % (sid, url, body))
+        threading.Thread(target=loop, daemon=True).start()
+
+    def exlap_in(self, msg):
+        import re, hashlib, base64
+        if self.args.exlap == "prefixed":
+            if msg[:2] != b"\x00\x00":
+                self.errors.append("exlap frame without message id")
+                return
+            msg = msg[2:]
+        elif msg[:1] != b"<":
+            self.errors.append("exlap frame not plain XML: %r" % msg[:8])
+            return
+        x = msg.decode()
+        self.ex_frames += 1
+        m = re.search(r'<ExlapConnectionRequest session_id="([^"]+)"', x)
+        if m:
+            sid = m.group(1)
+            self.ex_sessions[sid] = {}
+            self.exlap_send('<ExlapConnectionReturn session_id="%s" connected="true"/>' % sid)
+            self.exlap_send('<ExlapStatement session_id="%s"><Status><Init/></Status></ExlapStatement>' % sid)
+            return
+        m = re.search(r'<ExlapStatement session_id="([^"]+)"><Req id="(\d+)">(.*)</Req></ExlapStatement>', x, re.S)
+        if not m:
+            self.log("exlap: ?", x[:80]); return
+        sid, rid, body = m.group(1), m.group(2), m.group(3)
+        st = self.ex_sessions.setdefault(sid, {})
+        def rsp(inner="", status=None):
+            a = ' status="%s"' % status if status else ""
+            self.exlap_send('<ExlapStatement session_id="%s"><Rsp id="%s"%s>%s</Rsp></ExlapStatement>' % (sid, rid, a, inner))
+        if body.startswith("<Protocol"):
+            rsp('<Capabilities/>')
+        elif 'phase="challenge"' in body:
+            st["nonce"] = "tDJMI/KP3mVbdlD97P2p5A=="
+            rsp('<Challenge nonce="%s"/>' % st["nonce"])
+        elif 'phase="response"' in body:
+            user = re.search(r'user="([^"]+)"', body).group(1)
+            cn = re.search(r'cnonce="([^"]+)"', body).group(1)
+            dg = re.search(r'digest="([^"]+)"', body).group(1)
+            pw = self.EXLAP_CREDS.get(user, "")
+            want = base64.b64encode(hashlib.sha256(":".join(v[:44] for v in (user, pw, st.get("nonce", ""), cn)).encode()).digest()).decode()
+            if dg == want:
+                st["user"] = user
+                self.ex_auth_ok += 1
+                rsp()
+            else:
+                self.errors.append("exlap digest wrong for " + user)
+                rsp(status="authenticationFailed")
+        elif body.startswith("<Heartbeat") or body.startswith("<Alive"):
+            rsp()
+        elif body.startswith("<Dir"):
+            urls = self.EXLAP_URLS.get(st.get("user"), [])
+            rsp("<UrlList>" + "".join('<Match url="%s"/>' % u for u in urls) + "</UrlList>")
+        elif body.startswith("<Subscribe"):
+            url = re.search(r'url="([^"]+)"', body).group(1)
+            if any(u == url for _, u in self.ex_subs):
+                self.errors.append("exlap url subscribed twice: " + url)
+            self.ex_subs.append((sid, url))
+            rsp()
+        else:
+            rsp(status="syntaxError")
 
     def touch(self, action, x, y):
         loc = f_varint(1, x) + f_varint(2, y) + f_varint(3, 0)
@@ -415,12 +526,15 @@ def main():
     ap.add_argument("--out", help="write the received H.264 stream here")
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
+    ap.add_argument("--exlap", choices=["raw", "prefixed", "silent"],
+                    help="offer a VW ExLAP vendor channel with a fake ExLAP server (silent: no beacons)")
     ap.add_argument("--night-at", action="append", default=[],
                     help="send the car's night signal V (0/1) at S seconds after focus: S:V, repeatable")
     ap.add_argument("--silent-after", type=float, default=0, help="stop sending anything after N s (car off, link stale)")
     ap.add_argument("--drive", action="store_true", help="send car GPS once a second, driving 50 km/h with turns")
     ap.add_argument("--straight", action="store_true", help="with --drive: straight north instead of curves")
     ap.add_argument("--no-gyro", action="store_true", help="with --drive: send no gyroscope data (cars without it)")
+    ap.add_argument("--kmh", type=float, default=50, help="with --drive: speed in km/h (default 50)")
     ap.add_argument("--origin", default="52.4229,10.7865", help="with --drive: start position lat,lon")
     ap.add_argument("--tunnel", help="with --drive: no GPS from A to B seconds (e.g. 6-14), wheel speed goes on")
     ap.add_argument("--focus", action="append", default=[],
@@ -483,7 +597,7 @@ def main():
             hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(20, f_varint(1, 0) + f_varint(2, 0) + f_varint(3, i32g(z * 1000))))
         if args.drive and getattr(hu, "drive_at", None) and time.time() - getattr(hu, "drive_last", 0) >= 1.0:
             hu.drive_last = time.time()
-            t = time.time() - hu.drive_at
+            t = (time.time() - hu.drive_at) * args.kmh / 50.0  # distance scales with speed
             import math
             lat0, lon0 = (float(v) for v in args.origin.split(","))
             if args.straight:
@@ -491,12 +605,12 @@ def main():
                 lat = lat0 + 0.000125 * t        # ~13.9 m/s north
                 lon = lon0
             else:
-                bearing = (t * 6) % 360           # slow curve
+                bearing = (t * 6 * 50.0 / args.kmh) % 360 if args.kmh > 0 else 0  # slow curve, same turn rate
                 lat = lat0 + 0.00012 * t * math.cos(math.radians(bearing))
                 lon = lon0 + 0.0002 * t * math.sin(math.radians(bearing))
             def i32(v): return int(v) & 0xffffffffffffffff
             loc = (f_varint(1, int(time.time() * 1000)) + f_varint(2, i32(lat * 1e7)) + f_varint(3, i32(lon * 1e7))
-                   + f_varint(4, 5000) + f_varint(6, 13900) + f_varint(7, i32(bearing * 1e6)))
+                   + f_varint(4, 5000) + f_varint(6, int(args.kmh / 3.6 * 1000)) + f_varint(7, i32(bearing * 1e6)))
             in_tunnel = False
             if args.tunnel:
                 a, b = (float(v) for v in args.tunnel.split("-"))
@@ -504,7 +618,7 @@ def main():
             if not in_tunnel:
                 hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(1, loc))
             hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(21, f_varint(1, 0 if in_tunnel else 9) + f_varint(2, 3 if in_tunnel else 14)))
-            hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(3, f_varint(1, 13900)))  # wheel speed 50 km/h
+            hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(3, f_varint(1, int(args.kmh / 3.6 * 1000))))  # wheel speed
         time.sleep(0.02)
 
     elapsed = time.time() - (hu.focus_at or time.time())
@@ -526,6 +640,8 @@ def main():
         print("audio ch%d bytes : %d" % (ch, len(pcm)))
     print("codec config msgs: %d" % hu.config_msgs)
     print("video frames    : %d (%.1f fps)" % (hu.frames, hu.frames / elapsed if elapsed > 0 else 0))
+    if args.exlap:
+        print("exlap           : %d frames, %d logins ok, %d subscriptions" % (getattr(hu, "ex_frames", 0), getattr(hu, "ex_auth_ok", 0), len(getattr(hu, "ex_subs", []))))
     print("video bytes     : %d" % hu.video_bytes)
     print("pings/pongs     : %d/%d" % (hu.pings, hu.pongs))
     print("errors          : %s" % (hu.errors or "none"))

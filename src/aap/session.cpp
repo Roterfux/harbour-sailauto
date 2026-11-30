@@ -269,6 +269,13 @@ void Session::sendRaw(quint8 channel, quint8 flags, const QByteArray &msg)
     }
 }
 
+void Session::sendVendor(const QByteArray &data, bool prefixed, quint16 id)
+{
+    if (!m_vendorOpen || m_vendorChannel < 0) return;
+    m_txTotal += data.size();
+    sendRaw(static_cast<quint8>(m_vendorChannel), Encrypted, prefixed ? u16(id) + data : data);
+}
+
 void Session::send(quint8 channel, quint16 id, const QByteArray &payload, bool encrypted, bool controlType)
 {
     quint8 flags = 0;
@@ -285,6 +292,12 @@ void Session::handleMessage(quint8 channel, quint8 flags, const QByteArray &msg)
 {
     if (msg.size() < 2) {
         emit log(QStringLiteral("Zu kurze Nachricht auf Kanal %1 (%2 B)").arg(channel).arg(msg.size()));
+        return;
+    }
+    if (channel == m_vendorChannel && m_vendorChannel >= 0 && !(flags & MsgControl)) {
+        // car maker's data: handed on whole (it may be plain XML without a message id)
+        if (m_trace) m_trace->message(false, channel, flags, be16(msg, 0), msg.mid(2));
+        emit vendorData(msg);
         return;
     }
     const quint16 id = be16(msg, 0);
@@ -541,6 +554,10 @@ void Session::handleServiceDiscovery(const QByteArray &payload)
             QStringList pk;
             for (const pb::Value &v : ve.all(2)) pk << QString::fromUtf8(v.bytes);
             const QByteArray data = ve.bytes(3);
+            if (m_vendorChannel < 0) {
+                m_vendorChannel = id;
+                m_vendorName = ve.string(1);
+            }
             detail = QStringLiteral("Hersteller-Erweiterung \"%1\"%2%3").arg(ve.string(1))
                          .arg(pk.isEmpty() ? QString() : QStringLiteral(", Apps: ") + pk.join(QStringLiteral(", ")))
                          .arg(data.isEmpty() ? QString() : QStringLiteral(", Daten %1 Bytes: %2").arg(data.size())
@@ -583,6 +600,8 @@ void Session::handleServiceDiscovery(const QByteArray &payload)
             toOpen << it.key();
             break;
         default:
+            // the car maker's channel: like Google's phone app, which opens every service
+            if (it.key() == m_vendorChannel && m_vendorWanted) toOpen << it.key();
             break;
         }
     }
@@ -605,6 +624,11 @@ void Session::onChannelOpened(quint8 channel, bool ok)
     }
     if (m_pendingOpens == 0)
         emit log(QStringLiteral("Alle Kanäle beantwortet"));
+    if (channel == m_vendorChannel) {
+        m_vendorOpen = true;
+        emit vendorOpened(m_vendorName);
+        return;
+    }
     const Trace::Kind kind = m_kinds.value(channel, Trace::Other);
     if (kind == Trace::Audio) {
         pb::Writer w;

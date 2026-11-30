@@ -7,7 +7,7 @@
 // user picks on the "Dienste" page; "Nur offline" turns all internet off.
 namespace Services {
 
-enum Kind { Routing, Search, Places, Map, Labels, Weather, Radio, Traffic, Count };
+enum Kind { Routing, Search, Places, Map, Labels, Weather, Radio, Traffic, Fuel, Terrain, Count };
 enum Mode { Auto = 0, Offline = 1, Online = 2, Custom = 3, Off = 4 };
 
 QString key(Kind k);            // settings key part, e.g. "routing"

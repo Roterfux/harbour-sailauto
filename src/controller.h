@@ -25,6 +25,8 @@
 #include "video/carscreen.h"
 #include "video/h264encoder.h"
 #include "trips/triplog.h"
+#include "car/exlap.h"
+#include "nav/fuelprices.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -288,6 +290,15 @@ private:
     OwnPlayer m_own;
     AppSources m_appSources;
     TripLog m_tripLog;
+    Exlap m_exlap;
+    FuelPrices m_fuel;
+    bool m_fuelWarned = false;     // low-fuel banner shown on this drive
+    bool m_fuelForBanner = false;  // the running search is for that banner
+    void searchFuel(bool forBanner);
+    void checkFuel();
+    bool currentPosition(double *lat, double *lon);
+    void refreshCarSettings();
+    void refreshCarInfo();
     TuneBridgeSource m_tb;
     QVector<QueueItem> m_tbQueue;   // shown TuneBridge songs (playable ones)
     QString m_tbListName;

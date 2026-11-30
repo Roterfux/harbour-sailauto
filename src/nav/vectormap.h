@@ -43,8 +43,13 @@ public:
     struct LabelPoint { QString name; QPointF pt; int prio; int size; bool water; };
     struct Labels { QVector<LabelLine> lines; QVector<LabelPoint> points; };
     struct Src { QSharedPointer<VectorTile> tile; QTransform tr; };
+    // Buildings with height (3D view): outline in world pixels at kMaxDataZoom
+    struct Building { QPolygonF ring; float height = 8, minHeight = 0; };
+    QVector<Building> buildingsNear(const QPointF &world14, double radius14) const;
     // Everything needed to draw one canvas; draw() may run in another thread.
-    struct Job { QVector<Src> srcs; int z = 0, cx0 = 0, cy0 = 0, grid = 0; bool night = false, minimal = false; };
+    struct Job { QVector<Src> srcs; int z = 0, cx0 = 0, cy0 = 0, grid = 0; bool night = false, minimal = false;
+                 QVector<QPair<QImage, QRectF>> shade; // hill shading tiles, canvas pixels
+                 double shadeOpacity = 1.0; };
 
     // Canvas = grid x grid tiles of 256 px at display zoom z, top-left tile
     // cx0/cy0. Data tiles still missing go to *missing (z, x, y).
@@ -65,6 +70,7 @@ public:
 private:
     static QString key(int z, int x, int y) { return QStringLiteral("%1/%2/%3").arg(z).arg(x).arg(y); }
     QHash<QString, QSharedPointer<VectorTile>> m_tiles;
+    mutable QHash<QString, QVector<Building>> m_buildings; // per data tile, made once
     bool m_night = false;
     bool m_minimal = true;
     QVector<LabelLine> m_lines;

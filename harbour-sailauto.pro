@@ -56,6 +56,8 @@ desktop {
 
 HEADERS += \
     src/trips/triplog.h \
+    src/car/exlap.h \
+    src/nav/fuelprices.h \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/net/services.h \
@@ -93,6 +95,8 @@ HEADERS += \
 
 SOURCES += \
     src/trips/triplog.cpp \
+    src/car/exlap.cpp \
+    src/nav/fuelprices.cpp \
     src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
     src/net/services.cpp \

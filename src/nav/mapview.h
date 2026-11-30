@@ -57,6 +57,11 @@ public:
     // Load the map along the route ahead of time and keep it on the phone
     void prefetchRoute(const QVector<QPointF> &latlon);
     void setPrefetch(bool on) { m_prefetchOn = on; }
+    // Hill shading from elevation tiles (online, kept in the cache)
+    void setHillshade(bool on) { if (on != m_hillshade) { m_hillshade = on; m_canvasDirty = true; } }
+    // Buildings as blocks near the car (slow driving, close zoom)
+    void setBuildings3d(bool on) { m_buildings3d = on; }
+    static QImage hillshade(const QImage &terrarium, int z, int y);
     // 0 automatic (phone first, then internet), 1 phone only, 2 internet only
     void setSourceMode(int mode);
     // The picture on screen already has the current day/night colours
@@ -93,6 +98,14 @@ private:
     // Vector tiles: 0 = OSM Scout Server, 1 = OpenFreeMap (online), 2 = none (raster)
     int m_vtSource = 0;
     int m_srcMode = 0;
+    bool m_hillshade = false;
+    bool m_buildings3d = false;
+    void drawBuildings3d(QPainter &p, const QTransform &canvasToDevice, const QPointF &origin, int cz,
+                         const QPointF &carWorld, const QRectF &clipDevice); // carWorld: world px at cz
+    bool m_shadeLogged = false, m_shadeAsked = false;
+    QHash<QString, QImage> m_shade;   // "z/x/y" -> shade picture
+    void addShade(VectorMap::Job &job, int z, int x0, int y0);
+    void requestShade(int z, int x, int y);
     bool m_canvasNight = false;
     QString m_vtOnline;            // tile URL template from the OpenFreeMap TileJSON
     bool m_tilejsonBusy = false;
