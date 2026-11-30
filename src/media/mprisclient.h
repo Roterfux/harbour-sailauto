@@ -90,6 +90,11 @@ private:
     QElapsedTimer m_ownClock;
     qint64 m_ownBaseMs = 0, m_reportedLast = -1;
     int m_stuckPolls = 0;
+    // Position unit learned from how fast it grows (spec: µs; some send ms or s)
+    qint64 m_rawPrev = -1;
+    QElapsedTimer m_rawClock;
+    double m_posScale = 0.001;  // raw -> ms
+    int m_unitVotes = 0;
     bool m_posWarned = false;
     QHash<QString, qint64> m_lastActive; // player -> last time seen playing (ms)
     QSet<QString> m_reportLogged;

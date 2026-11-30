@@ -194,6 +194,11 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.35.1**: Fortschritt lief nicht bei Playern, die die Position in ms oder
+Sekunden statt µs melden (sah aus wie stehengeblieben). SailAuto erkennt die
+Einheit jetzt am Tempo, mit dem die Position wächst (Protokoll: „meldet die
+Position in ms“).
+
 **0.35.0 – Fahrten**: Pull-down „Fahrten“ in der App. Jede Verbindung mit dem
 Auto ist eine Fahrt (Abbruch und Neuverbindung innerhalb 5 min = dieselbe
 Fahrt): Datum, Uhrzeit von–bis, Start → Ziel (Straße, Ort), km (Radtempo des

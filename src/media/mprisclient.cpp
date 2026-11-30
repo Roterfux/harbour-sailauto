@@ -110,6 +110,9 @@ void MprisClient::poll()
 
     if (chosen != m_service) {
         m_service = chosen;
+        m_posScale = 0.001; // learn the unit again for this player
+        m_unitVotes = 0;
+        m_rawPrev = -1;
         m_identity = chosen.isEmpty() ? QString() : getProperty(chosen, kRootIface, "Identity").toString();
         emit log(chosen.isEmpty() ? QStringLiteral("Musik: kein Player gefunden")
                                   : QStringLiteral("Musik: Player \"%1\" (%2), insgesamt %3 Player")
@@ -155,7 +158,29 @@ void MprisClient::poll()
     m_lastStatusService = m_service;
     const QVariant rawPosV = getProperty(m_service, kPlayerIface, "Position");
     const qint64 rawPos = rawPosV.toLongLong();
-    qint64 posMs = rawPos / 1000;
+    // Unit check while playing: raw growth per ms of wall time is ~1000 for µs
+    // (the spec), ~1 for ms, ~0.001 for seconds. Three agreeing polls decide.
+    if (status == QLatin1String("Playing") && m_rawPrev >= 0 && rawPos > m_rawPrev && m_rawClock.isValid()
+        && m_rawClock.elapsed() >= 500 && m_rawClock.elapsed() < 5000) {
+        const double rate = double(rawPos - m_rawPrev) / m_rawClock.elapsed();
+        const double scale = rate > 300 && rate < 3000 ? 0.001 : rate > 0.3 && rate < 3 ? 1.0
+                             : rate > 0.0003 && rate < 0.003 ? 1000.0 : 0;
+        if (scale > 0 && scale != m_posScale) {
+            if (++m_unitVotes >= 3) {
+                m_posScale = scale;
+                m_unitVotes = 0;
+                emit log(QStringLiteral("Musik: %1 meldet die Position in %2").arg(playerName(),
+                             scale == 1.0 ? QStringLiteral("ms") : scale == 1000.0 ? QStringLiteral("Sekunden") : QStringLiteral("µs")));
+            }
+        } else if (scale == m_posScale) {
+            m_unitVotes = 0;
+        }
+    }
+    if (rawPos != m_rawPrev) {
+        m_rawPrev = rawPos;
+        m_rawClock.start();
+    }
+    qint64 posMs = qint64(rawPos * m_posScale);
     // Same unit mix-up for Position (ms instead of µs): far below the length
     // although the song runs for a while -> take as ms.
     if (lenMs > 10000 && rawPos > 0 && posMs < 50 && rawPos <= lenMs) posMs = rawPos;
