@@ -19,12 +19,14 @@ class QNetworkAccessManager;
 struct Episode {
     QString title, url, date, duration; // duration: "40 min"
     int seconds = 0;
+    qint64 when = 0; // publication time (ms since epoch), 0 = unknown
 };
 
 struct Podcast {
     QString feed, title, image;
     QVector<Episode> episodes;
     bool loaded = false;
+    bool cached = false; // feed not reachable, episodes from the copy on the phone
     QString error;
 };
 
@@ -55,6 +57,7 @@ signals:
 
 private:
     void parseFeed(Podcast &p, const QByteArray &xml);
+    static QString cacheFile(const QString &feed);
     QNetworkAccessManager *m_net;
     QVector<Podcast> m_podcasts;
     int m_pending = 0;

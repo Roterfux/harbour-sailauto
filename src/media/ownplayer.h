@@ -37,6 +37,18 @@ public:
 
     // Radio
     void playStation(const RadioStation &s);
+    // The list the station came from (SailWave, search, favorites): next / previous step through it
+    void setStationList(const QVector<RadioStation> &list, const QString &source);
+    QString stationSource() const { return m_isRadio ? m_stationSource : QString(); }
+    int stationCount() const { return m_stationList.size(); }
+    const QVector<RadioStation> &stationList() const { return m_stationList; }
+
+    // Podcast episodes: where listening stopped, and which are done (kept in the settings)
+    static qint64 savedPosition(const QString &url);
+    static bool episodeDone(const QString &url);
+    static void setEpisodeDone(const QString &url, bool done);
+    void markCurrentDone() { if (playingEpisode()) setEpisodeDone(m_files.value(m_index), true); }
+    bool playingEpisode() const { return m_episodes && !m_isRadio && m_index >= 0; }
     void searchStations(const QString &text);        // -> stationsFound
     void topStations(const QString &countryCode);    // -> stationsFound
     QVector<RadioStation> favorites() const;
@@ -50,7 +62,8 @@ public:
     void playFiles(const QStringList &files, int index);
     // Podcast episodes (stream URLs, seekable), queue for next/previous
     void playEpisodes(const QStringList &urls, const QStringList &titles, int index,
-                      const QString &podcast, const QString &imageUrl, const QList<int> &seconds = QList<int>());
+                      const QString &podcast, const QString &imageUrl, const QList<int> &seconds = QList<int>(),
+                      const QStringList &podcasts = QStringList(), const QStringList &images = QStringList());
 
     // Songs from another app's lists (TuneBridge), next/previous within them
     void playQueue(const QVector<QueueItem> &items, int index, const QString &album);
@@ -101,4 +114,12 @@ private:
     QString m_title, m_artist, m_album, m_artFile;
     QString m_state = QStringLiteral("Stopped");
     qint64 m_durationMs = 0;
+    QVector<RadioStation> m_stationList;
+    QString m_stationSource;
+    bool m_episodes = false;     // the queue is podcast episodes (resume, done marks)
+    QStringList m_queueAlbums, m_queueImages; // per episode (list across podcasts)
+    qint64 m_resumeMs = 0;       // jump there once the stream runs
+    QElapsedTimer m_resumeClock; // jumped just now: an error then means the server cannot jump
+    QElapsedTimer m_saveClock;
+    void saveEpisodePosition();
 };

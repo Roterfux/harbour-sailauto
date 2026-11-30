@@ -308,6 +308,12 @@ private:
     QVector<BrowseItem> m_items;                 // shown list
     QVector<QVector<BrowseItem>> m_itemStack;    // for "Zurück"
     QVector<RadioStation> m_stations;
+    QString m_stationsSource;                   // where m_stations came from (SailWave, Favoriten, Radio)
+    QVector<QPair<int, int>> m_pcNew;           // "Neueste Folgen": podcast, episode
+    QElapsedTimer m_pcListClock;                // feeds read for the list
+    QVector<BrowseItem> podcastRootItems() const;
+    static QString episodeStatus(const Episode &e);
+    void playEpisodeList(const QVector<QPair<int, int>> &list, int index);
     void showItems(const QVector<BrowseItem> &items, bool push);
     void showBrowseRoot();
     void openFolder(const QString &dir);

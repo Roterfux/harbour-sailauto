@@ -1,6 +1,10 @@
 #include "appsources.h"
 
 #include <QDir>
+#include <QStandardPaths>
+#include <QLocale>
+#include <QDateTime>
+#include <QCryptographicHash>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
@@ -208,20 +212,36 @@ void AppSources::loadPodcasts()
         connect(r, &QNetworkReply::finished, this, [this, r, i]() {
             r->deleteLater();
             if (i < m_podcasts.size()) {
-                if (r->error() != QNetworkReply::NoError) m_podcasts[i].error = r->errorString();
-                else parseFeed(m_podcasts[i], r->readAll());
-                m_podcasts[i].loaded = true;
+                Podcast &pc = m_podcasts[i];
+                const QByteArray body = r->error() == QNetworkReply::NoError ? r->readAll() : QByteArray();
+                if (!body.isEmpty()) parseFeed(pc, body);
+                if (!pc.episodes.isEmpty()) { // keep a copy: the list also works without network
+                    QDir().mkpath(QFileInfo(cacheFile(pc.feed)).absolutePath());
+                    QFile f(cacheFile(pc.feed));
+                    if (f.open(QIODevice::WriteOnly)) f.write(body);
+                } else {
+                    if (r->error() != QNetworkReply::NoError) pc.error = r->errorString();
+                    QFile f(cacheFile(pc.feed));
+                    if (f.open(QIODevice::ReadOnly)) {
+                        parseFeed(pc, f.readAll());
+                        pc.cached = !pc.episodes.isEmpty();
+                    }
+                }
+                pc.loaded = true;
             }
             if (--m_pending == 0) {
                 int eps = 0;
                 QStringList errs;
                 bool session = false;
+                int cached = 0;
                 for (const Podcast &p : m_podcasts) {
                     eps += p.episodes.size();
+                    if (p.cached) ++cached;
                     if (!p.error.isEmpty()) errs << p.title + QStringLiteral(": ") + p.error;
                     if (p.error.contains(QLatin1String("session"), Qt::CaseInsensitive)) session = true;
                 }
                 emit log(QStringLiteral("Podcasts: %1 Abos, %2 Folgen").arg(m_podcasts.size()).arg(eps)
+                         + (cached ? QStringLiteral(", %1 aus dem Speicher am Telefon").arg(cached) : QString())
                          + (errs.isEmpty() ? QString() : QStringLiteral(" (Fehler: ") + errs.join(QStringLiteral("; ")) + QLatin1Char(')')));
                 if (session) { // broken network session after a network change: next load starts fresh
                     m_net->deleteLater();
@@ -231,6 +251,12 @@ void AppSources::loadPodcasts()
             }
         });
     }
+}
+
+QString AppSources::cacheFile(const QString &feed)
+{
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/podcasts/")
+           + QString::fromLatin1(QCryptographicHash::hash(feed.toUtf8(), QCryptographicHash::Md5).toHex()) + QStringLiteral(".xml");
 }
 
 void AppSources::parseFeed(Podcast &p, const QByteArray &xml)
@@ -251,7 +277,11 @@ void AppSources::parseFeed(Podcast &p, const QByteArray &xml)
             } else if (n == QLatin1String("enclosure") && inItem) {
                 e.url = x.attributes().value(QStringLiteral("url")).toString();
             } else if (n == QLatin1String("pubDate") && inItem) {
-                e.date = x.readElementText().trimmed().section(QLatin1Char(' '), 1, 3); // "27 Nov 2026"
+                const QString raw = x.readElementText().trimmed();
+                e.date = raw.section(QLatin1Char(' '), 1, 3); // "27 Nov 2026"
+                QDateTime t = QDateTime::fromString(raw, Qt::RFC2822Date);
+                if (!t.isValid()) t = QLocale::c().toDateTime(raw.section(QLatin1Char(' '), 1, 4), QStringLiteral("d MMM yyyy HH:mm:ss"));
+                if (t.isValid()) e.when = t.toMSecsSinceEpoch();
             } else if (n == QLatin1String("duration") && inItem) {
                 // itunes:duration: "3600", "59:30" or "1:05:00" -> seconds
                 const QStringList parts = x.readElementText().trimmed().split(QLatin1Char(':'));

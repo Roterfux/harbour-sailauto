@@ -133,8 +133,58 @@ void OwnPlayer::startUri(const QString &uri)
     emit changed();
 }
 
+namespace {
+QString episodeKey(const QString &url)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Md5).toHex().left(16));
+}
+} // namespace
+
+qint64 OwnPlayer::savedPosition(const QString &url)
+{
+    return QSettings().value(QStringLiteral("podcastPos/") + episodeKey(url), 0).toLongLong();
+}
+
+bool OwnPlayer::episodeDone(const QString &url)
+{
+    return QSettings().value(QStringLiteral("podcastDone/") + episodeKey(url), false).toBool();
+}
+
+void OwnPlayer::setEpisodeDone(const QString &url, bool done)
+{
+    QSettings st;
+    if (done) {
+        st.setValue(QStringLiteral("podcastDone/") + episodeKey(url), true);
+        st.remove(QStringLiteral("podcastPos/") + episodeKey(url));
+    } else {
+        st.remove(QStringLiteral("podcastDone/") + episodeKey(url));
+    }
+}
+
+void OwnPlayer::saveEpisodePosition()
+{
+    if (!playingEpisode() || !m_pipe || m_resumeMs > 0) return;
+    const QString url = m_files.value(m_index);
+    const qint64 pos = positionMs();
+    if (url.isEmpty() || pos < 5000) return;
+    qint64 len = m_durationMs > 0 ? m_durationMs : qint64(m_queueSeconds.value(m_index, 0)) * 1000;
+    if (len > 0 && (pos > len * 97 / 100 || (len > 600000 && len - pos < 30000))) { // the end: counts as heard
+        if (!episodeDone(url)) emit log(QStringLiteral("Podcast: Folge gehört"));
+        setEpisodeDone(url, true);
+        return;
+    }
+    QSettings().setValue(QStringLiteral("podcastPos/") + episodeKey(url), pos);
+}
+
+void OwnPlayer::setStationList(const QVector<RadioStation> &list, const QString &source)
+{
+    m_stationList = list;
+    m_stationSource = source;
+}
+
 void OwnPlayer::playStation(const RadioStation &s)
 {
+    saveEpisodePosition();
     m_isRadio = true;
     m_station = s;
     m_files.clear();
@@ -206,9 +256,14 @@ void OwnPlayer::playFiles(const QStringList &files, int index)
 }
 
 void OwnPlayer::playEpisodes(const QStringList &urls, const QStringList &titles, int index,
-                             const QString &podcast, const QString &imageUrl, const QList<int> &seconds)
+                             const QString &podcast, const QString &imageUrl, const QList<int> &seconds,
+                             const QStringList &podcasts, const QStringList &images)
 {
     if (index < 0 || index >= urls.size()) return;
+    saveEpisodePosition();
+    m_episodes = !titles.isEmpty() && urls.value(index).startsWith(QLatin1String("http"));
+    m_queueAlbums = podcasts;
+    m_queueImages = images;
     m_queueSeconds = seconds;
     m_files = urls;
     m_titles = titles;
@@ -222,6 +277,10 @@ void OwnPlayer::playEpisodes(const QStringList &urls, const QStringList &titles,
 void OwnPlayer::playQueue(const QVector<QueueItem> &items, int index, const QString &album)
 {
     if (index < 0 || index >= items.size()) return;
+    saveEpisodePosition();
+    m_episodes = false;
+    m_queueAlbums.clear();
+    m_queueImages.clear();
     m_files.clear();
     m_titles.clear();
     m_queueArtists.clear();
@@ -255,8 +314,10 @@ void OwnPlayer::resolved(int index, const QString &url)
 void OwnPlayer::playIndex(int index)
 {
     if (index < 0 || index >= m_files.size()) return;
+    if (index != m_index) saveEpisodePosition();
     m_isRadio = false;
     m_index = index;
+    m_resumeMs = 0;
     const QString item = m_files[index];
     const bool remote = item.startsWith(QLatin1String("http")) || item.startsWith(QLatin1String("ytvid:"));
     m_artist = m_queueArtists.value(index).trimmed();
@@ -270,8 +331,14 @@ void OwnPlayer::playIndex(int index)
         else if (!cover.isEmpty() && QFile::exists(cover)) m_artFile = cover;
     } else if (remote) {
         m_title = m_titles.value(index, QUrl(item).fileName());
-        m_album = m_queueAlbum;
-        if (!m_queueImage.isEmpty()) fetchIcon(m_queueImage);
+        m_album = m_queueAlbums.value(index, m_queueAlbum);
+        const QString img = m_queueImages.value(index, m_queueImage);
+        if (!img.isEmpty()) fetchIcon(img);
+        if (m_episodes && !episodeDone(item)) {
+            m_resumeMs = savedPosition(item);
+            if (m_resumeMs > 0)
+                emit log(QStringLiteral("Podcast: weiter bei %1:%2").arg(m_resumeMs / 60000).arg((m_resumeMs / 1000) % 60, 2, 10, QLatin1Char('0')));
+        }
     } else {
         const QFileInfo fi(item);
         m_title = fi.completeBaseName();
@@ -305,6 +372,7 @@ void OwnPlayer::play()
 void OwnPlayer::pause()
 {
     if (!m_pipe) return;
+    saveEpisodePosition();
     gst_element_set_state(m_pipe, GST_STATE_PAUSED);
     m_state = QStringLiteral("Paused");
     emit changed();
@@ -317,6 +385,7 @@ void OwnPlayer::playPause()
 
 void OwnPlayer::stop()
 {
+    saveEpisodePosition();
     m_busTimer.stop();
     if (m_pipe) {
         gst_element_set_state(m_pipe, GST_STATE_NULL);
@@ -332,7 +401,11 @@ void OwnPlayer::stop()
 void OwnPlayer::next()
 {
     if (!m_isRadio && m_index + 1 < m_files.size()) playIndex(m_index + 1);
-    else if (m_isRadio) { // next favorite
+    else if (m_isRadio && m_stationList.size() > 1) { // next in the list it came from
+        for (int i = 0; i < m_stationList.size(); ++i)
+            if (m_stationList[i].url == m_station.url) { playStation(m_stationList[(i + 1) % m_stationList.size()]); return; }
+        playStation(m_stationList.first());
+    } else if (m_isRadio) { // next favorite
         const QVector<RadioStation> fav = favorites();
         for (int i = 0; i < fav.size(); ++i)
             if (fav[i].url == m_station.url) { playStation(fav[(i + 1) % fav.size()]); return; }
@@ -345,6 +418,11 @@ void OwnPlayer::previous()
     if (!m_isRadio) {
         if (positionMs() > 3000 || m_index == 0) setPosition(0);
         else playIndex(m_index - 1);
+    } else if (m_stationList.size() > 1) {
+        const int n = m_stationList.size();
+        for (int i = 0; i < n; ++i)
+            if (m_stationList[i].url == m_station.url) { playStation(m_stationList[(i + n - 1) % n]); return; }
+        playStation(m_stationList.last());
     } else {
         const QVector<RadioStation> fav = favorites();
         for (int i = 0; i < fav.size(); ++i)
@@ -394,19 +472,56 @@ QVariantMap OwnPlayer::metadata() const
 void OwnPlayer::pollBus()
 {
     if (!m_pipe) return;
+    if (playingEpisode() && m_state == QLatin1String("Playing")
+        && (!m_saveClock.isValid() || m_saveClock.elapsed() > 10000)) {
+        m_saveClock.start();
+        saveEpisodePosition();
+    }
     GstBus *bus = gst_element_get_bus(m_pipe);
     while (GstMessage *msg = gst_bus_pop(bus)) {
         switch (GST_MESSAGE_TYPE(msg)) {
-        case GST_MESSAGE_EOS:
-            if (!m_isRadio && m_index + 1 < m_files.size())
-                playIndex(m_index + 1);
+        case GST_MESSAGE_EOS: {
+            if (playingEpisode()) {
+                setEpisodeDone(m_files.value(m_index), true);
+                emit log(QStringLiteral("Podcast: Folge zu Ende"));
+            }
+            int nx = m_index + 1;
+            while (m_episodes && nx < m_files.size() && episodeDone(m_files[nx])) ++nx; // heard ones: skip
+            if (!m_isRadio && nx < m_files.size())
+                playIndex(nx);
             else { m_state = QStringLiteral("Stopped"); emit changed(); }
+            break;
+        }
+        case GST_MESSAGE_ASYNC_DONE:
+            if (m_resumeMs > 0 && !m_isRadio) { // stream ready: jump to where listening stopped
+                const qint64 to = m_resumeMs;
+                m_resumeMs = 0;
+                gboolean seekable = FALSE;
+                GstQuery *q = gst_query_new_seeking(GST_FORMAT_TIME);
+                if (gst_element_query(m_pipe, q)) gst_query_parse_seeking(q, nullptr, &seekable, nullptr, nullptr);
+                gst_query_unref(q);
+                if (seekable) {
+                    m_resumeClock.start();
+                    setPosition(to);
+                } else {
+                    emit log(QStringLiteral("Podcast: Server kann nicht springen, Folge läuft von vorn"));
+                }
+            }
             break;
         case GST_MESSAGE_ERROR: {
             GError *err = nullptr;
             gst_message_parse_error(msg, &err, nullptr);
             emit log(QStringLiteral("Player: Fehler %1").arg(QString::fromUtf8(err ? err->message : "?")));
             if (err) g_error_free(err);
+            if (m_resumeClock.isValid() && m_resumeClock.elapsed() < 5000 && !m_isRadio && m_index >= 0) {
+                // the jump failed (server without ranges): play the episode from the start
+                m_resumeClock.invalidate();
+                gst_message_unref(msg);
+                emit log(QStringLiteral("Podcast: Sprung ging nicht, Folge läuft von vorn"));
+                startUri(m_files.value(m_index));
+                gst_object_unref(bus);
+                return;
+            }
             m_state = QStringLiteral("Stopped");
             emit changed();
             break;

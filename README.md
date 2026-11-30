@@ -194,6 +194,17 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.38.0 – Podcasts und SailWave im eigenen Player**: Wählt man im Auto
+SailWave oder Sailcast als App, öffnet SailAuto deren Liste und spielt selbst
+(die Apps lieferten im Auto keinen Ton bzw. keine Länge). SailWave: Weiter /
+Zurück (Tasten, Lenkrad) schalten durch deine SailWave-Sender; in der Liste
+oben „Sender wechseln“. Podcasts (Abos aus Sailcast): „Neueste Folgen“ aus
+allen Abos, je Folge „neu“ / „weiter bei 12:30“ / „gehört“; die Stelle wird
+gemerkt (alle 10 s, bei Pause, beim Trennen) und beim nächsten Abspielen
+fortgesetzt; nach einer Folge kommt die nächste ungehörte; „Folge als gehört
+markieren“ in der Liste. Feeds werden am Telefon gespeichert: ohne Netz gibt
+es die letzte Folgenliste.
+
 **0.37.2**: Info-Seite im Auto (Uhr antippen): Schalter „Auto | Hell |
 Dunkel“ in der Zeile Anzeige – Nachtmodus direkt im Auto an/aus, gilt wie
 „Aussehen“ in der App.

@@ -304,20 +304,14 @@ Controller::Controller(QObject *parent) : QObject(parent)
             pushNowPlaying();
             return;
         }
-        QVector<BrowseItem> items;
-        const QVector<Podcast> &pcs = m_appSources.podcasts();
-        for (int k = 0; k < pcs.size(); ++k)
-            items.append({QStringLiteral("podcast"), QString::number(k), pcs[k].title,
-                          pcs[k].error.isEmpty() ? QStringLiteral("%1 Folgen%2").arg(pcs[k].episodes.size())
-                                                       .arg(pcs[k].episodes.isEmpty() || pcs[k].episodes.first().duration.isEmpty() ? QString()
-                                                            : QStringLiteral(" · neueste %1").arg(pcs[k].episodes.first().duration))
-                                                 : pcs[k].error});
-        if (items.isEmpty()) items.append({QStringLiteral("none"), QString(), QStringLiteral("Keine Abos in Sailcast gefunden"), m_appSources.lastInfo()});
+        m_pcListClock.start();
+        const QVector<BrowseItem> items = podcastRootItems();
         m_items = items;
         showItems(items, false);
     });
     connect(&m_own, &OwnPlayer::stationsFound, this, [this](const QVector<RadioStation> &st, const QString &err) {
         m_stations = st;
+        m_stationsSource = QStringLiteral("Radio");
         QVector<BrowseItem> items;
         if (!err.isEmpty()) items.append({QStringLiteral("none"), QString(), QStringLiteral("Senderliste nicht erreichbar"), err});
         else if (st.isEmpty()) items.append({QStringLiteral("none"), QString(), QStringLiteral("Keine Sender gefunden"), QString()});
@@ -1257,7 +1251,9 @@ void Controller::showItems(const QVector<BrowseItem> &items, bool push)
         {QStringLiteral("mprisitem"), QStringLiteral("playlist")}, {QStringLiteral("tblists"), QStringLiteral("playlist")},
         {QStringLiteral("tblist"), QStringLiteral("playlist")}, {QStringLiteral("tbsearch"), QStringLiteral("search")},
         {QStringLiteral("tbtrack"), QStringLiteral("note")}, {QStringLiteral("tbplayall"), QStringLiteral("play")},
-        {QStringLiteral("tbload"), QStringLiteral("download")}};
+        {QStringLiteral("tbload"), QStringLiteral("download")}, {QStringLiteral("pcnew"), QStringLiteral("star")},
+        {QStringLiteral("pcnewep"), QStringLiteral("podcast")}, {QStringLiteral("pcskip"), QStringLiteral("next")},
+        {QStringLiteral("stationlist"), QStringLiteral("radio")}};
     for (const BrowseItem &b : items) {
         CarScreen::ListItem li;
         li.title = b.title;
@@ -1344,6 +1340,11 @@ void Controller::showBrowseRoot()
         root.append({QStringLiteral("fav"), QString(),
                      m_own.isFavorite(m_own.currentStationUrl()) ? QStringLiteral("★ Sender aus Favoriten") : QStringLiteral("★ Sender merken"),
                      QString()});
+    if (m_own.playingRadio() && m_own.stationCount() > 1 && m_mpris.playerName().contains(QStringLiteral("SailAuto")))
+        root.append({QStringLiteral("stationlist"), QString(), QStringLiteral("Sender wechseln"),
+                     QStringLiteral("%1 · %2 Sender").arg(m_own.stationSource()).arg(m_own.stationCount())});
+    if (m_own.playingEpisode() && m_mpris.playerName().contains(QStringLiteral("SailAuto")))
+        root.append({QStringLiteral("pcskip"), QString(), QStringLiteral("Folge als gehört markieren"), QStringLiteral("weiter mit der nächsten")});
     // Switch app: end the current one, start/show another
     if (m_mpris.hasPlayer())
         root.append({QStringLiteral("quitapp"), QString(), QStringLiteral("Beenden"), QString()});
@@ -1429,9 +1430,22 @@ void Controller::openFolder(const QString &dir)
 void Controller::onBrowsePick(int i)
 {
     if (i < 0 || i >= m_items.size()) return;
-    const BrowseItem b = m_items[i];
+    BrowseItem b = m_items[i];
+    // SailWave / Sailcast picked as app: their lists play in SailAuto's own player
+    // (the apps give no sound in the car / no length, and cannot switch stations)
+    if (b.kind == QLatin1String("switchapp")) {
+        const bool wave = b.value.contains(QLatin1String("sailwave"), Qt::CaseInsensitive) && linkOn("sailwave")
+                          && !AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty();
+        const bool cast = b.value.contains(QLatin1String("sailcast"), Qt::CaseInsensitive) && linkOn("sailcast");
+        if (wave || cast) {
+            if (m_mpris.playing()) m_mpris.pause();
+            appendLog(QStringLiteral("Musik: %1-Liste im eigenen Player").arg(wave ? QStringLiteral("SailWave") : QStringLiteral("Sailcast")));
+            b.kind = wave ? QStringLiteral("sailwave") : QStringLiteral("sailcast");
+        }
+    }
     if (b.kind == QLatin1String("favs")) {
         m_stations = m_own.favorites();
+        m_stationsSource = QStringLiteral("Favoriten");
         QVector<BrowseItem> items;
         for (int k = 0; k < m_stations.size(); ++k)
             items.append({QStringLiteral("station"), QString::number(k), m_stations[k].name, m_stations[k].info});
@@ -1466,6 +1480,7 @@ void Controller::onBrowsePick(int i)
         const int k = b.value.toInt();
         if (k >= 0 && k < m_stations.size()) {
             m_mpris.setPreferred(QStringLiteral("harbour-sailauto"));
+            m_own.setStationList(m_stations, m_stationsSource);
             m_own.playStation(m_stations[k]);
         }
         m_screen.closeMusicList();
@@ -1499,11 +1514,49 @@ void Controller::onBrowsePick(int i)
     } else if (b.kind == QLatin1String("sailwave")) {
         QString err;
         m_stations = AppSources::sailwaveStations(&err);
+        m_stationsSource = QStringLiteral("SailWave");
         QVector<BrowseItem> items;
         for (int k = 0; k < m_stations.size(); ++k)
             items.append({QStringLiteral("station"), QString::number(k), m_stations[k].name, QString()});
         if (items.isEmpty()) items.append({QStringLiteral("none"), QString(), QStringLiteral("Keine Sender in SailWave"), err});
         showItems(items, true);
+    } else if (b.kind == QLatin1String("stationlist")) {
+        m_stations = m_own.stationList();
+        m_stationsSource = m_own.stationSource();
+        QVector<BrowseItem> items;
+        for (int k = 0; k < m_stations.size(); ++k)
+            items.append({QStringLiteral("station"), QString::number(k),
+                          (m_stations[k].url == m_own.currentStationUrl() ? QStringLiteral("▶ ") : QString()) + m_stations[k].name,
+                          m_stations[k].info});
+        showItems(items, true);
+    } else if (b.kind == QLatin1String("sailcast") && m_pcListClock.isValid() && m_pcListClock.elapsed() < 10 * 60000
+               && !m_appSources.podcasts().isEmpty()) {
+        showItems(podcastRootItems(), true); // read a moment ago: at once
+    } else if (b.kind == QLatin1String("pcnew")) {
+        const QVector<Podcast> &pcs = m_appSources.podcasts();
+        m_pcNew.clear();
+        for (int k = 0; k < pcs.size(); ++k)
+            for (int e = 0; e < pcs[k].episodes.size(); ++e)
+                if (!OwnPlayer::episodeDone(pcs[k].episodes[e].url)) m_pcNew.append(qMakePair(k, e));
+        std::stable_sort(m_pcNew.begin(), m_pcNew.end(), [&pcs](const QPair<int, int> &a, const QPair<int, int> &b) {
+            return pcs[a.first].episodes[a.second].when > pcs[b.first].episodes[b.second].when;
+        });
+        if (m_pcNew.size() > 40) m_pcNew.resize(40);
+        QVector<BrowseItem> items;
+        for (int n = 0; n < m_pcNew.size(); ++n) {
+            const Episode &ep = pcs[m_pcNew[n].first].episodes[m_pcNew[n].second];
+            items.append({QStringLiteral("pcnewep"), QString::number(n), ep.title,
+                          QStringList({pcs[m_pcNew[n].first].title, ep.date, episodeStatus(ep)}).filter(QRegExp(QStringLiteral(".+"))).join(QStringLiteral(" · "))});
+        }
+        if (items.isEmpty()) items.append({QStringLiteral("none"), QString(), QStringLiteral("Alles gehört"), QString()});
+        showItems(items, true);
+    } else if (b.kind == QLatin1String("pcnewep")) {
+        playEpisodeList(m_pcNew, b.value.toInt());
+        m_screen.closeMusicList();
+    } else if (b.kind == QLatin1String("pcskip")) { // current episode: heard, on to the next
+        m_own.markCurrentDone();
+        m_own.next();
+        m_screen.closeMusicList();
     } else if (b.kind == QLatin1String("sailcast")) {
         showItems({{QStringLiteral("none"), QString(), QStringLiteral("Lade Podcasts"), QString()}}, true);
         m_pcLookupOnly = false; // the list is wanted now
@@ -1515,18 +1568,18 @@ void Controller::onBrowsePick(int i)
         QVector<BrowseItem> items;
         for (int e = 0; e < pcs[k].episodes.size(); ++e)
             items.append({QStringLiteral("episode"), QStringLiteral("%1:%2").arg(k).arg(e), pcs[k].episodes[e].title,
-                          QStringList({pcs[k].episodes[e].date, pcs[k].episodes[e].duration}).filter(QRegExp(QStringLiteral(".+"))).join(QStringLiteral(" · "))});
+                          QStringList({pcs[k].episodes[e].date, pcs[k].episodes[e].duration, episodeStatus(pcs[k].episodes[e])})
+                              .filter(QRegExp(QStringLiteral(".+"))).join(QStringLiteral(" · "))});
         if (items.isEmpty()) items.append({QStringLiteral("none"), QString(), QStringLiteral("Keine Folgen"), pcs[k].error});
+        else if (pcs[k].cached) items.prepend({QStringLiteral("none"), QString(), QStringLiteral("Ohne Netz: gespeicherte Folgenliste"), pcs[k].error});
         showItems(items, true);
     } else if (b.kind == QLatin1String("episode")) {
         const int k = b.value.section(QLatin1Char(':'), 0, 0).toInt(), e = b.value.section(QLatin1Char(':'), 1, 1).toInt();
         const QVector<Podcast> &pcs = m_appSources.podcasts();
         if (k < 0 || k >= pcs.size()) return;
-        QStringList urls, titles;
-        QList<int> secs;
-        for (const Episode &ep : pcs[k].episodes) { urls << ep.url; titles << ep.title; secs << ep.seconds; }
-        m_mpris.setPreferred(QStringLiteral("harbour-sailauto"));
-        m_own.playEpisodes(urls, titles, e, pcs[k].title, pcs[k].image, secs);
+        QVector<QPair<int, int>> list;
+        for (int n = 0; n < pcs[k].episodes.size(); ++n) list.append(qMakePair(k, n));
+        playEpisodeList(list, e);
         m_screen.closeMusicList();
     } else if (b.kind == QLatin1String("fav")) {
         m_own.toggleFavorite();
@@ -2492,4 +2545,57 @@ QVariantList Controller::dependencies() const
     add(QStringLiteral("USB-Dienste"), exists("/usr/lib/systemd/system/harbour-sailauto-aoa.service"),
         QStringLiteral("Auto per USB-Kabel"));
     return out;
+}
+
+QString Controller::episodeStatus(const Episode &e)
+{
+    if (OwnPlayer::episodeDone(e.url)) return QStringLiteral("gehört");
+    const qint64 pos = OwnPlayer::savedPosition(e.url);
+    if (pos > 0) return QStringLiteral("weiter bei %1:%2").arg(pos / 60000).arg((pos / 1000) % 60, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("neu");
+}
+
+QVector<Controller::BrowseItem> Controller::podcastRootItems() const
+{
+    QVector<BrowseItem> items;
+    const QVector<Podcast> &pcs = m_appSources.podcasts();
+    int allNew = 0, cached = 0;
+    QVector<BrowseItem> subs;
+    for (int k = 0; k < pcs.size(); ++k) {
+        int fresh = 0;
+        for (const Episode &e : pcs[k].episodes)
+            if (!OwnPlayer::episodeDone(e.url) && OwnPlayer::savedPosition(e.url) == 0) ++fresh;
+        allNew += fresh;
+        if (pcs[k].cached) ++cached;
+        QString sub;
+        if (pcs[k].episodes.isEmpty()) sub = pcs[k].error.isEmpty() ? QStringLiteral("keine Folgen") : pcs[k].error;
+        else sub = QStringLiteral("%1 neu · %2 Folgen%3").arg(fresh).arg(pcs[k].episodes.size())
+                       .arg(pcs[k].cached ? QStringLiteral(" · ohne Netz") : QString());
+        subs.append({QStringLiteral("podcast"), QString::number(k), pcs[k].title, sub});
+    }
+    if (!pcs.isEmpty())
+        items.append({QStringLiteral("pcnew"), QString(), QStringLiteral("Neueste Folgen"),
+                      QStringLiteral("%1 neu aus %2 Abos").arg(allNew).arg(pcs.size())});
+    items += subs;
+    if (items.isEmpty()) items.append({QStringLiteral("none"), QString(), QStringLiteral("Keine Abos in Sailcast gefunden"), m_appSources.lastInfo()});
+    return items;
+}
+
+void Controller::playEpisodeList(const QVector<QPair<int, int>> &list, int index)
+{
+    const QVector<Podcast> &pcs = m_appSources.podcasts();
+    if (index < 0 || index >= list.size()) return;
+    QStringList urls, titles, names, images;
+    QList<int> secs;
+    for (const QPair<int, int> &it : list) {
+        const Podcast &pc = pcs[it.first];
+        const Episode &ep = pc.episodes[it.second];
+        urls << ep.url;
+        titles << ep.title;
+        secs << ep.seconds;
+        names << pc.title;
+        images << pc.image;
+    }
+    m_mpris.setPreferred(QStringLiteral("harbour-sailauto"));
+    m_own.playEpisodes(urls, titles, index, names.value(index), images.value(index), secs, names, images);
 }
