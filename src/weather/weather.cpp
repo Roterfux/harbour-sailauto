@@ -3,6 +3,7 @@
 #include "../net/services.h"
 
 #include <QDateTime>
+#include <QTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -44,7 +45,13 @@ void WeatherClient::fetch()
         r->deleteLater();
         m_busy = false;
         if (r->error() != QNetworkReply::NoError) {
-            emit log(QStringLiteral("Wetter: nicht geladen (%1)").arg(r->errorString()));
+            emit log(QStringLiteral("Wetter: nicht geladen (%1), neuer Versuch in 1 min").arg(r->errorString()));
+            // Qt keeps a broken network session after a network change (mobile <-> WLAN): start fresh
+            if (r->error() == QNetworkReply::NetworkSessionFailedError || r->error() == QNetworkReply::UnknownNetworkError) {
+                m_net->deleteLater();
+                m_net = new QNetworkAccessManager(this);
+            }
+            QTimer::singleShot(60000, this, [this]() { fetch(); });
             return;
         }
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();

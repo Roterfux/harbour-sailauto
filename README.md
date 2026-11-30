@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.37.1**: Karte blieb beim OSM Scout Server hängen („Kacheln fehlen …
+Connection refused“), wenn Kacheln aus dem Speicher am Telefon kamen oder der
+Server sich beendet hatte – jetzt Wechsel zur Online-Karte (nicht bei „Nur
+Telefon“). Wetter: nach einem Fehler (z. B. „Network session error“ nach
+Netzwechsel) neuer Versuch nach 1 min mit frischer Verbindung statt erst nach
+15 min. Sailcast: Feeds ohne Folgen werden nach 2 min neu gelesen (sonst blieb
+die geschätzte Länge leer), Feed-Fehler stehen im Protokoll.
+
 **0.37.0 – Hell/dunkel und Dienste**: Das Licht-Signal des Autos zählt erst,
 wenn es 10 s (dunkel) bzw. 30 s (hell) gleich bleibt – Flackern (Brücken,
 Lichtautomatik) wird übergangen. Um die Dämmerung schaltet die Anzeige nicht

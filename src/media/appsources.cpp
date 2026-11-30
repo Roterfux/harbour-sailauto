@@ -214,8 +214,19 @@ void AppSources::loadPodcasts()
             }
             if (--m_pending == 0) {
                 int eps = 0;
-                for (const Podcast &p : m_podcasts) eps += p.episodes.size();
-                emit log(QStringLiteral("Podcasts: %1 Abos, %2 Folgen").arg(m_podcasts.size()).arg(eps));
+                QStringList errs;
+                bool session = false;
+                for (const Podcast &p : m_podcasts) {
+                    eps += p.episodes.size();
+                    if (!p.error.isEmpty()) errs << p.title + QStringLiteral(": ") + p.error;
+                    if (p.error.contains(QLatin1String("session"), Qt::CaseInsensitive)) session = true;
+                }
+                emit log(QStringLiteral("Podcasts: %1 Abos, %2 Folgen").arg(m_podcasts.size()).arg(eps)
+                         + (errs.isEmpty() ? QString() : QStringLiteral(" (Fehler: ") + errs.join(QStringLiteral("; ")) + QLatin1Char(')')));
+                if (session) { // broken network session after a network change: next load starts fresh
+                    m_net->deleteLater();
+                    m_net = new QNetworkAccessManager(this);
+                }
                 emit podcastsLoaded();
             }
         });

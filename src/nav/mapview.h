@@ -97,6 +97,8 @@ private:
     QString m_vtOnline;            // tile URL template from the OpenFreeMap TileJSON
     bool m_tilejsonBusy = false;
     int m_vtFails = 0, m_vtOk = 0;
+    int m_vtNetOk = 0;    // tiles the server sent (not from the phone's store)
+    int m_vtRefused = 0;  // server refused in a row (OSM Scout Server quit)
     VectorMap m_vm;
     bool vectorMode() const { return !m_customUrl && m_vtSource < 2; }
     void requestVector(int z, int x, int y);

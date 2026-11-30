@@ -252,6 +252,7 @@ private:
     bool m_mapEnabled = false;
     // Podcast player without a length (Sailcast): length from the feed's itunes:duration
     bool m_pcLookupOnly = false, m_pcLookupAsked = false;
+    QElapsedTimer m_pcRetryClock; // feeds came without episodes: ask again, not too often
     QString m_pcLenTitle;
     qint64 m_pcLenMs = 0;
     qint64 podcastLengthMs(const QString &title);

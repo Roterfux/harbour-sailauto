@@ -74,6 +74,8 @@ void MapView::setSourceMode(int mode)
     }
     m_vtFails = 0;
     m_vtOk = 0;
+    m_vtNetOk = 0;
+    m_vtRefused = 0;
     m_failed.clear();
     m_canvasDirty = true;
     emit log(mode == 1 ? QStringLiteral("Karte: nur OSM Scout Server") : mode == 2 ? QStringLiteral("Karte: nur online")
@@ -500,6 +502,8 @@ void MapView::onVectorReply(QNetworkReply *reply, const QString &key)
         // empty answer = empty tile (sea, outside the map)
         if (m_vtSource == 1) saveTile(z, x, y, data);
         m_vm.insert(z, x, y, tile);
+        ++m_vtNetOk;
+        m_vtRefused = 0;
         if (m_vtOk++ == 0) emit log(QStringLiteral("Karte: Vektorkacheln kommen an (%1)")
                                         .arg(m_vtSource == 1 ? QStringLiteral("OpenFreeMap") : QStringLiteral("OSM Scout Server")));
         m_lastError.clear();
@@ -510,10 +514,19 @@ void MapView::onVectorReply(QNetworkReply *reply, const QString &key)
     m_failed.insert(key, QDateTime::currentMSecsSinceEpoch());
     const QString err = reply->error() != QNetworkReply::NoError ? reply->errorString() : QStringLiteral("unlesbare Kachel");
     // OSM Scout Server missing or without vector maps: go online
-    if (m_vtSource == 0 && m_vtOk == 0 && m_srcMode != 1 && qgetenv("SAILAUTO_VT_URL").isEmpty() && ++m_vtFails >= 2) {
+    // (tiles from the phone's store do not count: they said nothing about the server)
+    const auto e = reply->error();
+    const bool gone = e == QNetworkReply::ConnectionRefusedError || e == QNetworkReply::HostNotFoundError
+                      || e == QNetworkReply::RemoteHostClosedError;
+    m_vtRefused = gone ? m_vtRefused + 1 : 0;
+    const bool never = m_vtNetOk == 0 && ++m_vtFails >= 2;
+    const bool quit = m_vtRefused >= 4; // worked before, now not running any more
+    if (m_vtSource == 0 && (never || quit) && m_srcMode != 1 && qgetenv("SAILAUTO_VT_URL").isEmpty()) {
         m_vtSource = 1;
         m_failed.clear();
-        emit log(QStringLiteral("Karte: OSM Scout Server ohne Vektorkarte (%1), versuche online").arg(err));
+        m_vtRefused = 0;
+        emit log(QStringLiteral("Karte: OSM Scout Server %1 (%2), nutze die Online-Karte")
+                     .arg(quit ? QStringLiteral("läuft nicht mehr") : QStringLiteral("ohne Vektorkarte"), err));
         fetchTileJson();
         return;
     }

@@ -2361,10 +2361,14 @@ qint64 Controller::podcastLengthMs(const QString &title)
 {
     if (title == m_pcLenTitle) return m_pcLenMs;
     const QVector<Podcast> &pcs = m_appSources.podcasts();
-    if (pcs.isEmpty()) {
-        if (!m_pcLookupAsked) { // feeds not read yet: once, quietly
+    int eps = 0;
+    for (const Podcast &pc : pcs) eps += pc.episodes.size();
+    if (pcs.isEmpty() || eps == 0) {
+        // feeds not read yet, or read without episodes (no network then): quietly, at most every 2 min
+        if (!m_pcLookupAsked || !m_pcRetryClock.isValid() || m_pcRetryClock.elapsed() > 120000) {
             m_pcLookupAsked = true;
             m_pcLookupOnly = true;
+            m_pcRetryClock.start();
             m_appSources.loadPodcasts();
         }
         return 0;
