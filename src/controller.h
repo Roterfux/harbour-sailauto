@@ -86,6 +86,9 @@ public:
     Q_INVOKABLE void stopListening();
     Q_INVOKABLE void disconnectHeadUnit();
     Q_INVOKABLE void clearLog();
+    // Earlier logs: [{path, label}] newest first; lines of one file
+    Q_INVOKABLE QVariantList logFiles() const;
+    Q_INVOKABLE QStringList readLogFile(const QString &path) const;
     // Trip log for the phone page "Fahrten"
     Q_INVOKABLE QVariantList trips() const { return m_tripLog.trips(); }
     Q_INVOKABLE QString exportTrips();
@@ -280,6 +283,7 @@ private:
     QTimer *m_tbListPoll = nullptr;
     QString m_tbWaitKind, m_tbWaitId, m_tbWaitName;
     qint64 m_tbWaitSince = 0;
+    bool m_tbLoadOffered = false;
     QString m_tbSearchQuery;
     qint64 m_tbSearchSince = 0;
     struct BrowseItem { QString kind, value, title, sub; };
@@ -342,6 +346,9 @@ private:
     QString m_certDir;
     QString m_status;
     QStringList m_log;
+    // Every line also goes to a file per app start (~/Documents/SailAuto/Protokolle)
+    class QFile *m_logFile = nullptr;
+    void openLogFile();
 
     int m_statFrames = 0;
     // Power save: skip unchanged pictures

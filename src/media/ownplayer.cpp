@@ -144,7 +144,56 @@ void OwnPlayer::playStation(const RadioStation &s)
     m_artFile.clear();
     if (!s.favicon.isEmpty()) fetchIcon(s.favicon);
     emit log(QStringLiteral("Player: Radio \"%1\"").arg(s.name));
-    startUri(s.url);
+    startStation(s.url, 0);
+}
+
+void OwnPlayer::startStation(const QString &url, int depth)
+{
+    const int gen = ++m_stationGen;
+    if (!url.startsWith(QLatin1String("http")) || depth > 2) {
+        startUri(url);
+        return;
+    }
+    QNetworkRequest req{QUrl(url)};
+    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
+    req.setRawHeader("Icy-MetaData", "0");
+    QNetworkReply *r = m_net->get(req);
+    auto decide = [this, r, url, depth, gen]() {
+        if (r->property("done").toBool()) return;
+        r->setProperty("done", true);
+        const QString type = r->header(QNetworkRequest::ContentTypeHeader).toString().toLower();
+        const QByteArray head = r->peek(16384);
+        r->abort();
+        r->deleteLater();
+        if (gen != m_stationGen) return; // another station was picked meanwhile
+        const QString text = QString::fromUtf8(head).trimmed();
+        const bool pls = type.contains(QLatin1String("scpls")) || text.startsWith(QLatin1String("[playlist]"), Qt::CaseInsensitive);
+        const bool hls = text.contains(QLatin1String("#EXT-X-"));
+        const bool m3u = !hls && (type.contains(QLatin1String("mpegurl")) || text.startsWith(QLatin1String("#EXTM3U"))
+                                  || url.endsWith(QLatin1String(".m3u"), Qt::CaseInsensitive));
+        const bool asx = type.contains(QLatin1String("x-ms-asf")) || text.startsWith(QLatin1String("<asx"), Qt::CaseInsensitive);
+        QString next;
+        if (pls || m3u || asx) {
+            QRegExp rx(pls ? QStringLiteral("File\\d+\\s*=\\s*(\\S+)") : asx ? QStringLiteral("href\\s*=\\s*\"([^\"]+)\"")
+                                                                  : QStringLiteral("^(https?://\\S+)"));
+            rx.setCaseSensitivity(Qt::CaseInsensitive);
+            for (const QString &line : text.split(QLatin1Char('\n'))) {
+                const QString l = line.trimmed();
+                if (l.startsWith(QLatin1Char('#'))) continue;
+                if (rx.indexIn(l) >= 0) { next = rx.cap(1).trimmed(); break; }
+            }
+        }
+        if (!next.isEmpty()) {
+            emit log(QStringLiteral("Player: Senderliste (%1), spiele den Stream darin").arg(pls ? QStringLiteral("PLS") : asx ? QStringLiteral("ASX") : QStringLiteral("M3U")));
+            startStation(next, depth + 1);
+        } else {
+            startUri(url);
+        }
+    };
+    // Enough to decide: the headers plus a few bytes, or the end of a small file
+    connect(r, &QNetworkReply::readyRead, this, [r, decide]() { if (r->bytesAvailable() >= 512) decide(); });
+    connect(r, &QNetworkReply::finished, this, decide);
+    QTimer::singleShot(5000, r, decide);
 }
 
 void OwnPlayer::playFiles(const QStringList &files, int index)

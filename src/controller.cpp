@@ -1218,7 +1218,8 @@ void Controller::showItems(const QVector<BrowseItem> &items, bool push)
         {QStringLiteral("fav"), QStringLiteral("star")}, {QStringLiteral("mprislists"), QStringLiteral("playlist")},
         {QStringLiteral("mprisitem"), QStringLiteral("playlist")}, {QStringLiteral("tblists"), QStringLiteral("playlist")},
         {QStringLiteral("tblist"), QStringLiteral("playlist")}, {QStringLiteral("tbsearch"), QStringLiteral("search")},
-        {QStringLiteral("tbtrack"), QStringLiteral("note")}, {QStringLiteral("tbplayall"), QStringLiteral("play")}};
+        {QStringLiteral("tbtrack"), QStringLiteral("note")}, {QStringLiteral("tbplayall"), QStringLiteral("play")},
+        {QStringLiteral("tbload"), QStringLiteral("download")}};
     for (const BrowseItem &b : items) {
         CarScreen::ListItem li;
         li.title = b.title;
@@ -1522,6 +1523,7 @@ void Controller::onBrowsePick(int i)
             m_tbWaitId = id;
             m_tbWaitName = b.title;
             m_tbWaitSince = QDateTime::currentMSecsSinceEpoch();
+            m_tbLoadOffered = false;
             showTuneBridgeSongs(tracks, b.title, QStringLiteral("TuneBridge lädt die Liste"));
             m_items.append({QStringLiteral("none"), QString(), QStringLiteral("TuneBridge lädt die Liste"), QStringLiteral("Songs erscheinen gleich")});
             showItems(m_items, false);
@@ -1535,7 +1537,19 @@ void Controller::onBrowsePick(int i)
                                                                                              QString::fromUtf8(QUrl::toPercentEncoding(m_tbWaitId)));
                     if (late || m_tbUriBase != base || m_screen.currentPage() != 2) { m_tbListPoll->stop(); return; }
                     const QVector<TuneBridgeSource::Track> got = m_tb.tracks(m_tbWaitKind, m_tbWaitId);
-                    if (got.isEmpty()) return;
+                    if (got.isEmpty()) {
+                        // TuneBridge without "fetch": offer to load it by playing (it keeps a copy then)
+                        if (!m_tbLoadOffered && QDateTime::currentMSecsSinceEpoch() - m_tbWaitSince > 4000) {
+                            m_tbLoadOffered = true;
+                            appendLog(QStringLiteral("TuneBridge: lädt Listen nicht im Hintergrund (tunebridge:fetch fehlt)"));
+                            QVector<BrowseItem> items = m_items;
+                            if (!items.isEmpty() && items.last().kind == QLatin1String("none")) items.removeLast();
+                            items.append({QStringLiteral("tbload"), QString(), QStringLiteral("Liste laden"),
+                                          QStringLiteral("spielt den ersten Song, dann erscheinen alle")});
+                            showItems(items, false);
+                        }
+                        return;
+                    }
                     m_tbListPoll->stop();
                     if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast(); // replace the waiting list
                     showTuneBridgeSongs(got, m_tbWaitName, QString());
@@ -1545,7 +1559,22 @@ void Controller::onBrowsePick(int i)
             m_tbListPoll->start();
             return;
         }
+        if (tracks.isEmpty() && svc.isEmpty())
+            appendLog(QStringLiteral("TuneBridge: ohne Auto-Steuerung (OpenUri) – Listen erst nach dem Öffnen in TuneBridge"));
         showTuneBridgeSongs(tracks, b.title, note.isEmpty() ? QStringLiteral("Liste ist leer") : note);
+    } else if (b.kind == QLatin1String("tbload")) {
+        // Opening the list to play makes TuneBridge keep its copy; then the songs show
+        const QString svc = tuneBridgeControl();
+        if (!svc.isEmpty() && !m_tbUriBase.isEmpty()) {
+            if (m_own.status() == QLatin1String("Playing")) m_own.pause();
+            m_mpris.openUri(svc, m_tbUriBase + QStringLiteral("&start=0"));
+            m_tbWaitSince = QDateTime::currentMSecsSinceEpoch();
+            if (m_tbListPoll) m_tbListPoll->start();
+        }
+        QVector<BrowseItem> items = m_items;
+        if (!items.isEmpty() && items.last().kind == QLatin1String("tbload")) items.removeLast();
+        items.append({QStringLiteral("none"), QString(), QStringLiteral("TuneBridge lädt die Liste"), QStringLiteral("Songs erscheinen gleich")});
+        showItems(items, false);
     } else if (b.kind == QLatin1String("tbsearch")) {
         if (!(m_drivingStatus == 0 || m_gear == 101)) {
             m_screen.showNotification(QStringLiteral("TuneBridge"), QStringLiteral("Suchen nur im Stand"), QStringLiteral("Gang P einlegen"));
@@ -2126,10 +2155,64 @@ void Controller::onSessionClosed(const QString &reason)
     }
 }
 
+static QString logDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/SailAuto/Protokolle");
+}
+
+void Controller::openLogFile()
+{
+    QDir().mkpath(logDir());
+    // keep the newest 30
+    QFileInfoList old = QDir(logDir()).entryInfoList(QStringList() << QStringLiteral("sailauto-*.log"), QDir::Files, QDir::Name);
+    while (old.size() >= 30) QFile::remove(old.takeFirst().filePath());
+    m_logFile = new QFile(logDir() + QStringLiteral("/sailauto-%1.log")
+                              .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))), this);
+    if (!m_logFile->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        delete m_logFile;
+        m_logFile = nullptr;
+    }
+}
+
+QVariantList Controller::logFiles() const
+{
+    QVariantList out;
+    const QFileInfoList files = QDir(logDir()).entryInfoList(QStringList() << QStringLiteral("sailauto-*.log"), QDir::Files,
+                                                             QDir::Name | QDir::Reversed);
+    static const char *days[] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+    for (const QFileInfo &fi : files) {
+        const QDateTime t = QDateTime::fromString(fi.completeBaseName().mid(9), QStringLiteral("yyyyMMdd-HHmmss"));
+        QVariantMap m;
+        m[QStringLiteral("path")] = fi.filePath();
+        m[QStringLiteral("label")] = t.isValid() ? QStringLiteral("%1 %2").arg(QString::fromLatin1(days[(t.date().dayOfWeek() + 6) % 7]),
+                                                                              t.toString(QStringLiteral("dd.MM. HH:mm")))
+                                                 : fi.fileName();
+        m[QStringLiteral("size")] = QStringLiteral("%1 KB").arg(qMax<qint64>(1, fi.size() / 1024));
+        m[QStringLiteral("current")] = m_logFile && fi.filePath() == m_logFile->fileName();
+        out.append(m);
+    }
+    return out;
+}
+
+QStringList Controller::readLogFile(const QString &path) const
+{
+    if (!path.startsWith(logDir() + QLatin1Char('/'))) return QStringList(); // only our own logs
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return QStringList();
+    QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), QString::SkipEmptyParts);
+    if (lines.size() > 3000) lines = lines.mid(lines.size() - 3000);
+    return lines;
+}
+
 void Controller::appendLog(const QString &line)
 {
     const QString l = QTime::currentTime().toString(QStringLiteral("HH:mm:ss ")) + line;
     qInfo("%s", qPrintable(l));
+    if (!m_logFile) openLogFile();
+    if (m_logFile) {
+        m_logFile->write(l.toUtf8() + '\n');
+        m_logFile->flush();
+    }
     if (m_trace) m_trace->text(line);
     m_log.append(l);
     while (m_log.size() > 200) m_log.removeFirst();

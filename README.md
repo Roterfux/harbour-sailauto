@@ -194,6 +194,17 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.36.0**: Protokoll bleibt: jede App-Sitzung als Datei in
+`~/Documents/SailAuto/Protokolle/` (die letzten 30), in der App unter
+Protokoll → „Frühere Protokolle“ (antippen = ansehen, kopieren). Karte: fehlen
+Kacheln länger als 3 s, steht oben „Karte lädt (n Kacheln fehlen)“ bzw. der
+Fehler, und einmal pro Minute im Protokoll; hängendes Zeichnen wird nach 10 s
+neu gestartet; GPU-Zustand vor dem Kartenbild sauber gesetzt. SailWave/Radio:
+Senderadressen, die Listen sind (.pls/.m3u/.asx), werden aufgelöst und der
+Stream darin gespielt (vorher Stille). TuneBridge: kennt TuneBridge
+`tunebridge:fetch` nicht, bietet die Liste nach 4 s „Liste laden“ an (spielt den
+ersten Song, dann erscheinen alle).
+
 **0.35.1**: Fortschritt lief nicht bei Playern, die die Position in ms oder
 Sekunden statt µs melden (sah aus wie stehengeblieben). SailAuto erkennt die
 Einheit jetzt am Tempo, mit dem die Position wächst (Protokoll: „meldet die

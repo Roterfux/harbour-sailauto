@@ -13,6 +13,10 @@ Page {
 
         PullDownMenu {
             MenuItem {
+                text: qsTr("Frühere Protokolle")
+                onClicked: pageStack.animatorPush(Qt.resolvedUrl("LogHistoryPage.qml"))
+            }
+            MenuItem {
                 text: qsTr("Leeren")
                 onClicked: controller.clearLog()
             }

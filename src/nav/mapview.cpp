@@ -21,6 +21,7 @@
 #include <QPaintEngine>
 #include <QMatrix3x3>
 #include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
 #include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
 #include <QOpenGLTexture>
@@ -569,7 +570,16 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
     if (vectorMode()) {
         // Drawn in a worker thread (a city tile takes a while on the phone);
         // the old canvas stays on screen meanwhile.
-        if (m_canvasBusy) return;
+        if (m_canvasBusy) {
+            // Watchdog: a drawing that never finishes would freeze the map for good
+            if (m_canvasBusyClock.isValid() && m_canvasBusyClock.elapsed() > 10000) {
+                emit log(QStringLiteral("Karte: Zeichnen hängt seit 10 s, neu"));
+                ++m_canvasGen;
+                m_canvasBusy = false;
+            } else {
+                return;
+            }
+        }
         QVector<QVector<int>> missing;
         const VectorMap::Job job = m_vm.prepare(z, x0, y0, kGrid, &missing);
         const int dz = qMin(z, int(VectorMap::kMaxDataZoom));
@@ -590,13 +600,21 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
         m_missingClock.start();
         if (job.srcs.isEmpty() && !m_canvas.isNull() && m_canvasZ == z) { m_canvasDirty = false; return; }
         m_canvasBusy = true;
+        m_canvasBusyClock.start();
         m_canvasDirty = false;
+        const int gen = m_canvasGen;
         struct Out { QImage img; VectorMap::Labels labels; VectorMap::Job job; qint64 ms; };
         auto *watcher = new QFutureWatcher<Out>(this);
-        connect(watcher, &QFutureWatcher<Out>::finished, this, [this, watcher]() {
+        connect(watcher, &QFutureWatcher<Out>::finished, this, [this, watcher, gen]() {
             const Out o = watcher->result();
             watcher->deleteLater();
+            if (gen != m_canvasGen) return; // given up on (watchdog)
             m_canvasBusy = false;
+            if (o.img.isNull()) { // no memory for the picture?
+                emit log(QStringLiteral("Karte: Kartenbild leer (Speicher?), neu"));
+                m_canvasDirty = true;
+                return;
+            }
             if (o.job.night != m_night || o.job.minimal != m_vm.minimal()) { m_canvasDirty = true; return; }
             m_canvas = o.img;
             m_vm.setLabels(o.labels);
@@ -780,6 +798,7 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     else
         drawPlaceNames(p, t * rot * proj, cz, w, h, horizon);
     drawDestination(p, t * rot * proj, cz, h, horizon);
+    drawMapStatus(p, w, h);
     drawSpeed(p, w, h);
     if (m_marker == 0) {
         drawCar(p, proj, 1.0 / zs);
@@ -1044,6 +1063,15 @@ bool MapView::drawCanvasGL(QPainter &p, const QTransform &m, const QRectF &clipD
     }
     const QSize dev(p.device()->width(), p.device()->height());
     f->glViewport(0, 0, dev.width(), dev.height());
+    // A clean state: Qt's engine may leave buffers, stencil clipping or
+    // attribute arrays behind; any of them can make this draw come out empty.
+    f->glBindBuffer(GL_ARRAY_BUFFER, 0);
+    f->glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    if (ctx->format().majorVersion() >= 3 && ctx->extraFunctions()) ctx->extraFunctions()->glBindVertexArray(0);
+    for (int i = 0; i < 8; ++i) f->glDisableVertexAttribArray(GLuint(i));
+    f->glDisable(GL_STENCIL_TEST);
+    f->glDisable(GL_CULL_FACE);
+    f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     f->glDisable(GL_DEPTH_TEST);
     f->glDisable(GL_BLEND);
     f->glEnable(GL_SCISSOR_TEST);
@@ -1183,4 +1211,37 @@ void MapView::drawPlaceNames(QPainter &p, const QTransform &canvasToScreen, int 
         p.drawPath(path);
         if (taken.size() >= 12) break;
     }
+}
+
+// Data tiles missing for this view: say so on the map (else it is just empty)
+// and in the log once a minute, with what is known about why.
+void MapView::drawMapStatus(QPainter &p, double w, double h)
+{
+    if (!vectorMode() || m_missing.isEmpty()) {
+        m_missingSince.invalidate();
+        return;
+    }
+    if (!m_missingSince.isValid()) m_missingSince.start();
+    if (m_missingSince.elapsed() < 3000) return; // normal loading
+    const QString src = m_vtSource == 1 ? QStringLiteral("OpenFreeMap") : QStringLiteral("OSM Scout Server");
+    if (!m_missingLogClock.isValid() || m_missingLogClock.elapsed() > 60000) {
+        m_missingLogClock.start();
+        emit log(QStringLiteral("Karte: %1 Kacheln fehlen seit %2 s (%3, %4 in Arbeit%5)")
+                     .arg(m_missing.size()).arg(m_missingSince.elapsed() / 1000).arg(src).arg(m_pending.size())
+                     .arg(m_lastError.isEmpty() ? QString() : QStringLiteral(", Fehler: ") + m_lastError));
+    }
+    if (!m_lastError.isEmpty() && m_vm.count() == 0) return; // the big "no tiles at all" note shows
+    const QString text = m_lastError.isEmpty() ? QStringLiteral("Karte lädt (%1 Kacheln fehlen)").arg(m_missing.size())
+                                               : QStringLiteral("Karte fehlt hier: %1").arg(m_lastError.left(40));
+    QFont f = p.font();
+    f.setPixelSize(qMax(12, int(h / 26)));
+    f.setBold(true);
+    p.setFont(f);
+    const double tw = QFontMetricsF(f).width(text) + h / 20;
+    const QRectF r(w / 2 - tw / 2, h * 0.16, tw, h / 14);
+    p.setPen(Qt::NoPen);
+    p.setBrush(m_night ? QColor(40, 44, 56, 220) : QColor(255, 255, 255, 225));
+    p.drawRoundedRect(r, r.height() / 2, r.height() / 2);
+    p.setPen(m_night ? QColor(240, 190, 90) : QColor(170, 90, 0));
+    p.drawText(r, Qt::AlignCenter, text);
 }

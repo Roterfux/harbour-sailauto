@@ -134,6 +134,8 @@ DISTFILES += \
     qml/pages/DestinationsPage.qml \
     qml/cover/CoverPage.qml \
     qml/pages/TripsPage.qml \
+    qml/pages/LogHistoryPage.qml \
+    qml/pages/LogFilePage.qml \
     qml/components/IconSwitch.qml \
     qml/components/IconSection.qml \
     qml/components/IconHeader.qml \

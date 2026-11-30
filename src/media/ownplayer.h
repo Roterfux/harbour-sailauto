@@ -80,6 +80,10 @@ signals:
 private:
     void playIndex(int index);
     void startUri(const QString &uri);
+    // Station address may be a playlist (.pls / .m3u / .asx, SailWave keeps
+    // those): look inside and play the first stream; real streams play as is.
+    void startStation(const QString &url, int depth);
+    int m_stationGen = 0;
     void pollBus();
     void fetchIcon(const QString &url, int forIndex = -1);
 

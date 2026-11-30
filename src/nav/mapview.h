@@ -129,6 +129,9 @@ private:
     int m_canvasZ = -1, m_canvasX = 0, m_canvasY = 0; // top-left tile
     bool m_canvasDirty = true;
     bool m_canvasBusy = false;   // vector canvas being drawn in the background
+    int m_canvasGen = 0;         // results of an abandoned (stuck) drawing are dropped
+    QElapsedTimer m_canvasBusyClock, m_missingSince, m_missingLogClock;
+    void drawMapStatus(QPainter &p, double w, double h);
 
     QVector<QPointF> m_route;
     QVector<QRectF> m_covered;
