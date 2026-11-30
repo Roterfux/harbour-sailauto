@@ -100,6 +100,11 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_screen.setRecentCalls(m_phonebook.recentCalls());
         m_calls.setContacts(m_phonebook.contacts());
     });
+    connect(&m_screen, &CarScreen::themePicked, this, [this](int t) {
+        static const char *names[] = {"automatisch", "immer hell", "immer dunkel"};
+        appendLog(QStringLiteral("Anzeige im Auto gewählt: ") + QLatin1String(names[qBound(0, t, 2)]));
+        setSetting(QStringLiteral("ui/theme"), t);
+    });
     connect(&m_screen, &CarScreen::dial, this, [this](const QString &number, const QString &name, const QImage &photo) {
         appendLog(QStringLiteral("Telefonbuch: Anruf vom Auto aus"));
         m_calls.dial(number, name, photo);
@@ -1141,6 +1146,7 @@ void Controller::applySettings()
     m_map.setMinimal(st.value(QStringLiteral("map/detail"), 0).toInt() == 0);
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
+    m_screen.setThemeChoice(st.value(QStringLiteral("ui/theme"), 0).toInt());
     m_shownNight = -1;
     updateDayNight();
     {

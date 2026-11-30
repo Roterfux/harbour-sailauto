@@ -194,6 +194,10 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.37.2**: Info-Seite im Auto (Uhr antippen): Schalter „Auto | Hell |
+Dunkel“ in der Zeile Anzeige – Nachtmodus direkt im Auto an/aus, gilt wie
+„Aussehen“ in der App.
+
 **0.37.1**: Karte blieb beim OSM Scout Server hängen („Kacheln fehlen …
 Connection refused“), wenn Kacheln aus dem Speicher am Telefon kamen oder der
 Server sich beendet hatte – jetzt Wechsel zur Online-Karte (nicht bei „Nur

@@ -29,6 +29,8 @@ public:
     // 0 automatic (light by day, dark at night), 1 always light, 2 always dark
     void setNightReason(const QString &why) { m_nightWhy = why; }
     void setServicesInfo(const QString &s) { m_servicesInfo = s; }
+    // "Aussehen" setting (0 auto, 1 light, 2 dark, 3 sun only, 4 car only) for the Info page switch
+    void setThemeChoice(int t) { m_themeChoice = t; }
     // Draw with the GPU (OpenGL framebuffer); falls back to software by itself
     void setGpu(bool on) { m_gpuWanted = on; }
     bool lightUi() const { return !m_night; } // m_night: the dark look is on
@@ -113,6 +115,7 @@ signals:
     void musicListBack();                 // "Zurück" inside the list
     void radioSearch(const QString &text);
     void gpuStatus(const QString &line); // GPU drawing on / off (log)
+    void themePicked(int theme);         // Info page: Auto / Hell / Dunkel tapped
 
 public:
     enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage };
@@ -150,6 +153,9 @@ private:
     void homeAction(const QString &action);
     bool m_night = false;
     QString m_nightWhy, m_servicesInfo;
+    int m_themeChoice = 0;
+    struct ThemeSeg { QRect rect; int theme; };
+    QVector<ThemeSeg> m_themeSegs;
     // GPU drawing
     bool m_gpuWanted = true, m_gpuFailed = false, m_gpuActive = false;
     int m_gpuChecks = 0;

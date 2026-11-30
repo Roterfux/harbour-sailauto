@@ -1728,6 +1728,13 @@ void CarScreen::touch(int action, int x, int y)
                 m_page = Home;
                 emit tapped(QStringLiteral("Zurück"));
             }
+        } else if (m_page == Info) {
+            for (const ThemeSeg &s : m_themeSegs)
+                if (s.rect.contains(m_touch)) {
+                    m_themeChoice = s.theme;
+                    emit themePicked(s.theme);
+                    break;
+                }
         } else if (m_page == Phone) {
             if (!m_dragMoved) phoneTap(m_touch);
             m_dragMoved = false;
@@ -2481,9 +2488,11 @@ void CarScreen::drawPage(QPainter &p)
                                   QStringLiteral("%1×%2").arg(m_image.width()).arg(m_image.height()), m_encoder,
                                   QStringLiteral("%1 fps · %2 kbit/s").arg(m_fps, 0, 'f', 1).arg(m_kbps, 0, 'f', 0),
                                   (m_night ? QStringLiteral("dunkel") : QStringLiteral("hell"))
-                                      + (m_nightWhy.isEmpty() ? QString() : QStringLiteral(" · ") + m_nightWhy),
+                                      + (m_nightWhy.isEmpty() || m_themeChoice == 1 || m_themeChoice == 2
+                                             ? QString() : QStringLiteral(" · ") + m_nightWhy),
                                   m_servicesInfo.isEmpty() ? QStringLiteral("?") : m_servicesInfo};
         const int rh = qMin(bar, (body.height() - 10) / keys.size());
+        m_themeSegs.clear();
         for (int i = 0; i < keys.size(); ++i) {
             const QRect r(body.left(), body.top() + i * rh, body.width(), rh - 6);
             p.setPen(Qt::NoPen);
@@ -2502,7 +2511,31 @@ void CarScreen::drawPage(QPainter &p)
             p.setPen(c.text);
             int keyW = 0;
             for (const QString &k : keys) keyW = qMax(keyW, QFontMetrics(f).width(k));
-            drawFit(p, r.adjusted(28 + is + keyW + 24, 0, -16, 0), Qt::AlignLeft | Qt::AlignVCenter, vals[i]);
+            QRect valR = r.adjusted(28 + is + keyW + 24, 0, -16, 0);
+            if (i == 5) { // night mode switch: Auto | Hell | Dunkel
+                const int segW = qMax(rh * 3 / 2, QFontMetrics(f).width(QStringLiteral("Dunkel")) + 20);
+                const QRect sw(r.right() - 8 - 3 * segW, r.top() + 6, 3 * segW, r.height() - 12);
+                valR.setRight(sw.left() - 12);
+                p.setPen(Qt::NoPen);
+                p.setBrush(c.bg);
+                p.drawRoundedRect(sw, sw.height() / 2.0, sw.height() / 2.0);
+                const int active = m_themeChoice == 1 ? 1 : m_themeChoice == 2 ? 2 : 0;
+                static const char *segText[] = {"Auto", "Hell", "Dunkel"};
+                for (int k = 0; k < 3; ++k) {
+                    const QRect sr(sw.left() + k * segW, sw.top(), segW, sw.height());
+                    if (k == active) {
+                        p.setPen(Qt::NoPen);
+                        p.setBrush(c.accent);
+                        p.drawRoundedRect(sr.adjusted(2, 2, -2, -2), (sr.height() - 4) / 2.0, (sr.height() - 4) / 2.0);
+                    }
+                    p.setPen(k == active ? QColor(255, 255, 255) : c.text);
+                    p.drawText(sr, Qt::AlignCenter, QString::fromLatin1(segText[k]));
+                    // touch area: the whole row height
+                    m_themeSegs.append({QRect(sr.left(), r.top(), sr.width(), r.height()), k});
+                }
+                p.setPen(c.text);
+            }
+            drawFit(p, valR, Qt::AlignLeft | Qt::AlignVCenter, vals[i]);
         }
         break;
     }
