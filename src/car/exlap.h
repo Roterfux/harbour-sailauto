@@ -38,6 +38,11 @@ public:
     double tankPercent() const { return m_tankPct; }      // -1 unknown
     double outsideTemp() const { return m_outside; }      // -999 unknown
     double yawRate() const { return m_yaw; }              // deg/s, -999 unknown
+    double consumption() const { return m_cons; }         // l/100 km (long term), -1 unknown
+    double odometerKm() const { return m_odo; }           // -1 unknown
+    bool rangeEstimated() const { return m_rangeEst; }    // range from tank x size / consumption
+    bool fuelWarning() const { return m_fuelWarn; }       // the car's own low-fuel warning
+    void setTankLiters(double l) { m_tankLiters = l; }
     QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
     QString status() const { return m_status; }
     QString dumpFile() const { return m_file.fileName(); }
@@ -79,6 +84,9 @@ private:
     QVariantMap m_values;
     QSet<QString> m_seenUrls;
     double m_rangeKm = -1, m_tankPct = -1, m_outside = -999, m_yaw = -999;
+    double m_cons = -1, m_consCycle = -1, m_odo = -1, m_tankLiters = 58;
+    bool m_rangeEst = false, m_fuelWarn = false, m_rangeFromCar = false;
+    void estimateRange();
     QElapsedTimer m_valueLog;
     QString m_status;
     QFile m_file;

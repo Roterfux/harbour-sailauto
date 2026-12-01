@@ -1,5 +1,5 @@
 Name:       harbour-sailauto
-Version:    0.39.4
+Version:    0.39.5
 Release:    1
 Summary:    Android Auto projection to OpenAuto head units (MVP)
 License:    GPLv3 and BSD

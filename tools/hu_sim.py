@@ -421,9 +421,13 @@ class HeadUnit:
                     if url == "totalRange":
                         body = '<Abs name="range" val="%d"/><Txt name="unit" val="km"/>' % max(0, 95 - int(el * 2))
                     elif url == "tankLevelPrimary":
-                        body = '<Rel name="level" val="%.2f"/>' % max(0.0, 0.12 - el / 500)
+                        body = '\n  <Enm name="state" val="valid"/>\n  <Rel name="level" val="%s"/>\n' % (".96" if self.args.exlap_touran else "%.2f" % max(0.0, 0.12 - el / 500))
                     elif url == "outsideTemperature":
                         body = '<Abs name="temperature" val="3.5"/>'
+                    elif url == "longTermConsumptionPrimary":
+                        body = '\n  <Abs name="value" val="5.100000000000001"/>\n  <Enm name="state" val="valid"/>\n  <Enm name="unit" val="l/100km"/>\n'
+                    elif url == "fuelWarningPrimaryTank":
+                        body = '<Act name="warningPrimaryTank" val="%s"/>' % ("true" if el > 6 else "false")
                     elif url == "yawRate":
                         body = '<Abs name="yawRate" val="-6.0"/>'
                     else:
@@ -491,7 +495,13 @@ class HeadUnit:
             rsp()
         elif body.startswith("<Dir"):
             urls = self.EXLAP_URLS.get(st.get("user"), [])
-            rsp("<UrlList>" + "".join('<Match url="%s"/>' % u for u in urls) + "</UrlList>")
+            extra = ""
+            if self.args.exlap_touran and st.get("user") == "RSE_3-DE1400":
+                urls = ["tankLevelPrimary", "outsideTemperature", "longTermConsumptionPrimary", "fuelWarningPrimaryTank"]
+                extra = '<Match url="Media_Pause" type="function"/>'
+            elif self.args.exlap_touran and st.get("user") == "RSE_L-CA2000":
+                urls = ["vehicleSpeed"]
+            rsp("<UrlList>\n  " + "\n  ".join('<Match url="%s"/>' % u for u in urls) + extra + "\n</UrlList>")
         elif body.startswith("<Subscribe"):
             url = re.search(r'url="([^"]+)"', body).group(1)
             if any(u == url for _, u in self.ex_subs):
@@ -539,6 +549,8 @@ def main():
     ap.add_argument("--out", help="write the received H.264 stream here")
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
+    ap.add_argument("--exlap-touran", action="store_true",
+                    help="fake ExLAP data like a Touran: no range, tank level + consumption, a function URL")
     ap.add_argument("--exlap-bare", action="store_true",
                     help="fake ExLAP server sends Init / Alive without session wrapper and closes "
                          "connections that do not answer Init within 5 s (like a MIB2 Standard)")

@@ -242,7 +242,7 @@ void Exlap::startNext()
 
 void Exlap::handleXml(const QString &xml)
 {
-    dump(QStringLiteral("<<"), xml);
+    if (!xml.contains(QLatin1String("<Dat "))) dump(QStringLiteral("<<"), xml); // data: only changes (handleDat)
     const QString root = rootTag(xml);
     if (root == QLatin1String("ExlapBeacon")) {
         startNext();
@@ -361,9 +361,16 @@ void Exlap::feed(int idx, const QString &innerRaw)
     case Directory: {
         if (attr(inner, QStringLiteral("Rsp"), QStringLiteral("id")).toInt() != s.dirReq) return;
         QStringList urls;
-        const QRegularExpression re(QStringLiteral("<Match\\b[^>]*\\burl=\"([^\"]+)\""));
+        int functions = 0;
+        const QRegularExpression re(QStringLiteral("<Match\\b[^>]*>"));
         auto it = re.globalMatch(inner);
-        while (it.hasNext()) urls << it.next().captured(1);
+        while (it.hasNext()) {
+            const QString m = it.next().captured(0);
+            const QString u = attr(m, QStringLiteral("Match"), QStringLiteral("url"));
+            if (u.isEmpty()) continue;
+            if (attr(m, QStringLiteral("Match"), QStringLiteral("type")) == QLatin1String("function")) { ++functions; continue; } // commands, not data
+            urls << u;
+        }
         s.urls = urls.size();
         s.st = Ready;
         ++m_ready;
@@ -374,13 +381,14 @@ void Exlap::feed(int idx, const QString &innerRaw)
             ++fresh;
             request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u)).arg(kIvalMs));
         }
-        emit log(QStringLiteral("ExLAP: angemeldet als %1, %2 Adressen, %3 neu abonniert").arg(user).arg(urls.size()).arg(fresh));
+        emit log(QStringLiteral("ExLAP: angemeldet als %1, %2 Werte (%3 neu abonniert), %4 Befehle").arg(user).arg(urls.size()).arg(fresh).arg(functions));
         dump(QStringLiteral("--"), QStringLiteral("Adressen %1: %2").arg(user, urls.join(QLatin1Char(' '))));
         setStatus(QStringLiteral("aktiv, %1 Adressen").arg(m_subscribed.size()));
         startNext();
         break;
     }
     default:
+        if (s.st == Ready && !inner.contains(QLatin1String("status="))) break; // answers to Subscribe/Alive
         if (!m_oddLogged) { // something the login does not expect: show it once
             m_oddLogged = true;
             emit log(QStringLiteral("ExLAP: unerwartet (Schritt %1): %2").arg(int(s.st)).arg(inner.left(200)));
@@ -395,6 +403,7 @@ void Exlap::handleDat(const QString &xml)
     if (url.isEmpty()) return;
     if (m_lastRaw.value(url) == xml) return;
     m_lastRaw.insert(url, xml);
+    if (m_file.isOpen() && m_file.size() < 30 * 1024 * 1024) dump(QStringLiteral("<<"), xml.simplified());
     // values: <Abs name="level" val="45"/>, <Rel ...>, <Act ...>, <Enm ...>, <Txt ...>
     const QRegularExpression re(QStringLiteral("<(Abs|Rel|Act|Enm|Txt)\\b([^>]*)/?>"));
     auto it = re.globalMatch(xml);
@@ -418,9 +427,18 @@ void Exlap::handleDat(const QString &xml)
         const double d = v.value().toDouble(&ok);
         if (!ok) continue;
         const QString key = (url + QLatin1Char('/') + v.key()).toLower();
-        if (key.contains(QLatin1String("range")) && !key.contains(QLatin1String("secondary")) && d >= 0 && d < 3000) {
+        if (key.contains(QLatin1String("range")) && !key.contains(QLatin1String("secondary"))
+            && !key.contains(QLatin1String("radio")) && d >= 0 && d < 3000) {
             const double km = unit.contains(QLatin1String("mi"), Qt::CaseInsensitive) ? d * 1.609 : d;
+            m_rangeFromCar = true;
+            m_rangeEst = false;
             if (qAbs(km - m_rangeKm) >= 1) { m_rangeKm = km; known = true; }
+        } else if (url == QLatin1String("longTermConsumptionPrimary") && v.key() == QLatin1String("value")) {
+            if (d > 1 && d < 40 && qAbs(d - m_cons) >= 0.05) { m_cons = d; known = true; }
+        } else if (url == QLatin1String("cycleConsumptionPrimary") && v.key() == QLatin1String("value")) {
+            if (d > 1 && d < 40) m_consCycle = d;
+        } else if (url == QLatin1String("totalDistance") && v.key() == QLatin1String("distanceValue")) {
+            m_odo = d;
         } else if (url == QLatin1String("tankLevelPrimary")) {
             const double pct = d <= 1.0 ? d * 100 : d; // fraction or percent
             if (qAbs(pct - m_tankPct) >= 0.5) { m_tankPct = pct; known = true; }
@@ -430,15 +448,34 @@ void Exlap::handleDat(const QString &xml)
             m_yaw = d;
         }
     }
+    if (url == QLatin1String("fuelWarningPrimaryTank")) {
+        const bool w = vals.value(QStringLiteral("warningPrimaryTank")) == QLatin1String("true");
+        if (w != m_fuelWarn) {
+            m_fuelWarn = w;
+            known = true;
+            if (w) emit log(QStringLiteral("ExLAP: Auto meldet Tankwarnung"));
+        }
+    }
+    if (known && !m_rangeFromCar) estimateRange();
     if (known) {
         emit changed();
         if (!m_valueLog.isValid() || m_valueLog.elapsed() > 60000) {
             m_valueLog.start();
             QStringList parts;
-            if (m_rangeKm >= 0) parts << QStringLiteral("Reichweite %1 km").arg(qRound(m_rangeKm));
+            if (m_rangeKm >= 0) parts << QStringLiteral("Reichweite %1%2 km").arg(m_rangeEst ? QStringLiteral("ca. ") : QString()).arg(qRound(m_rangeKm));
+            if (m_cons > 0) parts << QStringLiteral("%1 l/100 km").arg(m_cons, 0, 'f', 1);
             if (m_tankPct >= 0) parts << QStringLiteral("Tank %1 %").arg(qRound(m_tankPct));
             if (m_outside > -999) parts << QStringLiteral("außen %1 °C").arg(m_outside, 0, 'f', 1);
             emit log(QStringLiteral("ExLAP: ") + parts.join(QStringLiteral(", ")));
         }
     }
+}
+
+// The car sends no range (Touran): tank level x tank size / long-term consumption
+void Exlap::estimateRange()
+{
+    const double cons = m_cons > 0 ? m_cons : m_consCycle;
+    if (m_tankPct < 0 || cons <= 0 || m_tankLiters <= 0) return;
+    m_rangeKm = m_tankPct / 100.0 * m_tankLiters / cons * 100.0;
+    m_rangeEst = true;
 }

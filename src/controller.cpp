@@ -238,7 +238,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
         if (m_fuelForBanner) {
             m_fuelForBanner = false;
             const double km = m_exlap.rangeKm();
-            const QString head = km >= 0 ? QStringLiteral("Tank: noch %1 km").arg(qRound(km))
+            const QString head = m_exlap.fuelWarning() ? QStringLiteral("Tankwarnung vom Auto")
+                               : km >= 0 ? QStringLiteral("Tank: noch %1%2 km").arg(m_exlap.rangeEstimated() ? QStringLiteral("ca. ") : QString()).arg(qRound(km))
                                          : QStringLiteral("Tank fast leer (%1 %)").arg(qRound(m_exlap.tankPercent()));
             m_screen.showNotification(QStringLiteral("Tanken"), head,
                                       st.isEmpty() ? QStringLiteral("Antippen: Tankstellen") 
@@ -1178,6 +1179,7 @@ void Controller::applySettings()
     m_map.setAnisotropic(st.value(QStringLiteral("map/aniso"), true).toBool());
     m_map.setMinimal(st.value(QStringLiteral("map/detail"), 0).toInt() == 0);
     m_map.setHillshade(st.value(QStringLiteral("map/hillshade"), false).toBool());
+    m_exlap.setTankLiters(st.value(QStringLiteral("fuel/tankLiters"), 58).toDouble());
     m_map.setBuildings3d(st.value(QStringLiteral("map/buildings3d"), false).toBool());
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
@@ -2678,7 +2680,7 @@ void Controller::checkFuel()
     const int warnKm = QSettings().value(QStringLiteral("fuel/warnKm"), 80).toInt();
     if (warnKm <= 0) return;
     const double km = m_exlap.rangeKm(), pct = m_exlap.tankPercent();
-    const bool low = km >= 0 ? km < warnKm : (pct >= 0 && pct < 10);
+    const bool low = m_exlap.fuelWarning() || (km >= 0 ? km < warnKm : (pct >= 0 && pct < 10));
     if (!low) {
         if (km > warnKm + 50) m_fuelWarned = false; // refuelled
         return;
@@ -2732,9 +2734,10 @@ void Controller::refreshCarSettings()
 void Controller::refreshCarInfo()
 {
     QStringList parts;
-    if (m_exlap.rangeKm() >= 0) parts << QStringLiteral("Reichweite %1 km").arg(qRound(m_exlap.rangeKm()));
+    if (m_exlap.rangeKm() >= 0) parts << QStringLiteral("%1%2 km").arg(m_exlap.rangeEstimated() ? QStringLiteral("ca. ") : QString()).arg(qRound(m_exlap.rangeKm()));
     if (m_exlap.tankPercent() >= 0) parts << QStringLiteral("Tank %1 %").arg(qRound(m_exlap.tankPercent()));
     if (m_exlap.outsideTemp() > -999) parts << QStringLiteral("%1 °C").arg(QLocale(QLocale::German).toString(m_exlap.outsideTemp(), 'f', 1));
+    if (m_exlap.consumption() > 0) parts << QStringLiteral("%1 l/100 km").arg(QLocale(QLocale::German).toString(m_exlap.consumption(), 'f', 1));
     if (parts.isEmpty() && !m_exlap.status().isEmpty()) parts << QStringLiteral("ExLAP: ") + m_exlap.status();
     m_screen.setCarInfo(parts.join(QStringLiteral(" · ")));
 }

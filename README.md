@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.39.5 – Touran-Daten**: ExLAP läuft im Touran (Anmeldung, ~200 Werte).
+Der Touran meldet keine Reichweite: SailAuto rechnet Füllstand × Tankgröße
+(einstellbar, 58 l) ÷ Langzeitverbrauch („ca. 1090 km“). Die Tankwarnung des
+Autos löst den Tankstellen-Hinweis ebenfalls aus. Info-Seite: Reichweite,
+Tank, Außentemperatur, Verbrauch. Befehle (Radio, Medien) werden nicht mehr
+abonniert, die Aufzeichnung schreibt nur geänderte Werte (statt ~12 MB/h).
+
 **0.39.4**: Nach einem Anruf blieb die Musik (z. B. SailWave) am Telefon:
 das Telefon schiebt Töne beim Verlassen des Anrufmodus noch hin und her, und
 SailAuto gab nach drei Versuchen auf. Jetzt: Umleitung erst 3 s nach dem

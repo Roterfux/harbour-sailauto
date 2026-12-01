@@ -141,6 +141,20 @@ Page {
                 }
                 onCurrentIndexChanged: controller.setSetting("fuel/warnKm", kms[currentIndex])
             }
+            ComboBox {
+                label: qsTr("Tankgröße")
+                description: qsTr("Für die Reichweite: der Touran meldet nur Füllstand und Verbrauch, SailAuto rechnet "
+                                  + "Füllstand × Tankgröße ÷ Verbrauch.")
+                property var sizes: [45, 50, 55, 58, 60, 66, 70]
+                currentIndex: Math.max(0, sizes.indexOf(controller.setting("fuel/tankLiters", 58)))
+                menu: ContextMenu {
+                    Repeater {
+                        model: [45, 50, 55, 58, 60, 66, 70]
+                        MenuItem { text: modelData + " l" }
+                    }
+                }
+                onCurrentIndexChanged: controller.setSetting("fuel/tankLiters", sizes[currentIndex])
+            }
             IconSwitch {
                 icon: "download"
                 visible: controller.mapEnabled
