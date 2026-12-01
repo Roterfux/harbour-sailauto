@@ -435,6 +435,10 @@ void Exlap::handleDat(const QString &xml)
             if (qAbs(km - m_rangeKm) >= 1) { m_rangeKm = km; known = true; }
         } else if (url == QLatin1String("longTermConsumptionPrimary") && v.key() == QLatin1String("value")) {
             if (d > 1 && d < 40 && qAbs(d - m_cons) >= 0.05) { m_cons = d; known = true; }
+        } else if (url == QLatin1String("shortTermConsumptionPrimary") && v.key() == QLatin1String("value")) {
+            if (d >= 0 && d < 60) m_consShort = d;
+        } else if (url == QLatin1String("vehicleSpeed") && v.key() == QLatin1String("speed")) {
+            m_kmh = d;
         } else if (url == QLatin1String("cycleConsumptionPrimary") && v.key() == QLatin1String("value")) {
             if (d > 1 && d < 40) m_consCycle = d;
         } else if (url == QLatin1String("totalDistance") && v.key() == QLatin1String("distanceValue")) {

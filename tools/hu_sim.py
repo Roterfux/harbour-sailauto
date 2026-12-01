@@ -426,6 +426,10 @@ class HeadUnit:
                         body = '<Abs name="temperature" val="3.5"/>'
                     elif url == "longTermConsumptionPrimary":
                         body = '\n  <Abs name="value" val="5.100000000000001"/>\n  <Enm name="state" val="valid"/>\n  <Enm name="unit" val="l/100km"/>\n'
+                    elif url == "shortTermConsumptionPrimary":
+                        body = '<Abs name="value" val="%.1f"/><Enm name="unit" val="l/100km"/>' % (5.5 + (int(time.time()) % 7) / 3.0)
+                    elif url == "totalDistance":
+                        body = '<Abs name="distanceValue" val="%d"/><Enm name="unit" val="km"/>' % (119945 + int(el / 10))
                     elif url == "fuelWarningPrimaryTank":
                         body = '<Act name="warningPrimaryTank" val="%s"/>' % ("true" if el > 6 else "false")
                     elif url == "yawRate":
@@ -497,7 +501,8 @@ class HeadUnit:
             urls = self.EXLAP_URLS.get(st.get("user"), [])
             extra = ""
             if self.args.exlap_touran and st.get("user") == "RSE_3-DE1400":
-                urls = ["tankLevelPrimary", "outsideTemperature", "longTermConsumptionPrimary", "fuelWarningPrimaryTank"]
+                urls = ["tankLevelPrimary", "outsideTemperature", "longTermConsumptionPrimary", "fuelWarningPrimaryTank",
+                        "shortTermConsumptionPrimary", "totalDistance"]
                 extra = '<Match url="Media_Pause" type="function"/>'
             elif self.args.exlap_touran and st.get("user") == "RSE_L-CA2000":
                 urls = ["vehicleSpeed"]

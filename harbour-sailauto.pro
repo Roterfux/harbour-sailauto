@@ -141,6 +141,8 @@ DISTFILES += \
     qml/cover/CoverPage.qml \
     qml/pages/TripsPage.qml \
     qml/pages/ServicesPage.qml \
+    qml/pages/StatsPage.qml \
+    qml/components/MiniChart.qml \
     qml/pages/LogHistoryPage.qml \
     qml/pages/LogFilePage.qml \
     qml/components/IconSwitch.qml \

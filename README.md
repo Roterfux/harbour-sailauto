@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.0 – Statistik**: Jede Fahrt merkt sich jetzt auch Verbrauch (Wert
+„seit Start“ des Autos), Tank von–bis, Kilometerstand und Außentemperatur;
+dazu einmal pro Minute ein Verlaufspunkt (Tank, Langzeitverbrauch,
+Temperatur, Tempo; `samples.json`, bleibt am Telefon). App: Pull-down
+„Statistik“ mit Diagrammen (Verbrauch und Strecke pro Fahrt, Tank,
+Langzeitverbrauch und Außentemperatur über 7 / 30 / 365 Tage), darunter die
+Info-Seite aus dem Auto und alle Fahrzeugwerte. Im Auto: Info-Seite → neuer
+Reiter „Statistik“ (Verbrauch der letzten Fahrten). Fahrten-Liste zeigt
+l/100 km.
+
 **0.39.5 – Touran-Daten**: ExLAP läuft im Touran (Anmeldung, ~200 Werte).
 Der Touran meldet keine Reichweite: SailAuto rechnet Füllstand × Tankgröße
 (einstellbar, 58 l) ÷ Langzeitverbrauch („ca. 1090 km“). Die Tankwarnung des

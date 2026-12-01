@@ -97,6 +97,10 @@ public:
     Q_INVOKABLE void clearTrips() { m_tripLog.clear(); }
     // Dienste page: outside servers and links to other apps
     Q_INVOKABLE QVariantList services() const;
+    // Statistics page
+    Q_INVOKABLE QVariantList carSamples(int days) const { return m_tripLog.samples(days); }
+    Q_INVOKABLE QVariantList carValues() const;   // all current car values (ExLAP)
+    Q_INVOKABLE QVariantList infoRows() const;    // as on the car's Info page
     Q_INVOKABLE void testService(const QString &key);
     Q_INVOKABLE QVariantList dependencies() const;
     // Simple settings for the settings page (stored in QSettings, applied at once):
@@ -274,6 +278,8 @@ private:
     QTimer m_darkSyncTimer;
     QString m_darkWhy;
     QTimer m_dayNightTimer;
+    QTimer m_carDataTimer;   // car data (ExLAP) into trips + history
+    void refreshTripStats();
     void updateDayNight();
     bool m_darkRecheck = false;
     class QNetworkAccessManager *m_probeNet = nullptr;

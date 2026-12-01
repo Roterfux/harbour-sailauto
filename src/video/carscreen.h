@@ -33,6 +33,9 @@ public:
     // "Aussehen" setting (0 auto, 1 light, 2 dark, 3 sun only, 4 car only) for the Info page switch
     void setThemeChoice(int t) { m_themeChoice = t; }
     void setCarInfo(const QString &s) { m_carInfo = s; }
+    void infoLines(QStringList *keys, QStringList *vals) const; // the Info page rows
+    // Statistics tab: consumption of the last trips (label, l/100 km)
+    void setTripStats(const QVector<QPair<QString, double>> &t) { m_tripStats = t; }
     // Settings shown in the car (Info page, tab "Einstellungen")
     struct SettingRow { QString key, label, icon; QStringList options; QVariantList values; int current = 0; };
     void setSettingRows(const QVector<SettingRow> &rows) { m_settingRows = rows; }
@@ -163,8 +166,9 @@ private:
     QString m_nightWhy, m_servicesInfo;
     int m_themeChoice = 0;
     QString m_carInfo;            // car data (ExLAP) for the Info page
-    int m_infoTab = 0;            // 0 Info, 1 Einstellungen
-    QRect m_infoTabs[2];
+    int m_infoTab = 0;            // 0 Info, 1 Einstellungen, 2 Statistik
+    QVector<QPair<QString, double>> m_tripStats;
+    QRect m_infoTabs[3];
     QVector<SettingRow> m_settingRows;
     struct SettingSeg { QRect rect; QString key; QVariant value; };
     QVector<SettingSeg> m_settingSegs;

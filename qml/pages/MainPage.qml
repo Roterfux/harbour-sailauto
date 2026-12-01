@@ -26,6 +26,10 @@ Page {
                 onClicked: pageStack.animatorPush(Qt.resolvedUrl("ServicesPage.qml"))
             }
             MenuItem {
+                text: qsTr("Statistik")
+                onClicked: pageStack.animatorPush(Qt.resolvedUrl("StatsPage.qml"))
+            }
+            MenuItem {
                 text: qsTr("Fahrten")
                 onClicked: pageStack.animatorPush(Qt.resolvedUrl("TripsPage.qml"))
             }

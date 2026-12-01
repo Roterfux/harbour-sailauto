@@ -13,6 +13,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QSvgRenderer>
+#include <QLocale>
 #include <QtMath>
 
 #include <algorithm>
@@ -147,6 +148,19 @@ void CarScreen::leaveSubLevel()
     m_musicKb = false;
     m_musicListOn = false;
     m_phoneDetail = -1;
+}
+
+void CarScreen::infoLines(QStringList *keys, QStringList *vals) const
+{
+    *keys = QStringList{QStringLiteral("SailAuto"), QStringLiteral("Auto"), QStringLiteral("Bild"),
+             QStringLiteral("Anzeige"), QStringLiteral("Dienste"), QStringLiteral("Fahrzeug")};
+    *vals = QStringList{m_version, m_headUnit.isEmpty() ? QStringLiteral("?") : m_headUnit,
+             QStringLiteral("%1×%2 · %3 · %4 fps · %5 kbit/s").arg(m_image.width()).arg(m_image.height())
+                 .arg(m_encoder).arg(m_fps, 0, 'f', 1).arg(m_kbps, 0, 'f', 0),
+             (m_night ? QStringLiteral("dunkel") : QStringLiteral("hell"))
+                 + (m_nightWhy.isEmpty() || m_themeChoice == 1 || m_themeChoice == 2 ? QString() : QStringLiteral(" · ") + m_nightWhy),
+             m_servicesInfo.isEmpty() ? QStringLiteral("?") : m_servicesInfo,
+             m_carInfo.isEmpty() ? QStringLiteral("keine Daten") : m_carInfo};
 }
 
 void CarScreen::openFuel()
@@ -1750,7 +1764,7 @@ void CarScreen::touch(int action, int x, int y)
                 emit tapped(QStringLiteral("Zurück"));
             }
         } else if (m_page == Info) {
-            for (int k = 0; k < 2; ++k)
+            for (int k = 0; k < 3; ++k)
                 if (m_infoTabs[k].contains(m_touch)) m_infoTab = k;
             if (m_setUp.contains(m_touch)) --m_settingsPage;
             else if (m_setDown.contains(m_touch)) ++m_settingsPage;
@@ -2509,16 +2523,16 @@ void CarScreen::drawPage(QPainter &p)
     case Info: {
         // Tabs: Info | Einstellungen
         const int th = bar * 4 / 5;
-        const QRect tabs(body.left(), body.top(), qMin(body.width(), bar * 6), th);
+        const QRect tabs(body.left(), body.top(), qMin(body.width(), bar * 17 / 2), th);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
         p.drawRoundedRect(tabs, th / 2.0, th / 2.0);
-        static const char *tabText[] = {"Info", "Einstellungen"};
+        static const char *tabText[] = {"Info", "Einstellungen", "Statistik"};
         f.setPixelSize(th * 2 / 5);
         f.setBold(true);
         p.setFont(f);
-        for (int k = 0; k < 2; ++k) {
-            m_infoTabs[k] = QRect(tabs.left() + k * tabs.width() / 2, tabs.top(), tabs.width() / 2, th);
+        for (int k = 0; k < 3; ++k) {
+            m_infoTabs[k] = QRect(tabs.left() + k * tabs.width() / 3, tabs.top(), tabs.width() / 3, th);
             if (k == m_infoTab) {
                 p.setPen(Qt::NoPen);
                 p.setBrush(c.accent);
@@ -2531,16 +2545,8 @@ void CarScreen::drawPage(QPainter &p)
         m_settingSegs.clear();
         m_setUp = m_setDown = QRect();
         if (m_infoTab == 0) {
-            const QStringList keys = {QStringLiteral("SailAuto"), QStringLiteral("Auto"), QStringLiteral("Bild"),
-                                      QStringLiteral("Anzeige"), QStringLiteral("Dienste"), QStringLiteral("Fahrzeug")};
-            const QStringList vals = {m_version, m_headUnit.isEmpty() ? QStringLiteral("?") : m_headUnit,
-                                      QStringLiteral("%1×%2 · %3 · %4 fps · %5 kbit/s").arg(m_image.width()).arg(m_image.height())
-                                          .arg(m_encoder).arg(m_fps, 0, 'f', 1).arg(m_kbps, 0, 'f', 0),
-                                      (m_night ? QStringLiteral("dunkel") : QStringLiteral("hell"))
-                                          + (m_nightWhy.isEmpty() || m_themeChoice == 1 || m_themeChoice == 2
-                                                 ? QString() : QStringLiteral(" · ") + m_nightWhy),
-                                      m_servicesInfo.isEmpty() ? QStringLiteral("?") : m_servicesInfo,
-                                      m_carInfo.isEmpty() ? QStringLiteral("keine Daten") : m_carInfo};
+            QStringList keys, vals;
+            infoLines(&keys, &vals);
             static const char *infoIcons[] = {"info", "car", "monitor", "night", "link", "fuel"};
             const int rh = qMin(bar, (area.height() + 6) / keys.size());
             f.setPixelSize(rh * 2 / 5);
@@ -2562,6 +2568,45 @@ void CarScreen::drawPage(QPainter &p)
                 p.setFont(f);
                 p.setPen(c.text);
                 drawFit(p, r.adjusted(28 + is + keyW + 24, 0, -16, 0), Qt::AlignLeft | Qt::AlignVCenter, vals[i]);
+            }
+        } else if (m_infoTab == 2) {
+            // Statistics: consumption of the last trips as bars (newest right)
+            QVector<QPair<QString, double>> st;
+            for (const auto &t : m_tripStats) if (t.second > 0) st.prepend(t);
+            while (st.size() > 12) st.removeFirst();
+            f.setBold(true);
+            f.setPixelSize(bar * 2 / 5);
+            p.setFont(f);
+            p.setPen(c.text);
+            const QRect head(area.left(), area.top(), area.width(), bar * 3 / 5);
+            if (st.isEmpty()) {
+                p.drawText(area, Qt::AlignCenter | Qt::TextWordWrap,
+                           QStringLiteral("Noch keine Fahrten mit Verbrauch.\nDer Verbrauch kommt vom Auto (VW, ExLAP)."));
+                break;
+            }
+            double maxV = 0, sum = 0;
+            for (const auto &t : st) { maxV = qMax(maxV, t.second); sum += t.second; }
+            p.drawText(head, Qt::AlignLeft | Qt::AlignVCenter,
+                       QStringLiteral("Verbrauch pro Fahrt · Ø %1 l/100 km").arg(QLocale(QLocale::German).toString(sum / st.size(), 'f', 1)));
+            const QRect chart = area.adjusted(0, head.height() + 8, 0, -(bar / 2));
+            const int n = st.size();
+            const double bw = double(chart.width()) / n;
+            const double top = qCeil(maxV + 0.5);
+            f.setBold(false);
+            f.setPixelSize(qMax(12, bar / 4));
+            p.setFont(f);
+            for (int i = 0; i < n; ++i) {
+                const double v = st[i].second;
+                const double hgt = (chart.height() - bar * 0.45) * v / top;
+                const QRectF b(chart.left() + i * bw + bw * 0.15, chart.bottom() - hgt, bw * 0.7, hgt);
+                p.setPen(Qt::NoPen);
+                p.setBrush(i == n - 1 ? c.accent : c.panelPressed);
+                p.drawRoundedRect(b, 6, 6);
+                p.setPen(c.text);
+                p.drawText(QRectF(b.left() - 10, b.top() - bar * 0.45, b.width() + 20, bar * 0.45), Qt::AlignCenter,
+                           QLocale(QLocale::German).toString(v, 'f', 1));
+                p.setPen(c.dim);
+                p.drawText(QRectF(b.left() - 10, chart.bottom() + 2, b.width() + 20, bar / 2.0), Qt::AlignHCenter | Qt::AlignTop, st[i].first);
             }
         } else {
             // Settings: one row per setting, the choices as a segmented switch

@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
@@ -50,6 +51,8 @@ void TripLog::begin()
     m_haveWheel = false;
     m_speedClock.invalidate();
     m_dest.clear();
+    m_cons = m_tankFrom = m_tankTo = m_odoFrom = m_odoTo = -1;
+    m_temp = -999;
 }
 
 void TripLog::position(double lat, double lon)
@@ -82,6 +85,7 @@ void TripLog::end()
 {
     if (!m_active) return;
     m_active = false;
+    if (!m_samples.isEmpty()) saveSamples();
     const double km = m_haveWheel ? m_wheelKm : m_gpsKm;
     if (km < 0.2) return; // only switched on / moved the car a little
     const QDateTime end = QDateTime::currentDateTime();
@@ -93,6 +97,10 @@ void TripLog::end()
     t[QStringLiteral("movingMin")] = moving > 0 ? qMax(1, int(qRound(moving / 60000.0))) : 0;
     t[QStringLiteral("maxKmh")] = qRound(m_maxKmh);
     if (!m_dest.isEmpty()) t[QStringLiteral("dest")] = m_dest;
+    if (m_cons >= 0) t[QStringLiteral("cons")] = qRound(m_cons * 10) / 10.0;
+    if (m_tankFrom >= 0) { t[QStringLiteral("tankFrom")] = qRound(m_tankFrom); t[QStringLiteral("tankTo")] = qRound(m_tankTo); }
+    if (m_odoTo >= 0) t[QStringLiteral("odo")] = m_odoTo;
+    if (m_temp > -999) t[QStringLiteral("tempC")] = m_temp;
     if (m_startLat < 900) {
         t[QStringLiteral("fromLat")] = m_startLat;
         t[QStringLiteral("fromLon")] = m_startLon;
@@ -110,6 +118,15 @@ void TripLog::end()
             t[QStringLiteral("km")] = qRound((prev[QStringLiteral("km")].toDouble() + km) * 10) / 10.0;
             t[QStringLiteral("movingMin")] = prev[QStringLiteral("movingMin")].toInt() + t[QStringLiteral("movingMin")].toInt();
             t[QStringLiteral("maxKmh")] = qMax(prev[QStringLiteral("maxKmh")].toInt(), t[QStringLiteral("maxKmh")].toInt());
+            // consumption: by distance over both parts
+            if (prev.contains(QStringLiteral("cons")) && t.contains(QStringLiteral("cons"))) {
+                const double pk = prev[QStringLiteral("km")].toDouble();
+                t[QStringLiteral("cons")] = qRound((prev[QStringLiteral("cons")].toDouble() * pk + t[QStringLiteral("cons")].toDouble() * km)
+                                                   / qMax(0.1, pk + km) * 10) / 10.0;
+            } else if (prev.contains(QStringLiteral("cons"))) {
+                t[QStringLiteral("cons")] = prev[QStringLiteral("cons")];
+            }
+            if (prev.contains(QStringLiteral("tankFrom"))) t[QStringLiteral("tankFrom")] = prev[QStringLiteral("tankFrom")];
             for (const char *k : {"fromLat", "fromLon", "from"})
                 if (prev.contains(QLatin1String(k))) t[QLatin1String(k)] = prev[QLatin1String(k)];
             if (t.value(QStringLiteral("dest")).toString().isEmpty() && prev.contains(QStringLiteral("dest")))
@@ -208,7 +225,14 @@ QVariantList TripLog::trips(int max) const
                             .arg(min >= 60 ? QStringLiteral("%1 h %2 min").arg(min / 60).arg(min % 60) : QStringLiteral("%1 min").arg(min));
         if (min > 0) facts += QStringLiteral(" · Ø %1 km/h").arg(qRound(km * 60 / min));
         if (t[QStringLiteral("maxKmh")].toInt() > 0) facts += QStringLiteral(" · max %1").arg(t[QStringLiteral("maxKmh")].toInt());
+        if (t.contains(QStringLiteral("cons"))) facts += QStringLiteral(" · %1 l/100 km").arg(QLocale().toString(t[QStringLiteral("cons")].toDouble(), 'f', 1));
         m[QStringLiteral("facts")] = facts;
+        m[QStringLiteral("cons")] = t.value(QStringLiteral("cons")).toDouble(-1);
+        m[QStringLiteral("tempC")] = t.value(QStringLiteral("tempC")).toDouble(-999);
+        m[QStringLiteral("tankFrom")] = t.value(QStringLiteral("tankFrom")).toDouble(-1);
+        m[QStringLiteral("tankTo")] = t.value(QStringLiteral("tankTo")).toDouble(-1);
+        m[QStringLiteral("odo")] = t.value(QStringLiteral("odo")).toDouble(-1);
+        m[QStringLiteral("date")] = s.toString(QStringLiteral("dd.MM."));
         m[QStringLiteral("km")] = km;
         m[QStringLiteral("daysAgo")] = s.daysTo(QDateTime::currentDateTime());
         out.append(m);
@@ -245,4 +269,68 @@ void TripLog::clear()
     m_trips = QJsonArray();
     save();
     emit changed();
+}
+
+void TripLog::carData(double consSinceStart, double tankPct, double odoKm, double tempC, double consLong, double kmh)
+{
+    if (!m_enabled) return;
+    if (m_active) {
+        if (consSinceStart >= 0) m_cons = consSinceStart;
+        if (tankPct >= 0) { if (m_tankFrom < 0) m_tankFrom = tankPct; m_tankTo = tankPct; }
+        if (odoKm >= 0) { if (m_odoFrom < 0) m_odoFrom = odoKm; m_odoTo = odoKm; }
+        if (tempC > -999) m_temp = tempC;
+    }
+    // History: once a minute
+    if (m_sampleClock.isValid() && m_sampleClock.elapsed() < 60000) return;
+    m_sampleClock.start();
+    QJsonObject o;
+    o[QStringLiteral("t")] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    if (tankPct >= 0) o[QStringLiteral("tank")] = qRound(tankPct * 10) / 10.0;
+    if (tempC > -999) o[QStringLiteral("temp")] = tempC;
+    if (consLong > 0) o[QStringLiteral("consLong")] = qRound(consLong * 10) / 10.0;
+    if (consSinceStart >= 0) o[QStringLiteral("cons")] = qRound(consSinceStart * 10) / 10.0;
+    if (kmh >= 0) o[QStringLiteral("kmh")] = qRound(kmh);
+    if (odoKm >= 0) o[QStringLiteral("odo")] = odoKm;
+    if (o.size() <= 1) return;
+    if (m_samples.isEmpty()) { // load once
+        QFile f(samplesPath());
+        if (f.open(QIODevice::ReadOnly)) m_samples = QJsonDocument::fromJson(f.readAll()).array();
+    }
+    m_samples.append(o);
+    while (m_samples.size() > 20000) m_samples.removeFirst(); // ~1 year of daily driving
+    if (m_samples.size() % 5 == 0) saveSamples();
+}
+
+QString TripLog::samplesPath() const
+{
+    return QFileInfo(path()).absolutePath() + QStringLiteral("/samples.json");
+}
+
+void TripLog::saveSamples()
+{
+    QDir().mkpath(QFileInfo(samplesPath()).absolutePath());
+    QSaveFile f(samplesPath());
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(m_samples).toJson(QJsonDocument::Compact));
+    f.commit();
+}
+
+QVariantList TripLog::samples(int days) const
+{
+    QJsonArray all = m_samples;
+    if (all.isEmpty()) {
+        QFile f(samplesPath());
+        if (f.open(QIODevice::ReadOnly)) all = QJsonDocument::fromJson(f.readAll()).array();
+    }
+    const QDateTime from = QDateTime::currentDateTime().addDays(-days);
+    QVariantList out;
+    for (const QJsonValue &v : all) {
+        const QJsonObject o = v.toObject();
+        const QDateTime t = QDateTime::fromString(o.value(QStringLiteral("t")).toString(), Qt::ISODate);
+        if (!t.isValid() || t < from) continue;
+        QVariantMap m = o.toVariantMap();
+        m.insert(QStringLiteral("ms"), double(t.toMSecsSinceEpoch()));
+        out.append(m);
+    }
+    return out;
 }

@@ -332,6 +332,17 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_appSources, &AppSources::log, this, &Controller::appendLog);
     connect(&m_tripLog, &TripLog::log, this, &Controller::appendLog);
     connect(&m_tripLog, &TripLog::changed, this, &Controller::tripsChanged);
+    connect(&m_tripLog, &TripLog::changed, this, &Controller::refreshTripStats);
+    QTimer::singleShot(0, this, &Controller::refreshTripStats);
+    m_carDataTimer.setInterval(20000);
+    auto feedTrip = [this]() {
+        if (!m_session || !m_exlap.active()) return;
+        m_tripLog.carData(m_exlap.consumptionSinceStart(), m_exlap.tankPercent(), m_exlap.odometerKm(),
+                          m_exlap.outsideTemp(), m_exlap.consumption(), m_exlap.speedKmh());
+    };
+    connect(&m_carDataTimer, &QTimer::timeout, this, feedTrip);
+    connect(&m_exlap, &Exlap::changed, this, feedTrip);
+    m_carDataTimer.start();
     connect(&m_appSources, &AppSources::podcastsLoaded, this, [this]() {
         m_pcLenTitle.clear(); // look the playing episode up again
         if (m_pcLookupOnly) { // loaded only for the episode length: show nothing
@@ -2740,4 +2751,42 @@ void Controller::refreshCarInfo()
     if (m_exlap.consumption() > 0) parts << QStringLiteral("%1 l/100 km").arg(QLocale(QLocale::German).toString(m_exlap.consumption(), 'f', 1));
     if (parts.isEmpty() && !m_exlap.status().isEmpty()) parts << QStringLiteral("ExLAP: ") + m_exlap.status();
     m_screen.setCarInfo(parts.join(QStringLiteral(" · ")));
+}
+
+void Controller::refreshTripStats()
+{
+    QVector<QPair<QString, double>> st;
+    for (const QVariant &v : m_tripLog.trips(30)) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("cons")).toDouble() > 0)
+            st.append(qMakePair(m.value(QStringLiteral("date")).toString(), m.value(QStringLiteral("cons")).toDouble()));
+    }
+    m_screen.setTripStats(st); // newest first
+}
+
+QVariantList Controller::carValues() const
+{
+    QVariantList out;
+    const QVariantMap v = m_exlap.values();
+    for (auto it = v.constBegin(); it != v.constEnd(); ++it) {
+        QVariantMap m;
+        m.insert(QStringLiteral("key"), it.key());
+        m.insert(QStringLiteral("value"), it.value());
+        out.append(m);
+    }
+    return out;
+}
+
+QVariantList Controller::infoRows() const
+{
+    QStringList keys, vals;
+    m_screen.infoLines(&keys, &vals);
+    QVariantList out;
+    for (int i = 0; i < keys.size(); ++i) {
+        QVariantMap m;
+        m.insert(QStringLiteral("key"), keys[i]);
+        m.insert(QStringLiteral("value"), vals.value(i));
+        out.append(m);
+    }
+    return out;
 }

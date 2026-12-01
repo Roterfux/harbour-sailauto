@@ -25,6 +25,9 @@ public:
     void position(double lat, double lon);     // real fixes only (car or phone GPS)
     void speed(double mps);                    // car wheel speed
     void destination(const QString &name) { if (m_active) m_dest = name; }
+    // Car data (VW ExLAP), negative = unknown: kept per trip, and once a minute as history
+    void carData(double consSinceStart, double tankPct, double odoKm, double tempC, double consLong, double kmh);
+    QVariantList samples(int days) const;      // history for the statistics page (oldest first)
     void end();                                // car gone: saved if it moved
 
     QVariantList trips(int max = 100) const;   // newest first, for QML
@@ -49,5 +52,10 @@ private:
     bool m_haveWheel = false;
     QString m_dest;
     QJsonArray m_trips;
+    QJsonArray m_samples;                      // car data history (samples.json)
+    QElapsedTimer m_sampleClock;
+    double m_cons = -1, m_tankFrom = -1, m_tankTo = -1, m_odoFrom = -1, m_odoTo = -1, m_temp = -999;
+    void saveSamples();
+    QString samplesPath() const;
     QNetworkAccessManager *m_net = nullptr;
 };
