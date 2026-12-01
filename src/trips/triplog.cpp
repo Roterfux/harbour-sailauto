@@ -415,3 +415,26 @@ int TripLog::score(const QJsonObject &t, double avgCons, QString *tip, QVariantM
     }
     return qRound(pCons + pSmooth + pProf);
 }
+
+QJsonObject TripLog::current() const
+{
+    QJsonObject t;
+    if (!m_active) return t;
+    const double km = m_haveWheel ? m_wheelKm : m_gpsKm;
+    const qint64 moving = m_haveWheel ? m_movingMs : m_start.msecsTo(QDateTime::currentDateTime());
+    t[QStringLiteral("start")] = m_start.toString(Qt::ISODate);
+    t[QStringLiteral("km")] = km;
+    t[QStringLiteral("movingMin")] = moving > 0 ? qMax(1, int(qRound(moving / 60000.0))) : 0;
+    t[QStringLiteral("minutes")] = qMax(1, int(m_start.secsTo(QDateTime::currentDateTime()) / 60));
+    t[QStringLiteral("maxKmh")] = qRound(m_maxKmh);
+    if (m_cons >= 0) t[QStringLiteral("cons")] = m_cons;
+    if (m_tankFrom >= 0) { t[QStringLiteral("tankFrom")] = m_tankFrom; t[QStringLiteral("tankTo")] = m_tankTo; }
+    if (m_brakes >= 0) {
+        t[QStringLiteral("brakes")] = m_brakes;
+        t[QStringLiteral("accels")] = m_accels;
+        t[QStringLiteral("kicks")] = m_kicks;
+        t[QStringLiteral("latG")] = m_latG;
+    }
+    if (!m_dest.isEmpty()) t[QStringLiteral("dest")] = m_dest;
+    return t;
+}

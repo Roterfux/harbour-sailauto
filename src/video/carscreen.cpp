@@ -183,6 +183,79 @@ void CarScreen::showNotification(const QString &app, const QString &title, const
     if (m_banners.size() == 1) m_bannerClock.start();
 }
 
+void CarScreen::showSummary(const QString &title, const QStringList &lines, int score, const QString &tip)
+{
+    m_summary.title = title;
+    m_summary.lines = lines;
+    m_summary.score = score;
+    m_summary.tip = tip;
+    m_summaryClock.start();
+}
+
+void CarScreen::drawSummary(QPainter &p)
+{
+    m_summaryRect = QRect();
+    if (!m_summaryClock.isValid() || m_summaryClock.elapsed() > 45000 || callFullScreen()) return;
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const QRect full(m_safe);
+    p.fillRect(full, QColor(0, 0, 0, 140));
+    const int pad = padding();
+    const QRect r = full.adjusted(full.width() / 10, full.height() / 9, -full.width() / 10, -full.height() / 9);
+    m_summaryRect = r;
+    p.setPen(Qt::NoPen);
+    p.setBrush(c.panel);
+    p.drawRoundedRect(r, 20, 20);
+    QFont f = p.font();
+    const int bar = qMax(40, full.height() / 8);
+    // title
+    f.setBold(true);
+    f.setPixelSize(bar * 9 / 20);
+    p.setFont(f);
+    p.setPen(c.text);
+    const int is = bar * 3 / 5;
+    drawMdi(p, QRectF(r.left() + pad * 2, r.top() + pad * 2, is, is), QStringLiteral("marker"), c.accent);
+    drawFit(p, QRect(r.left() + pad * 3 + is, r.top() + pad * 2, r.width() - pad * 5 - is, is), Qt::AlignLeft | Qt::AlignVCenter, m_summary.title);
+    const int top = r.top() + pad * 3 + is;
+    const int bottomTip = m_summary.tip.isEmpty() ? 0 : bar * 3 / 4;
+    // score circle
+    int left = r.left() + pad * 2;
+    if (m_summary.score >= 0) {
+        const int d = qMin(r.height() - (top - r.top()) - bottomTip - pad * 3, r.width() / 3);
+        const QRectF cr(left, top + pad, d, d);
+        const QColor sc = m_summary.score >= 75 ? QColor(60, 180, 110) : m_summary.score >= 50 ? c.accent : QColor(224, 160, 48);
+        p.setPen(QPen(c.panelPressed, d / 10.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(cr.adjusted(d / 20.0, d / 20.0, -d / 20.0, -d / 20.0));
+        p.setPen(QPen(sc, d / 10.0, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(cr.adjusted(d / 20.0, d / 20.0, -d / 20.0, -d / 20.0), 90 * 16, -int(360 * 16 * m_summary.score / 100.0));
+        f.setPixelSize(d * 2 / 5);
+        p.setFont(f);
+        p.setPen(c.text);
+        p.drawText(cr.adjusted(0, -d / 12.0, 0, -d / 12.0), Qt::AlignCenter, QString::number(m_summary.score));
+        f.setPixelSize(qMax(12, d / 9));
+        f.setBold(false);
+        p.setFont(f);
+        p.setPen(c.dim);
+        p.drawText(cr.adjusted(0, d * 0.22, 0, d * 0.22), Qt::AlignCenter, QStringLiteral("Effizienz"));
+        left += d + pad * 3;
+    }
+    // facts
+    f.setBold(false);
+    const int lh = qMax(22, (r.bottom() - top - bottomTip - pad * 2) / qMax(1, int(m_summary.lines.size())));
+    f.setPixelSize(qMin(bar * 2 / 5, lh * 2 / 3));
+    p.setFont(f);
+    p.setPen(c.text);
+    for (int i = 0; i < m_summary.lines.size(); ++i)
+        drawFit(p, QRect(left, top + i * lh, r.right() - pad * 2 - left, lh), Qt::AlignLeft | Qt::AlignVCenter, m_summary.lines[i]);
+    if (!m_summary.tip.isEmpty()) {
+        f.setPixelSize(bar * 7 / 20);
+        p.setFont(f);
+        p.setPen(c.accent);
+        drawFit(p, QRect(r.left() + pad * 2, r.bottom() - bottomTip - pad, r.width() - pad * 4, bottomTip), Qt::AlignLeft | Qt::AlignVCenter,
+                QStringLiteral("Tipp: ") + m_summary.tip);
+    }
+}
+
 void CarScreen::drawBanner(QPainter &p)
 {
     if (m_banners.isEmpty()) return;
@@ -1694,6 +1767,13 @@ void CarScreen::touch(int action, int x, int y)
             m_pressedTile = -1;
             return;
         }
+        if (m_summaryClock.isValid() && !m_summaryRect.isNull()) { // tap anywhere closes the summary
+            m_summaryClock.invalidate();
+            m_summaryRect = QRect();
+            m_pressedTile = -1;
+            m_pressedApp = -1;
+            return;
+        }
         if (!m_banners.isEmpty() && m_bannerRect.contains(m_touch)) {
             const QString action = m_banners.first().action;
             m_banners.removeFirst();
@@ -2782,6 +2862,7 @@ void CarScreen::paintFrame(QPainter &p)
 
     drawLoading(p);
     drawVolume(p);
+    drawSummary(p);
     drawBanner(p);
     drawCall(p);
 }

@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -35,6 +36,7 @@ public:
     // average (50), smoothness (30), driving profile (20). *tip: biggest loss
     static int score(const QJsonObject &trip, double avgCons, QString *tip = nullptr, QVariantMap *parts = nullptr);
     double averageConsumption() const;
+    QJsonObject current() const; // the running trip so far (empty if none)
     void end();                                // car gone: saved if it moved
 
     QVariantList trips(int max = 100) const;   // newest first, for QML

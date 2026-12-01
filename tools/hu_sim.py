@@ -370,7 +370,8 @@ class HeadUnit:
         inp = f_varint(1, CH_INPUT) + f_bytes(4, f_bytes(1, keys) + f_bytes(2, touch))
         sensor = f_varint(1, CH_SENSOR) + f_bytes(2, f_bytes(1, f_varint(1, 13)) + f_bytes(1, f_varint(1, 10))
                                                   + f_bytes(1, f_varint(1, 1)) + f_bytes(1, f_varint(1, 3))
-                                                  + f_bytes(1, f_varint(1, 20)) + f_bytes(1, f_varint(1, 21)))
+                                                  + f_bytes(1, f_varint(1, 20)) + f_bytes(1, f_varint(1, 21))
+                                                  + f_bytes(1, f_varint(1, 8)))
         acfg = f_varint(1, 48000) + f_varint(2, 16) + f_varint(3, 2)
         audio = f_varint(1, CH_MEDIA_AUDIO) + f_bytes(3, f_varint(1, 1) + f_varint(2, 3) + f_bytes(3, acfg))
         speech = f_varint(1, 5) + f_bytes(3, f_varint(1, 1) + f_varint(2, 1) +
@@ -561,6 +562,8 @@ def main():
                          "connections that do not answer Init within 5 s (like a MIB2 Standard)")
     ap.add_argument("--exlap", choices=["raw", "prefixed", "silent"],
                     help="offer a VW ExLAP vendor channel with a fake ExLAP server (silent: no beacons)")
+    ap.add_argument("--gear-at", action="append", default=[],
+                    help="send gear G at S seconds after focus: S:G (101 = P, 100 = D), repeatable")
     ap.add_argument("--night-at", action="append", default=[],
                     help="send the car's night signal V (0/1) at S seconds after focus: S:V, repeatable")
     ap.add_argument("--silent-after", type=float, default=0, help="stop sending anything after N s (car off, link stale)")
@@ -600,6 +603,9 @@ def main():
     for fo in args.focus:
         st, _, at = fo.partition("@")
         taps.append((float(at or 3), "focus", int(st)))
+    for ga in args.gear_at:
+        at, _, g = ga.partition(":")
+        taps.append((float(at), "gear", int(g)))
     for na in args.night_at:
         at, _, v = na.partition(":")
         taps.append((float(at), "night", int(v or 1)))
@@ -612,6 +618,9 @@ def main():
             if x == "focus":
                 hu.log("car focus ->", y)
                 hu.send(CH_CONTROL, 0x13, f_varint(1, y) + f_varint(2, 1))
+            elif x == "gear":
+                hu.log("gear ->", y)
+                hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(8, f_varint(1, y)))
             elif x == "night":
                 hu.log("night signal ->", y)
                 hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(10, f_varint(1, y)))

@@ -378,6 +378,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     });
     m_ownNavEnabled = QSettings().value(QStringLiteral("nav/own"), true).toBool();
     connect(&m_ownNav, &Navigator::log, this, &Controller::appendLog);
+    connect(&m_ownNav, &Navigator::arrived, this, [this]() { showTripSummary(QStringLiteral("Ziel erreicht")); });
     connect(&m_ownNav, &Navigator::changed, this, &Controller::pushNav);
     connect(&m_ownNav, &Navigator::routeChanged, this, [this]() {
         m_map.setRoute(m_ownNav.shape());
@@ -2016,6 +2017,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     m_session->setVendorWanted(linkOn("exlap"));
     m_exlap.attach(m_session);
     m_fuelWarned = false;
+    m_summaryShown = false;
     connect(m_session, &aap::Session::stateChanged, this, &Controller::onSessionState);
     connect(m_session, &aap::Session::videoStart, this, &Controller::onVideoStart);
     connect(m_session, &aap::Session::videoStop, this, &Controller::onVideoStop);
@@ -2088,6 +2090,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
                                                   : g == 100 ? QStringLiteral("D") : g == 0 ? QStringLiteral("N")
                                                   : QString::number(g)));
         updateParked();
+        if (g == 101) showTripSummary(QStringLiteral("geparkt"));
     });
     connect(m_session, &aap::Session::audioFocusChanged, &m_audioTest, &AudioTest::onFocus);
     connect(m_session, &aap::Session::audioFocusChanged, this, [this](int st) {
@@ -2739,6 +2742,8 @@ void Controller::refreshCarSettings()
     add(QStringLiteral("fuel/warnKm"), QStringLiteral("Tankwarnung"), QStringLiteral("alert"),
         {QStringLiteral("Aus"), QStringLiteral("50 km"), QStringLiteral("80 km"), QStringLiteral("120 km")}, {0, 50, 80, 120},
         st.value(QStringLiteral("fuel/warnKm"), 80).toInt());
+    add(QStringLiteral("trips/summary"), QStringLiteral("Fahrt-Rückblick"), QStringLiteral("history"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("trips/summary"), true).toBool());
     add(QStringLiteral("notifyToCar"), QStringLiteral("Hinweise"), QStringLiteral("bell"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, m_notifyToCar);
     add(QStringLiteral("power/save"), QStringLiteral("Stromsparen"), QStringLiteral("battery"),
@@ -2963,4 +2968,48 @@ QVariantMap Controller::funStats() const
     }
     if (m_exlap.odometerKm() > 0) out.insert(QStringLiteral("odo"), m_exlap.odometerKm());
     return out;
+}
+
+// At the destination / when parking: the drive in one card (once per drive)
+void Controller::showTripSummary(const QString &why)
+{
+    if (m_summaryShown || !m_session || !QSettings().value(QStringLiteral("trips/summary"), true).toBool()) return;
+    const QJsonObject t = m_tripLog.current();
+    const double km = t.value(QStringLiteral("km")).toDouble();
+    if (km < 1.0) return;
+    m_summaryShown = true;
+    const QLocale de(QLocale::German);
+    const int min = t.value(QStringLiteral("minutes")).toInt();
+    const int moving = t.value(QStringLiteral("movingMin")).toInt();
+    QStringList lines;
+    lines << QStringLiteral("%1 km in %2").arg(de.toString(km, 'f', 1))
+                 .arg(min >= 60 ? QStringLiteral("%1 h %2 min").arg(min / 60).arg(min % 60) : QStringLiteral("%1 min").arg(min));
+    QString speed = moving > 0 ? QStringLiteral("Ø %1 km/h").arg(qRound(km * 60 / moving)) : QString();
+    if (t.value(QStringLiteral("maxKmh")).toInt() > 0) speed += QStringLiteral(" · max %1 km/h").arg(t.value(QStringLiteral("maxKmh")).toInt());
+    if (!speed.isEmpty()) lines << speed;
+    const double cons = t.value(QStringLiteral("cons")).toDouble(-1);
+    if (cons > 0) {
+        QSettings st;
+        const double price = st.value(QStringLiteral("fuel/lastPrice"), 1.60).toDouble();
+        const double l = km * cons / 100.0;
+        const double avg = m_tripLog.averageConsumption();
+        QString c = QStringLiteral("%1 l/100 km · %2 l · %3 €").arg(de.toString(cons, 'f', 1)).arg(de.toString(l, 'f', 1))
+                        .arg(de.toString(l * price, 'f', 2));
+        if (avg > 0) c += QStringLiteral(" (Ø %1)").arg(de.toString(avg, 'f', 1));
+        lines << c;
+    }
+    if (t.contains(QStringLiteral("brakes"))) {
+        const Exlap::DriveStats d = m_exlap.driveStats();
+        lines << QStringLiteral("Bremsen %1× · Gas %2× kräftig · Kurve %3 g")
+                     .arg(t.value(QStringLiteral("brakes")).toInt()).arg(t.value(QStringLiteral("accels")).toInt())
+                     .arg(de.toString(d.maxLatG, 'f', 2));
+    }
+    QString tip;
+    const int score = TripLog::score(t, m_tripLog.averageConsumption(), &tip);
+    const QString dest = t.value(QStringLiteral("dest")).toString();
+    m_screen.showSummary(why == QLatin1String("Ziel erreicht") && !dest.isEmpty() ? QStringLiteral("Angekommen: ") + dest
+                                                                                  : QStringLiteral("Deine Fahrt"),
+                         lines, score, score >= 0 ? tip : QString());
+    appendLog(QStringLiteral("Fahrt-Rückblick (%1): %2 km%3").arg(why).arg(de.toString(km, 'f', 1))
+                  .arg(score >= 0 ? QStringLiteral(", Effizienz %1").arg(score) : QString()));
 }

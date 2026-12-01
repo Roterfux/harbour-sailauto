@@ -54,6 +54,14 @@ Page {
                 checked: controller.setting("trips/enabled", true)
                 onCheckedChanged: controller.setSetting("trips/enabled", checked)
             }
+            IconSwitch {
+                icon: "history"
+                text: qsTr("Fahrt-Rückblick im Auto")
+                description: qsTr("Am Ziel (eigene Navigation) oder beim Einlegen von P: Strecke, Zeit, Verbrauch, Kosten und "
+                                  + "Effizienz der Fahrt als Karte im Auto (antippen schließt).")
+                checked: controller.setting("trips/summary", true)
+                onCheckedChanged: controller.setSetting("trips/summary", checked)
+            }
             DetailItem {
                 visible: page.trips.length > 0
                 label: qsTr("Letzte 7 / 30 Tage")

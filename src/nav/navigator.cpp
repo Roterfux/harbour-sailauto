@@ -334,7 +334,10 @@ void Navigator::update()
     // Arrival
     if (remaining < 25 || (m.type >= 4 && m.type <= 6 && toMan < 25)) {
         m_state.manDist = QStringLiteral("Ziel erreicht");
-        if (++m_arrivedTicks == 1) emit log(QStringLiteral("Navigation (SailAuto): Ziel erreicht"));
+        if (++m_arrivedTicks == 1) {
+            emit log(QStringLiteral("Navigation (SailAuto): Ziel erreicht"));
+            emit arrived();
+        }
         if (m_arrivedTicks > 10) { stop(); return; }
     }
     emit changed();

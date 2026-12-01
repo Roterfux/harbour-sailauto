@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.2 – Fahrt-Rückblick**: Am Ziel (eigene Navigation) oder beim
+Einlegen von P (ab 1 km, einmal pro Fahrt) zeigt das Auto eine Karte: Strecke
+und Zeit, Ø/max Tempo, Verbrauch mit Litern und Kosten gegen deinen Schnitt,
+kräftiges Bremsen/Gasgeben, Kurven-g, Effizienz als Ring und ein Tipp.
+Antippen schließt, sonst nach 45 s weg. Abschaltbar: im Auto Info →
+Einstellungen → „Fahrt-Rückblick“, in der App auf der Seite Fahrten.
+
 **0.40.1 – Effizienz und mehr Statistik**: Effizienz-Wert 0–100 pro Fahrt:
 Verbrauch gegen den eigenen Schnitt (50), Sanftheit – starkes Bremsen,
 Beschleunigen, Kickdown pro 10 km aus den Beschleunigungswerten des Autos

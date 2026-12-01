@@ -36,6 +36,7 @@ signals:
     void log(const QString &line);
     // Short spoken-style text before a maneuver (for a later voice output)
     void announce(const QString &text);
+    void arrived(); // destination reached (once per route)
 
 public:
     static QString fmtDist(double m);

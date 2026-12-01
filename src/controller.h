@@ -281,6 +281,8 @@ private:
     QTimer m_dayNightTimer;
     QTimer m_carDataTimer;   // car data (ExLAP) into trips + history
     void refreshTripStats();
+    void showTripSummary(const QString &why);
+    bool m_summaryShown = false;
     void updateDayNight();
     bool m_darkRecheck = false;
     class QNetworkAccessManager *m_probeNet = nullptr;
