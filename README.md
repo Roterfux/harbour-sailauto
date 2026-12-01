@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.39.4**: Nach einem Anruf blieb die Musik (z. B. SailWave) am Telefon:
+das Telefon schiebt Töne beim Verlassen des Anrufmodus noch hin und her, und
+SailAuto gab nach drei Versuchen auf. Jetzt: Umleitung erst 3 s nach dem
+Anruf, dann Nachkontrolle; alle 5 s wird geprüft, ob etwas außerhalb des
+Autos spielt, und nach 10 s erneut versucht statt aufzugeben.
+
 **0.39.3**: 3D-Gebäude früher: bis 70 km/h und bis ~350 m weit (neue
 Kacheln werden verteilt gelesen, kein Ruckler). Karte zoomt bei Tempo weniger
 weit heraus (16,9 bei 50, 16,2 bei 100 km/h) und beim Bremsen doppelt so

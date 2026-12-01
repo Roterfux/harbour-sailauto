@@ -35,6 +35,9 @@ public:
     bool start(QString *error);
     void stop();
     bool running() const { return m_running; }
+    // Look at all streams again and bring the ones elsewhere into the car
+    // (after a call the phone's policy may keep music on its speaker a while)
+    void sweep();
     // Logs all sinks, playing streams and recorders (diagnosis).
     void dumpNow(const QString &when);
     // Streams stuck on Sailfish's placeholder "sink.null" (silent) go back to
@@ -78,6 +81,8 @@ private:
     uint32_t m_carSink = 0xffffffffu;
     QHash<uint32_t, uint32_t> m_origSink;  // sink input -> sink before we moved it
     QHash<uint32_t, int> m_moveCount;      // to stop fighting the policy
+    QHash<uint32_t, qint64> m_gaveUpAt;    // ... but only for a while (ms since epoch)
+    QTimer m_sweepTimer;
     QSet<uint32_t> m_seen;                 // streams already reported
     bool startCapture(QString *error);
     void readPipe();

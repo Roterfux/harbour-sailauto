@@ -930,7 +930,7 @@ void Controller::onCallChanged()
         }
         if (m_pausedForCall) {
             m_pausedForCall = false;
-            QTimer::singleShot(2500, this, [this]() { m_mpris.play(); }); // after the sound redirect is back
+            QTimer::singleShot(4500, this, [this]() { m_mpris.play(); }); // after the sound redirect is back
             appendLog(QStringLiteral("Anruf vorbei: Musik läuft weiter"));
         }
         m_callSilenced = false;
@@ -957,10 +957,13 @@ void Controller::syncRouterForCall()
         }
     } else if (m_routerPausedForCall) {
         m_routerPausedForCall = false;
-        QTimer::singleShot(1500, this, [this]() {
+        // The phone needs a moment to leave call mode (it moves streams around)
+        QTimer::singleShot(3000, this, [this]() {
             if (!callBlocksAudio()) {
                 startRouter();
-                appendLog(QStringLiteral("Anruf vorbei: Ton-Umleitung wieder an"));
+                appendLog(m_router.running() ? QStringLiteral("Anruf vorbei: Ton-Umleitung wieder an")
+                                             : QStringLiteral("Anruf vorbei: Ton-Umleitung NICHT wieder an"));
+                for (int ms : {3000, 8000}) QTimer::singleShot(ms, &m_router, &AudioRouter::sweep);
             }
         });
     }

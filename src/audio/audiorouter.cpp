@@ -1,5 +1,7 @@
 #include "audiorouter.h"
 
+#include <QDateTime>
+
 #include <QMetaObject>
 #include <QVariant>
 #include <QFile>
@@ -29,6 +31,7 @@ AudioRouter::AudioRouter(QObject *parent) : QObject(parent)
 {
     m_readTimer.setInterval(10);
     connect(&m_readTimer, &QTimer::timeout, this, &AudioRouter::readPipe);
+    connect(&m_sweepTimer, &QTimer::timeout, this, &AudioRouter::sweep);
 }
 
 AudioRouter::~AudioRouter()
@@ -174,6 +177,7 @@ bool AudioRouter::start(QString *error)
     // Diagnosis: what the sound system looks like right now.
     dumpState(QStringLiteral("nach Umleitung"));
     m_running = true;
+    m_sweepTimer.start(5000);
     emit log(QStringLiteral("Ton: virtueller Ausgang \"SailAuto-Auto\" aktiv (vorher Standard: %1)").arg(m_oldDefault));
 
     // 5. read the pipe
@@ -205,16 +209,46 @@ void AudioRouter::onSinkInput(uint32_t index, uint32_t sink, const QString &name
     isNew = !m_moveCount.contains(index);
     const int n = ++m_moveCount[index];
     if (n > 3) {
-        if (n == 4)
-            paLog(QStringLiteral("Ton: \"%1\" (%2, Rolle %3) wird vom System immer wieder zurückgeholt, gebe auf")
+        // The system keeps taking it back (e.g. still in call mode): pause the
+        // fight for 10 s, then try again (sweep() looks every 5 s)
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (!m_gaveUpAt.contains(index)) {
+            m_gaveUpAt.insert(index, now);
+            paLog(QStringLiteral("Ton: \"%1\" (%2, Rolle %3) wird vom System zurückgeholt, versuche es gleich wieder")
                       .arg(app, name, role));
-        return;
+            return;
+        }
+        if (now - m_gaveUpAt.value(index) < 10000) return;
+        m_gaveUpAt.remove(index);
+        m_moveCount[index] = 1;
+        paLog(QStringLiteral("Ton: \"%1\" neuer Versuch, ins Auto").arg(app));
     }
     if (n > 1)
         paLog(QStringLiteral("Ton: \"%1\" (%2, Rolle %3) wurde zurückgeholt, leite erneut ins Auto")
                   .arg(app, name, role.isEmpty() ? QStringLiteral("-") : role));
     Q_UNUSED(isNew)
     moveToCar(index);
+}
+
+void AudioRouter::sweep()
+{
+    if (!m_running || !m_loop || !m_ctx) return;
+    struct SweepCb { static void cb(pa_context *, const pa_sink_input_info *i, int eol, void *u) {
+        if (eol || !i) return;
+        auto *self = static_cast<AudioRouter *>(u);
+        if (i->sink == self->carSink()) return;
+        if (i->corked) return; // paused streams move when they play (CHANGE event)
+        const char *app = pa_proplist_gets(i->proplist, PA_PROP_APPLICATION_NAME);
+        const char *role = pa_proplist_gets(i->proplist, PA_PROP_MEDIA_ROLE);
+        self->onSinkInput(i->index, i->sink, QString::fromUtf8(i->name ? i->name : ""),
+                          QString::fromUtf8(app ? app : ""), QString::fromUtf8(role ? role : ""), false);
+    } };
+    pa_threaded_mainloop_lock(m_loop);
+    if (pa_context_get_state(m_ctx) == PA_CONTEXT_READY) {
+        pa_operation *op = pa_context_get_sink_input_info_list(m_ctx, SweepCb::cb, this);
+        if (op) pa_operation_unref(op);
+    }
+    pa_threaded_mainloop_unlock(m_loop);
 }
 
 void AudioRouter::moveToCar(uint32_t index)
@@ -232,6 +266,7 @@ void AudioRouter::onSubscription(int facility, int type, uint32_t index)
     if (type == PA_SUBSCRIPTION_EVENT_REMOVE) {
         m_origSink.remove(index);
         m_moveCount.remove(index);
+        m_gaveUpAt.remove(index);
         m_seen.remove(index);
         return;
     }
@@ -519,6 +554,8 @@ void AudioRouter::stop()
     m_running = false;
     m_origSink.clear();
     m_moveCount.clear();
+    m_gaveUpAt.clear();
+    m_sweepTimer.stop();
     m_seen.clear();
     m_loggedApps.clear();
     m_fillLogged = false;
