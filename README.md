@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.39.1**: ExLAP-Anmeldung klappte im Touran nicht (das Auto schloss die
+Verbindung alle paar Sekunden): das Auto schickt „Init“ und „Alive“ ohne
+Sitzungsnummer, SailAuto antwortet jetzt darauf. Sailcast: kam statt des Feeds
+eine Webseite, nimmt SailAuto den dort verlinkten Feed; ohne Folgen steht im
+Protokoll, was stattdessen kam (und die Adressen aus Sailcast). SailWave:
+sucht die Senderliste breiter (jede Datenbank der App); findet sie nichts,
+steht im Protokoll, welche Dateien es gibt.
+
 **0.39.0 – Fahrzeugdaten, Tanken, Gelände, 3D**:
 - *Fahrzeugdaten (VW, Audi, Skoda, Seat)*: SailAuto öffnet den Datenkanal des
   Autos (ExLAP), meldet sich mit den bekannten öffentlichen Zugängen an und

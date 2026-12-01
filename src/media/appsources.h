@@ -15,6 +15,7 @@
 #include "ownplayer.h"
 
 class QNetworkAccessManager;
+class QUrl;
 
 struct Episode {
     QString title, url, date, duration; // duration: "40 min"
@@ -57,6 +58,7 @@ signals:
 
 private:
     void parseFeed(Podcast &p, const QByteArray &xml);
+    void fetchFeed(int i, const QUrl &url, int depth); // depth 1: the feed found on a web page
     static QString cacheFile(const QString &feed);
     QNetworkAccessManager *m_net;
     QVector<Podcast> m_podcasts;

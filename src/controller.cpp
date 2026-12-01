@@ -1405,7 +1405,7 @@ void Controller::showBrowseRoot()
             mine.append({QStringLiteral("mprislists"), QString(), QStringLiteral("Listen von ") + m_mpris.playerName(),
                          QStringLiteral("%1 Einträge").arg(m_browse.size())});
     }
-    if (linkOn("sailwave") && !AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty())
+    if (linkOn("sailwave") && !AppSources::sailwaveStations().isEmpty())
         add({QStringLiteral("sailwave"), QString(), QStringLiteral("SailWave: Sender"), QStringLiteral("deine Sender aus SailWave")},
             QStringLiteral("sailwave"));
     if (linkOn("tunebridge") && TuneBridgeSource::installed()) {
@@ -1473,8 +1473,12 @@ void Controller::onBrowsePick(int i)
     // SailWave / Sailcast picked as app: their lists play in SailAuto's own player
     // (the apps give no sound in the car / no length, and cannot switch stations)
     if (b.kind == QLatin1String("switchapp")) {
-        const bool wave = b.value.contains(QLatin1String("sailwave"), Qt::CaseInsensitive) && linkOn("sailwave")
-                          && !AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty();
+        bool wave = false;
+        if (b.value.contains(QLatin1String("sailwave"), Qt::CaseInsensitive) && linkOn("sailwave")) {
+            QString why;
+            wave = !AppSources::sailwaveStations(&why).isEmpty();
+            if (!wave) appendLog(QStringLiteral("Musik: SailWave-Sender nicht lesbar (%1), starte die App").arg(why));
+        }
         const bool cast = b.value.contains(QLatin1String("sailcast"), Qt::CaseInsensitive) && linkOn("sailcast");
         if (wave || cast) {
             if (m_mpris.playing()) m_mpris.pause();
@@ -2585,7 +2589,7 @@ QVariantList Controller::dependencies() const
     add(QStringLiteral("Pure Maps"), exists("/usr/bin/harbour-pure-maps"), QStringLiteral("Navigation, wenn die eigene aus ist"));
     add(QStringLiteral("TuneBridge"), TuneBridgeSource::installed(), QStringLiteral("Listen und Suche"));
     add(QStringLiteral("Sailcast"), AppSources::sailcastInstalled(), QStringLiteral("Podcast-Abos"));
-    add(QStringLiteral("SailWave"), !AppSources::findLocalStorage(QStringLiteral("sailwave")).isEmpty(), QStringLiteral("deine Radiosender"));
+    add(QStringLiteral("SailWave"), !AppSources::sailwaveStations().isEmpty(), QStringLiteral("deine Radiosender"));
     add(QStringLiteral("Fahrzeugdaten (ExLAP)"), m_exlap.active(),
         m_exlap.status().isEmpty() ? QStringLiteral("nur VW-Konzern, bei Verbindung") : m_exlap.status());
     add(QStringLiteral("USB-Dienste"), exists("/usr/lib/systemd/system/harbour-sailauto-aoa.service"),

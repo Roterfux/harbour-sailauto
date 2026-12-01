@@ -17,6 +17,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTextStream>
+#include <QTimer>
 #include <QUrl>
 #include <QXmlStreamReader>
 
@@ -36,7 +37,7 @@ QString AppSources::findLocalStorage(const QString &dbName)
         QTextStream in(&f);
         while (!in.atEnd()) {
             const QString line = in.readLine().trimmed();
-            if (line.startsWith(QLatin1String("Name=")) && line.mid(5) == dbName) {
+            if (line.startsWith(QLatin1String("Name=")) && line.mid(5).compare(dbName, Qt::CaseInsensitive) == 0) {
                 const QString db = ini.left(ini.size() - 4) + QStringLiteral(".sqlite");
                 if (QFile::exists(db)) return db;
             }
@@ -75,13 +76,41 @@ QList<QStringList> query(const QString &path, const QString &sql, int cols, QStr
 QVector<RadioStation> AppSources::sailwaveStations(QString *error)
 {
     QVector<RadioStation> out;
+    // 1. the known layout: QML LocalStorage "sailwave", table MyStations(name, stream)
     const QString db = findLocalStorage(QStringLiteral("sailwave"));
-    if (db.isEmpty()) {
-        if (error) *error = QStringLiteral("SailWave-Datenbank nicht gefunden");
-        return out;
+    if (!db.isEmpty())
+        for (const QStringList &r : query(db, QStringLiteral("SELECT name, stream FROM MyStations ORDER BY name"), 2, nullptr))
+            if (!r[1].isEmpty()) out.append({r[0], r[1], QString(), QStringLiteral("SailWave")});
+    if (!out.isEmpty()) return out;
+    // 2. any SQLite file of the app: a table with a stream / url column
+    const QStringList files = appFiles(QStringLiteral("sailwave"), 200);
+    QStringList seen;
+    for (const QString &f : files) {
+        seen << f.mid(QDir::homePath().size() + 1);
+        QFile fh(f);
+        if (!fh.open(QIODevice::ReadOnly) || !fh.read(16).startsWith("SQLite format 3")) continue;
+        fh.close();
+        for (const QStringList &t : query(f, QStringLiteral("SELECT name FROM sqlite_master WHERE type='table'"), 1, nullptr)) {
+            QString urlCol, nameCol;
+            for (const QStringList &c : query(f, QStringLiteral("PRAGMA table_info(\"%1\")").arg(t[0]), 2, nullptr)) {
+                const QString col = c[1].toLower();
+                if (urlCol.isEmpty() && (col.contains(QLatin1String("stream")) || col.contains(QLatin1String("url")))
+                    && !col.contains(QLatin1String("icon")) && !col.contains(QLatin1String("favicon")) && !col.contains(QLatin1String("logo")))
+                    urlCol = c[1];
+                if (nameCol.isEmpty() && (col == QLatin1String("name") || col == QLatin1String("title") || col.contains(QLatin1String("name"))))
+                    nameCol = c[1];
+            }
+            if (urlCol.isEmpty()) continue;
+            const QString sql = nameCol.isEmpty() ? QStringLiteral("SELECT \"%1\", \"%1\" FROM \"%2\"").arg(urlCol, t[0])
+                                                  : QStringLiteral("SELECT \"%1\", \"%2\" FROM \"%3\"").arg(nameCol, urlCol, t[0]);
+            for (const QStringList &r : query(f, sql, 2, nullptr))
+                if (r[1].startsWith(QLatin1String("http"))) out.append({r[0], r[1], QString(), QStringLiteral("SailWave")});
+            if (!out.isEmpty()) return out;
+        }
     }
-    for (const QStringList &r : query(db, QStringLiteral("SELECT name, stream FROM MyStations ORDER BY name"), 2, error))
-        if (!r[1].isEmpty()) out.append({r[0], r[1], QString(), QStringLiteral("SailWave")});
+    if (error)
+        *error = seen.isEmpty() ? QStringLiteral("SailWave-Daten nicht gefunden")
+                                : QStringLiteral("keine Senderliste in: ") + seen.mid(0, 8).join(QStringLiteral(", "));
     return out;
 }
 
@@ -204,53 +233,85 @@ void AppSources::loadPodcasts()
     }
     if (m_podcasts.isEmpty()) { emit podcastsLoaded(); return; }
     m_pending = m_podcasts.size();
-    for (int i = 0; i < m_podcasts.size(); ++i) {
-        QNetworkRequest req{QUrl(m_podcasts[i].feed)};
-        req.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
-        req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
-        QNetworkReply *r = m_net->get(req);
-        connect(r, &QNetworkReply::finished, this, [this, r, i]() {
-            r->deleteLater();
-            if (i < m_podcasts.size()) {
-                Podcast &pc = m_podcasts[i];
-                const QByteArray body = r->error() == QNetworkReply::NoError ? r->readAll() : QByteArray();
-                if (!body.isEmpty()) parseFeed(pc, body);
-                if (!pc.episodes.isEmpty()) { // keep a copy: the list also works without network
-                    QDir().mkpath(QFileInfo(cacheFile(pc.feed)).absolutePath());
-                    QFile f(cacheFile(pc.feed));
-                    if (f.open(QIODevice::WriteOnly)) f.write(body);
-                } else {
-                    if (r->error() != QNetworkReply::NoError) pc.error = r->errorString();
-                    QFile f(cacheFile(pc.feed));
-                    if (f.open(QIODevice::ReadOnly)) {
-                        parseFeed(pc, f.readAll());
-                        pc.cached = !pc.episodes.isEmpty();
+    for (int i = 0; i < m_podcasts.size(); ++i) fetchFeed(i, QUrl(m_podcasts[i].feed), 0);
+}
+
+void AppSources::fetchFeed(int i, const QUrl &url, int depth)
+{
+    QNetworkRequest req(url);
+    req.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
+    req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
+    QNetworkReply *r = m_net->get(req);
+    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
+    connect(r, &QNetworkReply::finished, this, [this, r, i, depth]() {
+        r->deleteLater();
+        if (i < m_podcasts.size()) {
+            Podcast &pc = m_podcasts[i];
+            const QByteArray body = r->error() == QNetworkReply::NoError ? r->readAll() : QByteArray();
+            if (!body.isEmpty()) parseFeed(pc, body);
+            if (pc.episodes.isEmpty() && depth == 0 && !body.isEmpty()) {
+                // A web page instead of the feed: follow its <link rel="alternate" type="application/rss+xml">
+                const QString html = QString::fromUtf8(body.left(200000));
+                QRegExp rx(QStringLiteral("<link[^>]*type=[\"']application/(?:rss|atom)\\+xml[\"'][^>]*>"), Qt::CaseInsensitive);
+                if (rx.indexIn(html) >= 0) {
+                    QRegExp href(QStringLiteral("href=[\"']([^\"']+)[\"']"), Qt::CaseInsensitive);
+                    if (href.indexIn(rx.cap(0)) >= 0) {
+                        const QUrl feed = r->url().resolved(QUrl(href.cap(1).replace(QStringLiteral("&amp;"), QStringLiteral("&"))));
+                        emit log(QStringLiteral("Podcasts: %1 ist eine Webseite, nehme deren Feed %2").arg(pc.feed, feed.toString()));
+                        fetchFeed(i, feed, 1);
+                        return; // m_pending stays: the second request finishes this one
                     }
                 }
-                pc.loaded = true;
             }
-            if (--m_pending == 0) {
-                int eps = 0;
-                QStringList errs;
-                bool session = false;
-                int cached = 0;
-                for (const Podcast &p : m_podcasts) {
-                    eps += p.episodes.size();
-                    if (p.cached) ++cached;
-                    if (!p.error.isEmpty()) errs << p.title + QStringLiteral(": ") + p.error;
-                    if (p.error.contains(QLatin1String("session"), Qt::CaseInsensitive)) session = true;
+            if (!pc.episodes.isEmpty()) { // keep a copy: the list also works without network
+                pc.error.clear();
+                QDir().mkpath(QFileInfo(cacheFile(pc.feed)).absolutePath());
+                QFile f(cacheFile(pc.feed));
+                if (f.open(QIODevice::WriteOnly)) f.write(body);
+            } else {
+                if (r->error() != QNetworkReply::NoError) {
+                    pc.error = r->errorString();
+                } else if (pc.error.isEmpty()) { // say what came instead of a feed
+                    pc.error = QStringLiteral("keine Folgen (HTTP %1, %2, %3 B: %4)")
+                                   .arg(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt())
+                                   .arg(r->header(QNetworkRequest::ContentTypeHeader).toString())
+                                   .arg(body.size())
+                                   .arg(QString::fromUtf8(body.left(60)).simplified());
                 }
-                emit log(QStringLiteral("Podcasts: %1 Abos, %2 Folgen").arg(m_podcasts.size()).arg(eps)
-                         + (cached ? QStringLiteral(", %1 aus dem Speicher am Telefon").arg(cached) : QString())
-                         + (errs.isEmpty() ? QString() : QStringLiteral(" (Fehler: ") + errs.join(QStringLiteral("; ")) + QLatin1Char(')')));
-                if (session) { // broken network session after a network change: next load starts fresh
-                    m_net->deleteLater();
-                    m_net = new QNetworkAccessManager(this);
+                QFile f(cacheFile(pc.feed));
+                if (f.open(QIODevice::ReadOnly)) {
+                    parseFeed(pc, f.readAll());
+                    pc.cached = !pc.episodes.isEmpty();
                 }
-                emit podcastsLoaded();
             }
-        });
-    }
+            pc.loaded = true;
+        }
+        if (--m_pending == 0) {
+            int eps = 0;
+            QStringList errs;
+            bool session = false;
+            int cached = 0;
+            for (const Podcast &p : m_podcasts) {
+                eps += p.episodes.size();
+                if (p.cached) ++cached;
+                if (!p.error.isEmpty()) errs << p.title + QStringLiteral(": ") + p.error;
+                if (p.error.contains(QLatin1String("session"), Qt::CaseInsensitive)) session = true;
+            }
+            emit log(QStringLiteral("Podcasts: %1 Abos, %2 Folgen").arg(m_podcasts.size()).arg(eps)
+                     + (cached ? QStringLiteral(", %1 aus dem Speicher am Telefon").arg(cached) : QString())
+                     + (errs.isEmpty() ? QString() : QStringLiteral(" (Fehler: ") + errs.join(QStringLiteral("; ")) + QLatin1Char(')')));
+            if (eps == 0) {
+                QStringList feeds;
+                for (const Podcast &p : m_podcasts) feeds << p.feed;
+                emit log(QStringLiteral("Podcasts: Adressen aus Sailcast: ") + feeds.join(QStringLiteral(", ")));
+            }
+            if (session) { // broken network session after a network change: next load starts fresh
+                m_net->deleteLater();
+                m_net = new QNetworkAccessManager(this);
+            }
+            emit podcastsLoaded();
+        }
+    });
 }
 
 QString AppSources::cacheFile(const QString &feed)
@@ -270,7 +331,14 @@ void AppSources::parseFeed(Podcast &p, const QByteArray &xml)
         x.readNext();
         if (x.isStartElement()) {
             const QStringRef n = x.name();
-            if (n == QLatin1String("item")) { inItem = true; e = Episode(); }
+            if (n == QLatin1String("item") || n == QLatin1String("entry")) { inItem = true; e = Episode(); }
+            else if (n == QLatin1String("link") && inItem
+                     && x.attributes().value(QStringLiteral("rel")) == QLatin1String("enclosure")) { // Atom
+                e.url = x.attributes().value(QStringLiteral("href")).toString();
+            } else if ((n == QLatin1String("content") || n == QLatin1String("enclosure")) && inItem && e.url.isEmpty()
+                       && x.attributes().hasAttribute(QStringLiteral("url"))) { // media:content
+                e.url = x.attributes().value(QStringLiteral("url")).toString();
+            }
             else if (n == QLatin1String("title")) {
                 const QString t = x.readElementText().trimmed();
                 if (inItem) e.title = t; else if (p.title.isEmpty() || p.title == QUrl(p.feed).host()) p.title = t;
@@ -297,10 +365,12 @@ void AppSources::parseFeed(Podcast &p, const QByteArray &xml)
             } else if (n == QLatin1String("url") && !inItem && p.image.isEmpty()) {
                 p.image = x.readElementText().trimmed();
             }
-        } else if (x.isEndElement() && x.name() == QLatin1String("item")) {
+        } else if (x.isEndElement() && (x.name() == QLatin1String("item") || x.name() == QLatin1String("entry"))) {
             inItem = false;
             if (!e.url.isEmpty()) p.episodes.append(e);
             if (p.episodes.size() >= 50) break; // newest first in feeds; enough for the car
         }
     }
+    if (x.hasError() && p.episodes.isEmpty())
+        p.error = QStringLiteral("Feed nicht lesbar: %1 (Zeile %2)").arg(x.errorString()).arg(x.lineNumber());
 }

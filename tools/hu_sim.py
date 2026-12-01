@@ -414,6 +414,8 @@ class HeadUnit:
                 time.sleep(1.0)
                 if self.args.exlap != "silent":
                     self.exlap_send("<ExlapBeacon/>")
+                if self.args.exlap_bare and int(time.time() - t0) % 5 == 0:
+                    self.exlap_send("<Status><Alive/></Status>")
                 el = time.time() - t0
                 for sid, url in list(self.ex_subs):
                     if url == "totalRange":
@@ -446,7 +448,17 @@ class HeadUnit:
             sid = m.group(1)
             self.ex_sessions[sid] = {}
             self.exlap_send('<ExlapConnectionReturn session_id="%s" connected="true"/>' % sid)
-            self.exlap_send('<ExlapStatement session_id="%s"><Status><Init/></Status></ExlapStatement>' % sid)
+            if self.args.exlap_bare:
+                self.exlap_send('<Status><Init/></Status>')
+                import threading
+                def watchdog(sid=sid):
+                    time.sleep(5)
+                    if not self.ex_sessions.get(sid, {}).get("proto"):
+                        self.log("exlap: no answer to Init, closing")
+                        self.exlap_send('<ExlapConnectionClosed/>')
+                threading.Thread(target=watchdog, daemon=True).start()
+            else:
+                self.exlap_send('<ExlapStatement session_id="%s"><Status><Init/></Status></ExlapStatement>' % sid)
             return
         m = re.search(r'<ExlapStatement session_id="([^"]+)"><Req id="(\d+)">(.*)</Req></ExlapStatement>', x, re.S)
         if not m:
@@ -457,6 +469,7 @@ class HeadUnit:
             a = ' status="%s"' % status if status else ""
             self.exlap_send('<ExlapStatement session_id="%s"><Rsp id="%s"%s>%s</Rsp></ExlapStatement>' % (sid, rid, a, inner))
         if body.startswith("<Protocol"):
+            st["proto"] = True
             rsp('<Capabilities/>')
         elif 'phase="challenge"' in body:
             st["nonce"] = "tDJMI/KP3mVbdlD97P2p5A=="
@@ -526,6 +539,9 @@ def main():
     ap.add_argument("--out", help="write the received H.264 stream here")
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
+    ap.add_argument("--exlap-bare", action="store_true",
+                    help="fake ExLAP server sends Init / Alive without session wrapper and closes "
+                         "connections that do not answer Init within 5 s (like a MIB2 Standard)")
     ap.add_argument("--exlap", choices=["raw", "prefixed", "silent"],
                     help="offer a VW ExLAP vendor channel with a fake ExLAP server (silent: no beacons)")
     ap.add_argument("--night-at", action="append", default=[],

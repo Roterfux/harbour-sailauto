@@ -103,6 +103,8 @@ void Exlap::attach(aap::Session *session)
     m_lastRaw.clear();
     m_seenUrls.clear();
     m_partial.clear();
+    m_closedCount = 0;
+    m_connLogged = m_stepLogged = false;
     resetSessions();
     setStatus(QStringLiteral("wartet auf den Kanal"));
     connect(session, &aap::Session::vendorOpened, this, &Exlap::onOpened);
@@ -245,7 +247,8 @@ void Exlap::handleXml(const QString &xml)
     if (root == QLatin1String("ExlapBeacon")) {
         startNext();
     } else if (root == QLatin1String("ExlapConnectionClosed")) {
-        emit log(QStringLiteral("ExLAP: Auto hat die Verbindung geschlossen, neu"));
+        if (++m_closedCount <= 3 || m_closedCount % 20 == 0)
+            emit log(QStringLiteral("ExLAP: Auto hat die Verbindung geschlossen (%1×), neu").arg(m_closedCount));
         resetSessions();
         startNext();
     } else if (root == QLatin1String("ExlapConnectionReturn")) {
@@ -254,6 +257,10 @@ void Exlap::handleXml(const QString &xml)
             if (attr(xml, QStringLiteral("ExlapConnectionReturn"), QStringLiteral("connected")) == QLatin1String("true")) {
                 m_sess[i].st = WaitInit;
                 setStatus(QStringLiteral("verbunden, melde an"));
+                if (!m_connLogged) {
+                    m_connLogged = true;
+                    emit log(QStringLiteral("ExLAP: Auto nimmt die Verbindung an, melde mich an"));
+                }
             } else {
                 m_sess[i].st = Pending; // server not ready yet: next beacon
             }
@@ -266,9 +273,17 @@ void Exlap::handleXml(const QString &xml)
             if (!sid.isEmpty() && m_sess[i].sid == sid) { feed(i, inner); return; }
         if (inner.contains(QLatin1String("<Dat "))) handleDat(inner); // another client's data: still useful
     } else if (root == QLatin1String("Status")) {
-        if (xml.contains(QLatin1String("Bye"))) {
+        // Without a session id (the car sends Init and Alive like this, too)
+        if (xml.contains(QLatin1String("Alive"))) {
+            for (int i = 0; i < m_sess.size(); ++i)
+                if (m_sess[i].st >= Caps && m_sess[i].st <= Ready) request(i, QStringLiteral("<Alive/>"));
+        } else if (xml.contains(QLatin1String("Bye"))) {
             emit log(QStringLiteral("ExLAP: Auto beendet alle Sitzungen"));
             resetSessions();
+            startNext();
+        } else if (xml.contains(QLatin1String("Init"))) {
+            for (int i = 0; i < m_sess.size(); ++i)
+                if (m_sess[i].st == WaitInit) { feed(i, xml); break; }
         }
     } else if (root == QLatin1String("Dat")) {
         handleDat(xml);
@@ -296,6 +311,10 @@ void Exlap::feed(int idx, const QString &inner)
         break;
     case Challenge: {
         const QString nonce = attr(inner, QStringLiteral("Challenge"), QStringLiteral("nonce"));
+        if (!m_stepLogged) {
+            m_stepLogged = true;
+            emit log(QStringLiteral("ExLAP: Anmelde-Aufgabe erhalten"));
+        }
         if (nonce.isEmpty()) {
             emit log(QStringLiteral("ExLAP: %1 – keine Anmelde-Aufgabe: %2").arg(user, inner.left(200)));
             s.st = Failed;

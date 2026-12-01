@@ -83,4 +83,6 @@ private:
     QString m_status;
     QFile m_file;
     QString m_partial;      // XML split over several messages
+    int m_closedCount = 0;
+    bool m_connLogged = false, m_stepLogged = false;
 };
