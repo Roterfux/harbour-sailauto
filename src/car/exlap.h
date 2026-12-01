@@ -45,6 +45,9 @@ public:
     bool rangeEstimated() const { return m_rangeEst; }    // range from tank x size / consumption
     bool fuelWarning() const { return m_fuelWarn; }       // the car's own low-fuel warning
     void setTankLiters(double l) { m_tankLiters = l; }
+    // Driving style of this connection (from the car's acceleration signals)
+    struct DriveStats { int hardBrakes = 0, hardAccels = 0, kickdowns = 0; double maxLatG = 0, maxBrake = 0; };
+    DriveStats driveStats() const { return m_drive; }
     QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
     QString status() const { return m_status; }
     QString dumpFile() const { return m_file.fileName(); }
@@ -89,6 +92,8 @@ private:
     double m_cons = -1, m_consCycle = -1, m_consShort = -1, m_odo = -1, m_kmh = -1, m_tankLiters = 58;
     bool m_rangeEst = false, m_fuelWarn = false, m_rangeFromCar = false;
     void estimateRange();
+    DriveStats m_drive;
+    bool m_brakeArmed = false, m_accelArmed = false, m_kickArmed = false;
     QElapsedTimer m_valueLog;
     QString m_status;
     QFile m_file;

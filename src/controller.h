@@ -101,6 +101,7 @@ public:
     Q_INVOKABLE QVariantList carSamples(int days) const { return m_tripLog.samples(days); }
     Q_INVOKABLE QVariantList carValues() const;   // all current car values (ExLAP)
     Q_INVOKABLE QVariantList infoRows() const;    // as on the car's Info page
+    Q_INVOKABLE QVariantMap funStats() const;     // month, records, style, when you drive, forecasts
     Q_INVOKABLE void testService(const QString &key);
     Q_INVOKABLE QVariantList dependencies() const;
     // Simple settings for the settings page (stored in QSettings, applied at once):

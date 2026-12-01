@@ -52,6 +52,9 @@ void TripLog::begin()
     m_speedClock.invalidate();
     m_dest.clear();
     m_cons = m_tankFrom = m_tankTo = m_odoFrom = m_odoTo = -1;
+    m_brakes = -1;
+    m_accels = m_kicks = 0;
+    m_latG = 0;
     m_temp = -999;
 }
 
@@ -101,6 +104,12 @@ void TripLog::end()
     if (m_tankFrom >= 0) { t[QStringLiteral("tankFrom")] = qRound(m_tankFrom); t[QStringLiteral("tankTo")] = qRound(m_tankTo); }
     if (m_odoTo >= 0) t[QStringLiteral("odo")] = m_odoTo;
     if (m_temp > -999) t[QStringLiteral("tempC")] = m_temp;
+    if (m_brakes >= 0) {
+        t[QStringLiteral("brakes")] = m_brakes;
+        t[QStringLiteral("accels")] = m_accels;
+        t[QStringLiteral("kicks")] = m_kicks;
+        t[QStringLiteral("latG")] = qRound(m_latG * 100) / 100.0;
+    }
     if (m_startLat < 900) {
         t[QStringLiteral("fromLat")] = m_startLat;
         t[QStringLiteral("fromLon")] = m_startLon;
@@ -127,6 +136,10 @@ void TripLog::end()
                 t[QStringLiteral("cons")] = prev[QStringLiteral("cons")];
             }
             if (prev.contains(QStringLiteral("tankFrom"))) t[QStringLiteral("tankFrom")] = prev[QStringLiteral("tankFrom")];
+            for (const char *k : {"brakes", "accels", "kicks"})
+                if (prev.contains(QLatin1String(k))) t[QLatin1String(k)] = prev[QLatin1String(k)].toInt() + t.value(QLatin1String(k)).toInt();
+            if (prev.contains(QStringLiteral("latG")))
+                t[QStringLiteral("latG")] = qMax(prev[QStringLiteral("latG")].toDouble(), t.value(QStringLiteral("latG")).toDouble());
             for (const char *k : {"fromLat", "fromLon", "from"})
                 if (prev.contains(QLatin1String(k))) t[QLatin1String(k)] = prev[QLatin1String(k)];
             if (t.value(QStringLiteral("dest")).toString().isEmpty() && prev.contains(QStringLiteral("dest")))
@@ -206,6 +219,7 @@ void TripLog::save()
 QVariantList TripLog::trips(int max) const
 {
     QVariantList out;
+    const double avgCons = averageConsumption();
     for (int i = 0; i < m_trips.size() && i < max; ++i) {
         const QJsonObject t = m_trips[i].toObject();
         const QDateTime s = QDateTime::fromString(t[QStringLiteral("start")].toString(), Qt::ISODate);
@@ -233,6 +247,11 @@ QVariantList TripLog::trips(int max) const
         m[QStringLiteral("tankTo")] = t.value(QStringLiteral("tankTo")).toDouble(-1);
         m[QStringLiteral("odo")] = t.value(QStringLiteral("odo")).toDouble(-1);
         m[QStringLiteral("date")] = s.toString(QStringLiteral("dd.MM."));
+        QString tip;
+        const int sc = score(t, avgCons, &tip);
+        m[QStringLiteral("score")] = sc;
+        m[QStringLiteral("tip")] = tip;
+        if (sc >= 0) m[QStringLiteral("facts")] = m.value(QStringLiteral("facts")).toString() + QStringLiteral(" · Effizienz %1").arg(sc);
         m[QStringLiteral("km")] = km;
         m[QStringLiteral("daysAgo")] = s.daysTo(QDateTime::currentDateTime());
         out.append(m);
@@ -333,4 +352,66 @@ QVariantList TripLog::samples(int days) const
         out.append(m);
     }
     return out;
+}
+
+void TripLog::driving(int hardBrakes, int hardAccels, int kickdowns, double maxLatG)
+{
+    if (!m_active) return;
+    m_brakes = hardBrakes;
+    m_accels = hardAccels;
+    m_kicks = kickdowns;
+    m_latG = maxLatG;
+}
+
+double TripLog::averageConsumption() const
+{
+    double sum = 0, km = 0;
+    for (const QJsonValue &v : m_trips) {
+        const QJsonObject t = v.toObject();
+        const double c = t.value(QStringLiteral("cons")).toDouble(-1), k = t.value(QStringLiteral("km")).toDouble();
+        if (c > 0 && k > 0) { sum += c * k; km += k; }
+    }
+    return km > 0 ? sum / km : -1;
+}
+
+int TripLog::score(const QJsonObject &t, double avgCons, QString *tip, QVariantMap *parts)
+{
+    const double km = t.value(QStringLiteral("km")).toDouble();
+    const double cons = t.value(QStringLiteral("cons")).toDouble(-1);
+    if (km < 0.5 || cons <= 0) return -1;
+    // 1. consumption against the own average (same car, same roads)
+    const double ratio = avgCons > 0 ? cons / avgCons : 1.0;
+    const double pCons = qBound(0.0, 50.0 * (1.4 - ratio) / 0.8, 50.0);
+    // 2. smoothness: hard braking / accelerating / kickdown per 10 km
+    double pSmooth = 22; // unknown: a bit below full
+    double events = -1;
+    if (t.contains(QStringLiteral("brakes"))) {
+        events = (t.value(QStringLiteral("brakes")).toInt() + t.value(QStringLiteral("accels")).toInt()
+                  + t.value(QStringLiteral("kicks")).toInt()) / km * 10.0;
+        pSmooth = qBound(0.0, 30.0 * (1.0 - events / 6.0), 30.0);
+    }
+    // 3. profile: average speed 40..90 best; stop-and-go and very fast cost; short = cold engine
+    const int min = t.value(QStringLiteral("movingMin")).toInt();
+    const double avg = min > 0 ? km * 60.0 / min : 50;
+    double pProf = avg < 40 ? 10.0 + 10.0 * qBound(0.0, (avg - 15.0) / 25.0, 1.0)
+                 : avg <= 90 ? 20.0 : qMax(5.0, 20.0 - (avg - 90.0) * 0.3);
+    if (km < 3) pProf -= 5.0 * (3 - km) / 3; // engine never warm
+    pProf = qMax(0.0, pProf);
+    if (parts) {
+        parts->insert(QStringLiteral("cons"), qRound(pCons));
+        parts->insert(QStringLiteral("smooth"), qRound(pSmooth));
+        parts->insert(QStringLiteral("profile"), qRound(pProf));
+    }
+    if (tip) {
+        const double lCons = (50 - pCons) / 50, lSmooth = (30 - pSmooth) / 30, lProf = (20 - pProf) / 20;
+        if (lCons < 0.25 && lSmooth < 0.25 && lProf < 0.25) *tip = QStringLiteral("Sehr effizient gefahren");
+        else if (lSmooth >= lCons && lSmooth >= lProf)
+            *tip = QStringLiteral("Vorausschauender fahren: weniger starkes Bremsen und Gasgeben");
+        else if (lCons >= lProf)
+            *tip = QStringLiteral("Verbrauch %1 % über deinem Schnitt").arg(qRound((ratio - 1) * 100));
+        else if (avg > 90) *tip = QStringLiteral("Etwas langsamer spart am meisten (Ø %1 km/h)").arg(qRound(avg));
+        else if (km < 3) *tip = QStringLiteral("Kurzstrecke: der Motor wird nicht warm");
+        else *tip = QStringLiteral("Viel Stop-and-go (Ø %1 km/h)").arg(qRound(avg));
+    }
+    return qRound(pCons + pSmooth + pProf);
 }

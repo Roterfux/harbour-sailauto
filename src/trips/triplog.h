@@ -28,6 +28,13 @@ public:
     // Car data (VW ExLAP), negative = unknown: kept per trip, and once a minute as history
     void carData(double consSinceStart, double tankPct, double odoKm, double tempC, double consLong, double kmh);
     QVariantList samples(int days) const;      // history for the statistics page (oldest first)
+    // Driving style of this trip (car's acceleration signals)
+    void driving(int hardBrakes, int hardAccels, int kickdowns, double maxLatG);
+    const QJsonArray &rawTrips() const { return m_trips; }
+    // Efficiency 0..100 (-1: not enough data): consumption against the own
+    // average (50), smoothness (30), driving profile (20). *tip: biggest loss
+    static int score(const QJsonObject &trip, double avgCons, QString *tip = nullptr, QVariantMap *parts = nullptr);
+    double averageConsumption() const;
     void end();                                // car gone: saved if it moved
 
     QVariantList trips(int max = 100) const;   // newest first, for QML
@@ -54,6 +61,8 @@ private:
     QJsonArray m_trips;
     QJsonArray m_samples;                      // car data history (samples.json)
     QElapsedTimer m_sampleClock;
+    int m_brakes = -1, m_accels = 0, m_kicks = 0;
+    double m_latG = 0;
     double m_cons = -1, m_tankFrom = -1, m_tankTo = -1, m_odoFrom = -1, m_odoTo = -1, m_temp = -999;
     void saveSamples();
     QString samplesPath() const;

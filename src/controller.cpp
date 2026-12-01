@@ -6,6 +6,8 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QUrl>
 #include <QDir>
 #include <QFile>
@@ -232,6 +234,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
             res.append(g);
         }
         m_geoResults = res;
+        if (!st.isEmpty() && st.first().price > 0) QSettings().setValue(QStringLiteral("fuel/lastPrice"), st.first().price);
         if (!err.isEmpty()) appendLog(QStringLiteral("Tanken: ") + err);
         else appendLog(QStringLiteral("Tanken: %1 Tankstellen, günstigste %2").arg(st.size()).arg(res.value(0).title));
         m_screen.setSearchResults(res, false, err.isEmpty() ? QStringLiteral("Keine Tankstelle gefunden") : err);
@@ -339,6 +342,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
         if (!m_session || !m_exlap.active()) return;
         m_tripLog.carData(m_exlap.consumptionSinceStart(), m_exlap.tankPercent(), m_exlap.odometerKm(),
                           m_exlap.outsideTemp(), m_exlap.consumption(), m_exlap.speedKmh());
+        const Exlap::DriveStats d = m_exlap.driveStats();
+        m_tripLog.driving(d.hardBrakes, d.hardAccels, d.kickdowns, d.maxLatG);
     };
     connect(&m_carDataTimer, &QTimer::timeout, this, feedTrip);
     connect(&m_exlap, &Exlap::changed, this, feedTrip);
@@ -2762,6 +2767,23 @@ void Controller::refreshTripStats()
             st.append(qMakePair(m.value(QStringLiteral("date")).toString(), m.value(QStringLiteral("cons")).toDouble()));
     }
     m_screen.setTripStats(st); // newest first
+    const QVariantMap fs = funStats();
+    const QVariantMap mo = fs.value(QStringLiteral("month")).toMap();
+    QString line;
+    if (mo.value(QStringLiteral("km")).toDouble() > 0) {
+        const QLocale de(QLocale::German);
+        line = QStringLiteral("%1: %2 km").arg(mo.value(QStringLiteral("name")).toString())
+                   .arg(de.toString(mo.value(QStringLiteral("km")).toDouble(), 'f', mo.value(QStringLiteral("km")).toDouble() < 10 ? 1 : 0));
+        if (mo.value(QStringLiteral("liters")).toDouble() > 0)
+            line += QStringLiteral(" · %1 l · %2 € · %3 kg CO₂").arg(de.toString(mo.value(QStringLiteral("liters")).toDouble(), 'f', 1))
+                        .arg(de.toString(mo.value(QStringLiteral("euro")).toDouble(), 'f', mo.value(QStringLiteral("euro")).toDouble() < 10 ? 2 : 0))
+                        .arg(de.toString(mo.value(QStringLiteral("co2")).toDouble(), 'f', 0));
+        if (fs.value(QStringLiteral("score")).toInt() >= 0)
+            line += QStringLiteral(" · Effizienz %1 (Ø %2)").arg(fs.value(QStringLiteral("score")).toInt()).arg(fs.value(QStringLiteral("scoreAvg")).toInt());
+        else if (!fs.value(QStringLiteral("grade")).toString().isEmpty())
+            line += QStringLiteral(" · Fahrstil %1").arg(fs.value(QStringLiteral("grade")).toString());
+    }
+    m_screen.setStatsLine(line);
 }
 
 QVariantList Controller::carValues() const
@@ -2788,5 +2810,157 @@ QVariantList Controller::infoRows() const
         m.insert(QStringLiteral("value"), vals.value(i));
         out.append(m);
     }
+    return out;
+}
+
+// Statistics for fun: month totals with litres, money and CO2, records, a
+// driving-style grade, when you drive, and when the next refuel / service is due
+QVariantMap Controller::funStats() const
+{
+    QSettings st;
+    const QString type = st.value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString();
+    const double price = st.value(QStringLiteral("fuel/lastPrice"), 1.60).toDouble();
+    const double co2PerL = type == QLatin1String("SUP") ? 2.37 : type == QLatin1String("GAS") ? 2.0 : 2.65;
+    const QJsonArray trips = m_tripLog.rawTrips();
+    const QDateTime now = QDateTime::currentDateTime();
+    static const char *months[] = {"Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+                                   "September", "Oktober", "November", "Dezember"};
+    double mKm = 0, mL = 0, mMin = 0, tKm = 0, tL = 0, km30 = 0;
+    int mTrips = 0;
+    QVector<int> heat(7 * 24, 0);
+    QVariantMap longest, thrifty, fastest, coldest, smooth;
+    double bestSmooth = 1e9;
+    QString lastGrade;
+    auto grade = [](double eventsPer10km) {
+        return eventsPer10km < 0.5 ? QStringLiteral("A") : eventsPer10km < 1.5 ? QStringLiteral("B")
+               : eventsPer10km < 3 ? QStringLiteral("C") : eventsPer10km < 5 ? QStringLiteral("D") : QStringLiteral("E");
+    };
+    auto rec = [](const QJsonObject &t, const QString &value) {
+        QVariantMap m;
+        const QDateTime s = QDateTime::fromString(t.value(QStringLiteral("start")).toString(), Qt::ISODate);
+        m.insert(QStringLiteral("value"), value);
+        m.insert(QStringLiteral("when"), s.toString(QStringLiteral("dd.MM.yy")));
+        const QString from = t.value(QStringLiteral("from")).toString(), to = t.value(QStringLiteral("to")).toString();
+        m.insert(QStringLiteral("route"), (from.isEmpty() ? QStringLiteral("?") : from) + QStringLiteral(" → ") + (to.isEmpty() ? QStringLiteral("?") : to));
+        return m;
+    };
+    const QLocale de(QLocale::German);
+    for (int i = 0; i < trips.size(); ++i) {
+        const QJsonObject t = trips[i].toObject();
+        const QDateTime s = QDateTime::fromString(t.value(QStringLiteral("start")).toString(), Qt::ISODate);
+        const QDateTime e = QDateTime::fromString(t.value(QStringLiteral("end")).toString(), Qt::ISODate);
+        const double km = t.value(QStringLiteral("km")).toDouble();
+        const double cons = t.value(QStringLiteral("cons")).toDouble(-1);
+        const double l = cons > 0 ? km * cons / 100.0 : 0;
+        tKm += km;
+        tL += l;
+        if (s.daysTo(now) < 30) km30 += km;
+        if (s.date().year() == now.date().year() && s.date().month() == now.date().month()) {
+            mKm += km; mL += l; ++mTrips;
+            mMin += t.value(QStringLiteral("movingMin")).toInt();
+        }
+        // when: minutes per weekday / hour
+        if (s.isValid() && e.isValid())
+            for (QDateTime x = s; x < e && x.secsTo(e) > 0; x = x.addSecs(900))
+                heat[(x.date().dayOfWeek() - 1) * 24 + x.time().hour()] += qMin(15, int(x.secsTo(e) / 60));
+        if (longest.isEmpty() || km > longest.value(QStringLiteral("km")).toDouble()) {
+            longest = rec(t, QStringLiteral("%1 km").arg(de.toString(km, 'f', 1)));
+            longest.insert(QStringLiteral("km"), km);
+        }
+        if (cons > 0 && km >= 5 && (thrifty.isEmpty() || cons < thrifty.value(QStringLiteral("c")).toDouble())) {
+            thrifty = rec(t, QStringLiteral("%1 l/100 km").arg(de.toString(cons, 'f', 1)));
+            thrifty.insert(QStringLiteral("c"), cons);
+        }
+        const int vmax = t.value(QStringLiteral("maxKmh")).toInt();
+        if (vmax > 0 && (fastest.isEmpty() || vmax > fastest.value(QStringLiteral("v")).toInt())) {
+            fastest = rec(t, QStringLiteral("%1 km/h").arg(vmax));
+            fastest.insert(QStringLiteral("v"), vmax);
+        }
+        if (t.contains(QStringLiteral("tempC"))) {
+            const double tc = t.value(QStringLiteral("tempC")).toDouble();
+            if (coldest.isEmpty() || tc < coldest.value(QStringLiteral("t")).toDouble()) {
+                coldest = rec(t, QStringLiteral("%1 °C").arg(de.toString(tc, 'f', 1)));
+                coldest.insert(QStringLiteral("t"), tc);
+            }
+        }
+        if (t.contains(QStringLiteral("brakes")) && km >= 3) {
+            const double ev = (t.value(QStringLiteral("brakes")).toInt() + t.value(QStringLiteral("accels")).toInt()
+                               + t.value(QStringLiteral("kicks")).toInt()) / km * 10.0;
+            if (lastGrade.isEmpty()) lastGrade = grade(ev);
+            if (ev < bestSmooth) {
+                bestSmooth = ev;
+                smooth = rec(t, QStringLiteral("Note %1").arg(grade(ev)));
+            }
+        }
+    }
+    QVariantMap out;
+    QVariantMap month;
+    month.insert(QStringLiteral("name"), QString::fromUtf8(months[now.date().month() - 1]));
+    month.insert(QStringLiteral("km"), mKm);
+    month.insert(QStringLiteral("liters"), mL);
+    month.insert(QStringLiteral("euro"), mL * price);
+    month.insert(QStringLiteral("co2"), mL * co2PerL);
+    month.insert(QStringLiteral("trips"), mTrips);
+    month.insert(QStringLiteral("hours"), mMin / 60.0);
+    out.insert(QStringLiteral("month"), month);
+    out.insert(QStringLiteral("totalKm"), tKm);
+    out.insert(QStringLiteral("totalLiters"), tL);
+    out.insert(QStringLiteral("earth"), tKm / 40075.0 * 100.0);        // % around the earth
+    out.insert(QStringLiteral("moon"), tKm / 384400.0 * 100.0);        // % to the moon
+    out.insert(QStringLiteral("price"), price);
+    out.insert(QStringLiteral("grade"), lastGrade);
+    {
+        const double avgCons = m_tripLog.averageConsumption();
+        int n = 0, sum = 0, last = -1;
+        QString lastTip;
+        QVariantMap lastParts;
+        for (int i = 0; i < trips.size(); ++i) {
+            QString tip;
+            QVariantMap parts;
+            const int sc = TripLog::score(trips[i].toObject(), avgCons, &tip, &parts);
+            if (sc < 0) continue;
+            if (last < 0) { last = sc; lastTip = tip; lastParts = parts; }
+            if (n < 20) { sum += sc; ++n; }
+        }
+        out.insert(QStringLiteral("score"), last);
+        out.insert(QStringLiteral("scoreAvg"), n ? qRound(double(sum) / n) : -1);
+        out.insert(QStringLiteral("scoreTip"), lastTip);
+        out.insert(QStringLiteral("scoreParts"), lastParts);
+    }
+    QVariantList records;
+    auto addRec = [&records](const QString &title, const QString &icon, const QVariantMap &m) {
+        if (m.isEmpty()) return;
+        QVariantMap r = m;
+        r.insert(QStringLiteral("title"), title);
+        r.insert(QStringLiteral("icon"), icon);
+        records.append(r);
+    };
+    addRec(QStringLiteral("Längste Fahrt"), QStringLiteral("navigation"), longest);
+    addRec(QStringLiteral("Sparsamste Fahrt"), QStringLiteral("fuel"), thrifty);
+    addRec(QStringLiteral("Schnellste Fahrt"), QStringLiteral("speed"), fastest);
+    addRec(QStringLiteral("Kälteste Fahrt"), QStringLiteral("night"), coldest);
+    addRec(QStringLiteral("Sanfteste Fahrt"), QStringLiteral("car"), smooth);
+    out.insert(QStringLiteral("records"), records);
+    QVariantList hv;
+    for (int v : heat) hv.append(v);
+    out.insert(QStringLiteral("heat"), hv);
+    // Forecasts from the average of the last 30 days
+    const double perDay = km30 / 30.0;
+    out.insert(QStringLiteral("kmPerDay"), perDay);
+    if (perDay > 0.5 && m_exlap.rangeKm() > 0) {
+        const QDate d = now.date().addDays(int(m_exlap.rangeKm() / perDay));
+        out.insert(QStringLiteral("refuel"), QStringLiteral("in ca. %1 km, etwa am %2").arg(qRound(m_exlap.rangeKm())).arg(d.toString(QStringLiteral("dd.MM."))));
+    }
+    const QVariantMap vals = m_exlap.values();
+    const double svcKm = vals.value(QStringLiteral("serviceOil/distance")).toDouble();
+    const double svcDays = vals.value(QStringLiteral("serviceOil/time")).toDouble();
+    if (svcKm > 0 || svcDays > 0) {
+        int days = svcDays > 0 ? int(svcDays) : 99999;
+        if (perDay > 0.5 && svcKm > 0) days = qMin(days, int(svcKm / perDay));
+        out.insert(QStringLiteral("service"), QStringLiteral("Ölservice in %1 km / %2 Tagen – etwa %3")
+                                                  .arg(de.toString(svcKm, 'f', 0)).arg(int(svcDays))
+                                                  .arg(now.date().addDays(days).toString(QStringLiteral("MMMM yyyy"))));
+    }
+    if (m_exlap.odometerKm() > 0) out.insert(QStringLiteral("odo"), m_exlap.odometerKm());
     return out;
 }

@@ -2588,7 +2588,16 @@ void CarScreen::drawPage(QPainter &p)
             for (const auto &t : st) { maxV = qMax(maxV, t.second); sum += t.second; }
             p.drawText(head, Qt::AlignLeft | Qt::AlignVCenter,
                        QStringLiteral("Verbrauch pro Fahrt · Ø %1 l/100 km").arg(QLocale(QLocale::German).toString(sum / st.size(), 'f', 1)));
-            const QRect chart = area.adjusted(0, head.height() + 8, 0, -(bar / 2));
+            int extra = 0;
+            if (!m_statsLine.isEmpty()) {
+                f.setBold(false);
+                f.setPixelSize(bar * 7 / 20);
+                p.setFont(f);
+                p.setPen(c.dim);
+                extra = bar / 2;
+                drawFit(p, QRect(area.left(), head.bottom() + 2, area.width(), extra), Qt::AlignLeft | Qt::AlignVCenter, m_statsLine);
+            }
+            const QRect chart = area.adjusted(0, head.height() + extra + 8, 0, -(bar / 2));
             const int n = st.size();
             const double bw = double(chart.width()) / n;
             const double top = qCeil(maxV + 0.5);

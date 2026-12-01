@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.1 – Effizienz und mehr Statistik**: Effizienz-Wert 0–100 pro Fahrt:
+Verbrauch gegen den eigenen Schnitt (50), Sanftheit – starkes Bremsen,
+Beschleunigen, Kickdown pro 10 km aus den Beschleunigungswerten des Autos
+(30) – und Fahrprofil (Ø-Tempo, Kurzstrecke; 20), mit Tipp, wo am meisten
+verloren ging. Statistik-Seite: Monat (km, Fahrten, Stunden, Liter, €,
+CO₂), Rekorde (längste, sparsamste, schnellste, kälteste, sanfteste Fahrt),
+„Wann du fährst“ (Wochentag × Uhrzeit), Vorschau (nächstes Tanken,
+Ölservice), Strecke als Anteil an Erde und Mond. Im Auto: Monatszeile mit
+Effizienz im Reiter Statistik.
+
 **0.40.0 – Statistik**: Jede Fahrt merkt sich jetzt auch Verbrauch (Wert
 „seit Start“ des Autos), Tank von–bis, Kilometerstand und Außentemperatur;
 dazu einmal pro Minute ein Verlaufspunkt (Tank, Langzeitverbrauch,

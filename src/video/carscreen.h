@@ -36,6 +36,7 @@ public:
     void infoLines(QStringList *keys, QStringList *vals) const; // the Info page rows
     // Statistics tab: consumption of the last trips (label, l/100 km)
     void setTripStats(const QVector<QPair<QString, double>> &t) { m_tripStats = t; }
+    void setStatsLine(const QString &s) { m_statsLine = s; }
     // Settings shown in the car (Info page, tab "Einstellungen")
     struct SettingRow { QString key, label, icon; QStringList options; QVariantList values; int current = 0; };
     void setSettingRows(const QVector<SettingRow> &rows) { m_settingRows = rows; }
@@ -168,6 +169,7 @@ private:
     QString m_carInfo;            // car data (ExLAP) for the Info page
     int m_infoTab = 0;            // 0 Info, 1 Einstellungen, 2 Statistik
     QVector<QPair<QString, double>> m_tripStats;
+    QString m_statsLine;
     QRect m_infoTabs[3];
     QVector<SettingRow> m_settingRows;
     struct SettingSeg { QRect rect; QString key; QVariant value; };

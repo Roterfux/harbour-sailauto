@@ -104,6 +104,7 @@ void Exlap::attach(aap::Session *session)
     m_seenUrls.clear();
     m_partial.clear();
     m_closedCount = 0;
+    m_drive = DriveStats();
     m_connLogged = m_stepLogged = m_initLogged = m_capsLogged = m_oddLogged = false;
     resetSessions();
     setStatus(QStringLiteral("wartet auf den Kanal"));
@@ -379,7 +380,10 @@ void Exlap::feed(int idx, const QString &innerRaw)
             if (m_subscribed.contains(u)) continue;
             m_subscribed.insert(u);
             ++fresh;
-            request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u)).arg(kIvalMs));
+            // driving style needs the fast signals at 0.5 s
+            const bool fast = u == QLatin1String("longitudinalAcceleration") || u == QLatin1String("lateralAcceleration")
+                              || u == QLatin1String("acceleratorKickDown");
+            request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u)).arg(fast ? 500 : kIvalMs));
         }
         emit log(QStringLiteral("ExLAP: angemeldet als %1, %2 Werte (%3 neu abonniert), %4 Befehle").arg(user).arg(urls.size()).arg(fresh).arg(functions));
         dump(QStringLiteral("--"), QStringLiteral("Adressen %1: %2").arg(user, urls.join(QLatin1Char(' '))));
@@ -437,6 +441,15 @@ void Exlap::handleDat(const QString &xml)
             if (d > 1 && d < 40 && qAbs(d - m_cons) >= 0.05) { m_cons = d; known = true; }
         } else if (url == QLatin1String("shortTermConsumptionPrimary") && v.key() == QLatin1String("value")) {
             if (d >= 0 && d < 60) m_consShort = d;
+        } else if (url == QLatin1String("longitudinalAcceleration")) {
+            // m/s2; a count when crossing the line, again only after calming down
+            if (d < -3.0 && !m_brakeArmed) { ++m_drive.hardBrakes; m_brakeArmed = true; }
+            else if (d > -1.5) m_brakeArmed = false;
+            if (d > 2.5 && !m_accelArmed) { ++m_drive.hardAccels; m_accelArmed = true; }
+            else if (d < 1.2) m_accelArmed = false;
+            m_drive.maxBrake = qMax(m_drive.maxBrake, -d / 9.81);
+        } else if (url == QLatin1String("lateralAcceleration")) {
+            m_drive.maxLatG = qMax(m_drive.maxLatG, qAbs(d) / 9.81);
         } else if (url == QLatin1String("vehicleSpeed") && v.key() == QLatin1String("speed")) {
             m_kmh = d;
         } else if (url == QLatin1String("cycleConsumptionPrimary") && v.key() == QLatin1String("value")) {
@@ -451,6 +464,11 @@ void Exlap::handleDat(const QString &xml)
         } else if (url == QLatin1String("yawRate")) {
             m_yaw = d;
         }
+    }
+    if (url == QLatin1String("acceleratorKickDown")) {
+        const bool k = vals.value(QStringLiteral("acceleratorKickDown")) == QLatin1String("true");
+        if (k && !m_kickArmed) ++m_drive.kickdowns;
+        m_kickArmed = k;
     }
     if (url == QLatin1String("fuelWarningPrimaryTank")) {
         const bool w = vals.value(QStringLiteral("warningPrimaryTank")) == QLatin1String("true");
