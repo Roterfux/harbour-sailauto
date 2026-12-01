@@ -109,7 +109,7 @@ Page {
                 icon: "buildings"
                 visible: controller.mapEnabled
                 text: qsTr("3D-Gebäude")
-                description: qsTr("Gebäude als Blöcke rund ums Auto, nur langsam (unter 50 km/h) und nah. "
+                description: qsTr("Gebäude als Blöcke rund ums Auto (bis etwa 350 m), unter 70 km/h. "
                                   + "Kostet etwas Rechenzeit.")
                 checked: controller.setting("map/buildings3d", false)
                 onCheckedChanged: controller.setSetting("map/buildings3d", checked)

@@ -407,6 +407,9 @@ void OwnPlayer::next()
         playStation(m_stationList.first());
     } else if (m_isRadio) { // next favorite
         const QVector<RadioStation> fav = favorites();
+        if (fav.size() < 2 || !isFavorite(m_station.url))
+            emit log(QStringLiteral("Player: kein anderer Sender zum Weiterschalten (Liste %1: %2 Sender, %3 Favoriten)")
+                         .arg(m_stationSource.isEmpty() ? QStringLiteral("–") : m_stationSource).arg(m_stationList.size()).arg(fav.size()));
         for (int i = 0; i < fav.size(); ++i)
             if (fav[i].url == m_station.url) { playStation(fav[(i + 1) % fav.size()]); return; }
         if (!fav.isEmpty()) playStation(fav.first());

@@ -181,7 +181,8 @@ private:
     bool m_prefetchOn = true;
     // Dead reckoning (world pixels at zoom 20)
     double m_carSpeed = -1;
-    QElapsedTimer m_carSpeedAge, m_drClock;
+    QElapsedTimer m_carSpeedAge, m_drClock, m_drLogClock;
+    bool m_drLogged = false;
     bool m_dr = false;
     QPointF m_drPos;
     double m_drBearing = 0;

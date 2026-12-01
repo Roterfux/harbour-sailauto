@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.39.3**: 3D-Gebäude früher: bis 70 km/h und bis ~350 m weit (neue
+Kacheln werden verteilt gelesen, kein Ruckler). Karte zoomt bei Tempo weniger
+weit heraus (16,9 bei 50, 16,2 bei 100 km/h) und beim Bremsen doppelt so
+schnell wieder herein. Sailcast: Links der App selbst (GitHub, .rpm) gelten
+nicht mehr als Abo, Datenbanken werden vor Einstellungsdateien gelesen;
+findet sich nichts, listet das Protokoll die Dateien. ExLAP: jeder
+Anmeldeschritt steht im Protokoll, „Init“ wird auch vor der Verbindungs-
+bestätigung angenommen. „kein GPS“ nur noch einmal pro Minute im Protokoll.
+Radio: kann „Weiter“ nicht umschalten, steht der Grund im Protokoll.
+
 **0.39.2**: Testbuilds nur noch für aarch64 (Xperia 10 III und andere 64-Bit-Telefone).
 
 **0.39.1**: ExLAP-Anmeldung klappte im Touran nicht (das Auto schloss die

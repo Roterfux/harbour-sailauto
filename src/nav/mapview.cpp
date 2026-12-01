@@ -173,7 +173,7 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     const QPointF carCanvas = carWorld - origin;
     const QPointF car14 = carWorld / toCz;
     const double mppCz = 156543.03392 * std::cos(qDegreesToRadians(m_lat)) / std::pow(2.0, cz);
-    const double radius14 = 220.0 / (mppCz * toCz); // ~220 m around the car
+    const double radius14 = 350.0 / (mppCz * toCz); // ~350 m around the car
     const QVector<VectorMap::Building> list = m_vm.buildingsNear(car14, radius14);
     if (list.isEmpty()) return;
     struct Item { QPolygonF base, roof; double dist; float h; };
@@ -208,7 +208,7 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
         items.append(it);
     }
     std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.dist > b.dist; });
-    if (items.size() > 260) items.erase(items.begin(), items.end() - 260); // the nearest ones
+    if (items.size() > 360) items.erase(items.begin(), items.end() - 360); // the nearest ones
     static const bool dbg3d = !qgetenv("SAILAUTO_MAPTIME").isEmpty();
     if (dbg3d) qInfo("3d: %d buildings near, %d drawn", list.size(), items.size());
     const QColor wallA = m_night ? QColor(58, 64, 80) : QColor(196, 190, 181);
@@ -336,7 +336,12 @@ QPointF MapView::estimate20(double *bearing)
         m_drPos = fix + QPointF(std::sin(qDegreesToRadians(m_bearing)) * d, -std::cos(qDegreesToRadians(m_bearing)) * d);
         m_drBearing = m_bearing;
         m_drClock.start();
-        emit log(QStringLiteral("Karte: kein GPS, schätze die Position (Tempo %1 km/h)").arg(int(speedNow() * 3.6)));
+        // short gaps come often (the car repeats an old fix): log at most once a minute
+        if (!m_drLogClock.isValid() || m_drLogClock.elapsed() > 60000) {
+            m_drLogClock.start();
+            m_drLogged = true;
+            emit log(QStringLiteral("Karte: kein GPS, schätze die Position (Tempo %1 km/h)").arg(int(speedNow() * 3.6)));
+        }
     }
     double step = speedNow() * m_drClock.restart() / 1000.0 / mpp;
     // Along the route if we are on it (within ~40 m), else straight on
@@ -396,7 +401,10 @@ void MapView::updateFix(double lat, double lon, double bearing, double speed)
     // turn = no news, keep estimating.
     if (m_haveFix && speedNow() > 4 && QLineF(worldPixel(m_lat, m_lon, 20), worldPixel(lat, lon, 20)).length() < 6)
         return;
-    if (m_dr) emit log(QStringLiteral("Karte: GPS wieder da"));
+    if (m_dr && m_drLogged) {
+        m_drLogged = false;
+        emit log(QStringLiteral("Karte: GPS wieder da"));
+    }
     m_dr = false;
     if (m_haveFix && bearing < 0) {
         // No bearing from the car: from the movement since the last fix.
@@ -467,7 +475,7 @@ double MapView::targetZoom() const
     // Continuous zoom by speed: slow = close, fast = far (17.4 standing, 16.5
     // at 50 km/h, 15.6 at 100, 15 at 130), shifted by the view range setting
     const double kmh = speedNow() * 3.6;
-    return qBound(15.0, 17.6 - kmh * 0.0185, 17.6) - m_range;
+    return qBound(15.2, 17.6 - kmh * 0.014, 17.6) - m_range; // 16.9 at 50, 16.2 at 100 km/h
 }
 
 void MapView::updateZoom(bool force)
@@ -956,7 +964,9 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
         return;
     }
     // Zoom glides towards the speed's zoom (about 2 s)
-    m_zoomF += (targetZoom() - m_zoomF) * 0.03;
+    // zoom in (slowing down) twice as fast as out
+    const double tz = targetZoom();
+    m_zoomF += (tz - m_zoomF) * (tz > m_zoomF ? 0.06 : 0.03);
     updateZoom(false);
     const int z = m_zoom;
     // Estimated position: last fix moved on; in a tunnel along the route
@@ -1035,7 +1045,7 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     }
     p.restore();
     // 3D buildings near the car (slow, close): on top of the flat map, below names and car
-    if (m_buildings3d && vectorMode() && cz >= 16 && speedNow() * 3.6 < 50)
+    if (m_buildings3d && vectorMode() && cz >= 16 && speedNow() * 3.6 < 70)
         drawBuildings3d(p, t * rot * proj * base, QPointF(m_canvasX * kTile, m_canvasY * kTile), cz,
                         car, base.mapRect(QRectF(0, horizon, w, h - horizon)));
     // Haze towards the horizon

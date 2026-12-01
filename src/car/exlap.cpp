@@ -104,7 +104,7 @@ void Exlap::attach(aap::Session *session)
     m_seenUrls.clear();
     m_partial.clear();
     m_closedCount = 0;
-    m_connLogged = m_stepLogged = false;
+    m_connLogged = m_stepLogged = m_initLogged = m_capsLogged = m_oddLogged = false;
     resetSessions();
     setStatus(QStringLiteral("wartet auf den Kanal"));
     connect(session, &aap::Session::vendorOpened, this, &Exlap::onOpened);
@@ -282,28 +282,43 @@ void Exlap::handleXml(const QString &xml)
             resetSessions();
             startNext();
         } else if (xml.contains(QLatin1String("Init"))) {
-            for (int i = 0; i < m_sess.size(); ++i)
-                if (m_sess[i].st == WaitInit) { feed(i, xml); break; }
+            // the session waiting for Init; if the car was faster than its
+            // ConnectionReturn: the one still waiting for that
+            int pick = -1;
+            for (int i = 0; i < m_sess.size() && pick < 0; ++i) if (m_sess[i].st == WaitInit) pick = i;
+            for (int i = 0; i < m_sess.size() && pick < 0; ++i) if (m_sess[i].st == WaitConn) pick = i;
+            if (pick >= 0) feed(pick, xml);
+            else if (!m_oddLogged) { m_oddLogged = true; emit log(QStringLiteral("ExLAP: Init ohne wartende Sitzung")); }
         }
     } else if (root == QLatin1String("Dat")) {
         handleDat(xml);
     }
 }
 
-void Exlap::feed(int idx, const QString &inner)
+void Exlap::feed(int idx, const QString &innerRaw)
 {
     Sess &s = m_sess[idx];
     const QString user = QString::fromLatin1(kUsers[s.cred]);
+    QString inner = innerRaw.trimmed();
+    if (inner.startsWith(QLatin1String("<?xml"))) inner = inner.mid(inner.indexOf(QLatin1String("?>")) + 2).trimmed();
     if (inner.startsWith(QLatin1String("<Status"))) {
         if (inner.contains(QLatin1String("Alive"))) { request(idx, QStringLiteral("<Alive/>")); return; }
         if (inner.contains(QLatin1String("Bye"))) { s.st = Failed; return; }
-        if (inner.contains(QLatin1String("Init")) && s.st == WaitInit) {
+        if (inner.contains(QLatin1String("Init")) && (s.st == WaitInit || s.st == WaitConn)) {
             request(idx, QStringLiteral("<Protocol version=\"1\" returnCapabilities=\"true\"/>"));
             s.st = Caps;
+            if (!m_initLogged) {
+                m_initLogged = true;
+                emit log(QStringLiteral("ExLAP: Auto ist bereit (Init), frage das Protokoll ab"));
+            }
         }
         return;
     }
     if (inner.contains(QLatin1String("<Dat "))) { handleDat(inner); return; }
+    if (s.st == Caps && !m_capsLogged) {
+        m_capsLogged = true;
+        emit log(QStringLiteral("ExLAP: Protokoll-Antwort: %1").arg(inner.left(160)));
+    }
     switch (s.st) {
     case Caps:
         request(idx, QStringLiteral("<Authenticate phase=\"challenge\" useHash=\"sha256\"/>"));
@@ -366,6 +381,10 @@ void Exlap::feed(int idx, const QString &inner)
         break;
     }
     default:
+        if (!m_oddLogged) { // something the login does not expect: show it once
+            m_oddLogged = true;
+            emit log(QStringLiteral("ExLAP: unerwartet (Schritt %1): %2").arg(int(s.st)).arg(inner.left(200)));
+        }
         break;
     }
 }

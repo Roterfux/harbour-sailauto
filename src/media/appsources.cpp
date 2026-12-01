@@ -139,7 +139,11 @@ bool isFeedUrl(const QString &v)
 {
     return (v.startsWith(QLatin1String("http://")) || v.startsWith(QLatin1String("https://"))) && !v.contains(QLatin1Char(' '))
         && !v.endsWith(QLatin1String(".mp3"), Qt::CaseInsensitive) && !v.endsWith(QLatin1String(".m4a"), Qt::CaseInsensitive)
-        && !v.endsWith(QLatin1String(".jpg"), Qt::CaseInsensitive) && !v.endsWith(QLatin1String(".png"), Qt::CaseInsensitive);
+        && !v.endsWith(QLatin1String(".jpg"), Qt::CaseInsensitive) && !v.endsWith(QLatin1String(".png"), Qt::CaseInsensitive)
+        && !v.endsWith(QLatin1String(".rpm"), Qt::CaseInsensitive) && !v.endsWith(QLatin1String(".zip"), Qt::CaseInsensitive)
+        // the app's own links (source, releases, store), not podcasts
+        && !v.contains(QLatin1String("github.com"), Qt::CaseInsensitive) && !v.contains(QLatin1String("gitlab.com"), Qt::CaseInsensitive)
+        && !v.contains(QLatin1String("openrepos.net"), Qt::CaseInsensitive) && !v.contains(QLatin1String("sailfishos.org"), Qt::CaseInsensitive);
 }
 } // namespace
 
@@ -159,14 +163,20 @@ QStringList AppSources::sailcastFeeds(QString *error, QString *where)
     // Otherwise: every SQLite database / JSON / OPML file of the app. In SQLite,
     // tables that look like subscriptions (podcast, feed, subscr, channel, show)
     // with a column holding http(s) URLs (feed, rss, url, link, href).
-    const QStringList files = appFiles(QStringLiteral("sailcast"));
+    QStringList files = appFiles(QStringLiteral("sailcast"), 200);
+    // databases first (subscriptions), config files (.json) last
+    std::stable_sort(files.begin(), files.end(), [](const QString &a, const QString &b) {
+        auto rank = [](const QString &f) { return f.endsWith(QLatin1String(".json"), Qt::CaseInsensitive) ? 2
+                                                 : f.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive) ? 1 : 0; };
+        return rank(a) < rank(b);
+    });
     QStringList seen;
     for (const QString &f : files) {
         QFile fh(f);
         if (!fh.open(QIODevice::ReadOnly)) continue;
         const QByteArray head = fh.read(16);
         fh.close();
-        seen << QFileInfo(f).fileName();
+        seen << f.mid(QDir::homePath().size() + 1);
         if (head.startsWith("SQLite format 3")) {
             QString err;
             const QList<QStringList> tables = query(f, QStringLiteral("SELECT name FROM sqlite_master WHERE type='table'"), 1, &err);
@@ -213,7 +223,7 @@ QStringList AppSources::sailcastFeeds(QString *error, QString *where)
     }
     if (error)
         *error = seen.isEmpty() ? QStringLiteral("keine Sailcast-Daten gefunden")
-                                : QStringLiteral("keine Abos in %1").arg(seen.mid(0, 6).join(QStringLiteral(", ")));
+                                : QStringLiteral("keine Abos gefunden in: %1").arg(seen.mid(0, 12).join(QStringLiteral(", ")));
     return out;
 }
 

@@ -198,6 +198,7 @@ QVector<VectorMap::Building> VectorMap::buildingsNear(const QPointF &world14, do
     const int tx0 = int(std::floor((world14.x() - radius14) / kTile)), tx1 = int(std::floor((world14.x() + radius14) / kTile));
     const int ty0 = int(std::floor((world14.y() - radius14) / kTile)), ty1 = int(std::floor((world14.y() + radius14) / kTile));
     if (m_buildings.size() > 64) m_buildings.clear();
+    int parsed = 0;
     for (int ty = qMax(0, ty0); ty <= qMin(n - 1, ty1); ++ty)
         for (int tx = tx0; tx <= tx1; ++tx) {
             const int wx = ((tx % n) + n) % n;
@@ -206,6 +207,7 @@ QVector<VectorMap::Building> VectorMap::buildingsNear(const QPointF &world14, do
             if (cached == m_buildings.constEnd()) {
                 auto it = m_tiles.constFind(k);
                 if (it == m_tiles.constEnd()) continue;
+                if (++parsed > 2) continue; // spread the work: two new tiles per frame
                 QVector<Building> list;
                 if (const VtLayer *l = (*it)->layer(QStringLiteral("building"))) {
                     const double sc = double(kTile) / l->extent;
