@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [aarch64, armv7hl, i486]
+        arch: [aarch64]
     steps:
       - uses: actions/checkout@v4
 

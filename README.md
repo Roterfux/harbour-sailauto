@@ -194,6 +194,8 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.39.2**: Testbuilds nur noch für aarch64 (Xperia 10 III und andere 64-Bit-Telefone).
+
 **0.39.1**: ExLAP-Anmeldung klappte im Touran nicht (das Auto schloss die
 Verbindung alle paar Sekunden): das Auto schickt „Init“ und „Alive“ ohne
 Sitzungsnummer, SailAuto antwortet jetzt darauf. Sailcast: kam statt des Feeds
