@@ -4,6 +4,7 @@
 
 #include <QJsonArray>
 #include <cmath>
+#include <utime.h>
 #include <QDateTime>
 #include <QStandardPaths>
 #include <QFileInfo>
@@ -437,8 +438,7 @@ bool Navigator::useStoredRoute()
         emit log(QStringLiteral("Navigation (SailAuto): gespeicherte Route da, aber %1 m entfernt").arg(qRound(best)));
         return false;
     }
-    QFile touch(routeFile());
-    if (touch.open(QIODevice::ReadWrite)) touch.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+    ::utime(QFile::encodeName(routeFile()).constData(), nullptr); // used: keeps it 3 more months
     m_usedOnline = false;
     parseRoute(json);
     emit log(QStringLiteral("Navigation (SailAuto): kein Routendienst erreichbar, nutze die gespeicherte Route (%1, %2)")

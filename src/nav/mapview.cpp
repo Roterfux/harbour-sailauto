@@ -2,6 +2,7 @@
 
 #include "../net/services.h"
 
+#include <utime.h>
 #include <QDateTime>
 #include <QSet>
 #include <QDirIterator>
@@ -643,8 +644,7 @@ void MapView::prefetchRoute(const QVector<QPointF> &latlon)
         const QString f = storePath(z, x, y);
         if (!QFile::exists(f)) m_prefetch.append(QPoint(x, y));
         else { // used again: keeps it 3 more months
-            QFile h(f);
-            if (h.open(QIODevice::ReadWrite)) h.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+            ::utime(QFile::encodeName(f).constData(), nullptr); // "now" (Qt 5.6 has no setFileTime)
         }
     };
     for (int i = 0; i + 1 < latlon.size(); ++i) {

@@ -194,7 +194,7 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
-**0.41.0 – Leiste unten, Favoriten, Routen offline**:
+**0.41.1 – Leiste unten, Favoriten, Routen offline** (0.41.0 baute nicht):
 - *Leiste unten* (Wahl: Links / Unten, im Auto Info → Einstellungen →
   „Leiste“, in der App unter Ziele): Uhr mit Netz/Akku, die fünf Seiten und
   rechts nächste Abbiegung, Musik oder Wetter in einer Zeile; die Karte wird
