@@ -222,6 +222,14 @@ Page {
                 onCurrentIndexChanged: controller.setSetting("ui/theme", currentIndex)
             }
             IconSwitch {
+                icon: "eye"
+                text: qsTr("Tasten bei Annäherung")
+                description: qsTr("VW: Beim Fahren blendet die Karte „Ziel“ aus und zeigt es, sobald eine Hand zum Display kommt "
+                                  + "(Näherungssensor des Autos). Antippen geht immer.")
+                checked: controller.setting("ui/handControls", true)
+                onCheckedChanged: controller.setSetting("ui/handControls", checked)
+            }
+            IconSwitch {
                 icon: "battery"
                 text: qsTr("Stromsparen")
                 description: qsTr("Ruhige Seiten nur 1 Bild/s statt 30, volle Rate sobald sich etwas bewegt oder du tippst.")

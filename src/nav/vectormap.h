@@ -44,7 +44,8 @@ public:
     struct Labels { QVector<LabelLine> lines; QVector<LabelPoint> points; };
     struct Src { QSharedPointer<VectorTile> tile; QTransform tr; };
     // Buildings with height (3D view): outline in world pixels at kMaxDataZoom
-    struct Building { QPolygonF ring; float height = 8, minHeight = 0; };
+    // guessed: no real height in the data (OpenMapTiles then says 5 m, or nothing)
+    struct Building { QPolygonF ring; float height = 8, minHeight = 0; bool guessed = false; };
     QVector<Building> buildingsNear(const QPointF &world14, double radius14) const;
     // Everything needed to draw one canvas; draw() may run in another thread.
     struct Job { QVector<Src> srcs; int z = 0, cx0 = 0, cy0 = 0, grid = 0; bool night = false, minimal = false;

@@ -48,6 +48,7 @@ public:
     // Driving style of this connection (from the car's acceleration signals)
     struct DriveStats { int hardBrakes = 0, hardAccels = 0, kickdowns = 0; double maxLatG = 0, maxBrake = 0; };
     DriveStats driveStats() const { return m_drive; }
+
     QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
     QString status() const { return m_status; }
     QString dumpFile() const { return m_file.fileName(); }
@@ -56,6 +57,7 @@ public:
     static QString digest(const QString &user, const QString &pass, const QString &nonce, const QString &cnonce);
 
 signals:
+    void handNear(bool near); // car's proximity sensor at the display
     void log(const QString &line);
     void changed(); // a known value changed
 

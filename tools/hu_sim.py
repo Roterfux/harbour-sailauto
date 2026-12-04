@@ -321,8 +321,8 @@ class HeadUnit:
         elif ch == self.ch_sensor and msg_id == SENSOR_START_REQ:
             f = pb_parse(p)
             self.send(ch, SENSOR_START_RESP, f_varint(1, 0))
-            if f[1][0] == 13:
-                self.send(ch, SENSOR_EVENT, f_bytes(13, f_varint(1, 0)))
+            if f[1][0] == 13:  # driving status: 0 parked, 25 driving (like a VW)
+                self.send(ch, SENSOR_EVENT, f_bytes(13, f_varint(1, 25 if self.args.restricted else 0)))
             elif f[1][0] == 10:
                 self.send(ch, SENSOR_EVENT, f_bytes(10, f_varint(1, 1 if self.args.night else 0)))
             elif f[1][0] == 1 and self.args.drive:
@@ -427,6 +427,8 @@ class HeadUnit:
                         body = '<Abs name="temperature" val="3.5"/>'
                     elif url == "longTermConsumptionPrimary":
                         body = '\n  <Abs name="value" val="5.100000000000001"/>\n  <Enm name="state" val="valid"/>\n  <Enm name="unit" val="l/100km"/>\n'
+                    elif url == "System_ProximityRecognition":
+                        body = '<Act name="InRange" val="%s"/>' % ("true" if int(el) % 12 < 3 else "false")
                     elif url == "shortTermConsumptionPrimary":
                         body = '<Abs name="value" val="%.1f"/><Enm name="unit" val="l/100km"/>' % (5.5 + (int(time.time()) % 7) / 3.0)
                     elif url == "totalDistance":
@@ -503,7 +505,7 @@ class HeadUnit:
             extra = ""
             if self.args.exlap_touran and st.get("user") == "RSE_3-DE1400":
                 urls = ["tankLevelPrimary", "outsideTemperature", "longTermConsumptionPrimary", "fuelWarningPrimaryTank",
-                        "shortTermConsumptionPrimary", "totalDistance"]
+                        "shortTermConsumptionPrimary", "totalDistance", "System_ProximityRecognition"]
                 extra = '<Match url="Media_Pause" type="function"/>'
             elif self.args.exlap_touran and st.get("user") == "RSE_L-CA2000":
                 urls = ["vehicleSpeed"]
@@ -555,6 +557,7 @@ def main():
     ap.add_argument("--out", help="write the received H.264 stream here")
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
+    ap.add_argument("--restricted", action="store_true", help="driving status 'driving' (restrictions 25) instead of parked")
     ap.add_argument("--exlap-touran", action="store_true",
                     help="fake ExLAP data like a Touran: no range, tank level + consumption, a function URL")
     ap.add_argument("--exlap-bare", action="store_true",

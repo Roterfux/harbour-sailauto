@@ -179,7 +179,26 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     struct Item { QPolygonF base, roof; double dist; float h; };
     QVector<Item> items;
     items.reserve(list.size());
-    for (const VectorMap::Building &b : list) {
+    int real = 0;
+    for (const VectorMap::Building &b0 : list) {
+        VectorMap::Building b = b0;
+        if (b.guessed) {
+            // No height in OpenStreetMap: from the footprint (m2) - shed, house, block, hall -
+            // and a little variety so a street does not look like one wall
+            double a2 = 0;
+            for (int i = 0; i < b.ring.size(); ++i) {
+                const QPointF &p0 = b.ring[i], &p1 = b.ring[(i + 1) % b.ring.size()];
+                a2 += p0.x() * p1.y() - p1.x() * p0.y();
+            }
+            const double m14 = mppCz * toCz;
+            const double area = qAbs(a2) / 2.0 * m14 * m14;
+            double h = area < 25 ? 3.0 : area < 70 ? 5.5 : area < 220 ? 8.0 : area < 900 ? 12.0 : 9.0; // big footprints: halls
+            const uint seed = qHash(qRound(b.ring.first().x() * 100)) ^ qHash(qRound(b.ring.first().y() * 100));
+            h *= 0.85 + (seed % 31) / 100.0; // 0.85 .. 1.15
+            b.height = float(h);
+        } else {
+            ++real;
+        }
         Item it;
         it.h = b.height;
         double cxs = 0, cys = 0;
@@ -209,6 +228,11 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     }
     std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.dist > b.dist; });
     if (items.size() > 360) items.erase(items.begin(), items.end() - 360); // the nearest ones
+    if (!m_3dLogged && list.size() >= 20) {
+        m_3dLogged = true;
+        emit log(QStringLiteral("Karte 3D: %1 Gebäude in der Nähe, %2 mit Höhe aus OpenStreetMap, %3 geschätzt (aus der Grundfläche)")
+                     .arg(list.size()).arg(real).arg(list.size() - real));
+    }
     static const bool dbg3d = !qgetenv("SAILAUTO_MAPTIME").isEmpty();
     if (dbg3d) qInfo("3d: %d buildings near, %d drawn", list.size(), items.size());
     const QColor wallA = m_night ? QColor(58, 64, 80) : QColor(196, 190, 181);

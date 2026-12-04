@@ -383,7 +383,9 @@ void Exlap::feed(int idx, const QString &innerRaw)
             // driving style needs the fast signals at 0.5 s
             const bool fast = u == QLatin1String("longitudinalAcceleration") || u == QLatin1String("lateralAcceleration")
                               || u == QLatin1String("acceleratorKickDown");
-            request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u)).arg(fast ? 500 : kIvalMs));
+            const bool instant = u == QLatin1String("System_ProximityRecognition"); // a hand: at once (rare events)
+            request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u))
+                             .arg(instant ? 100 : fast ? 500 : kIvalMs));
         }
         emit log(QStringLiteral("ExLAP: angemeldet als %1, %2 Werte (%3 neu abonniert), %4 Befehle").arg(user).arg(urls.size()).arg(fresh).arg(functions));
         dump(QStringLiteral("--"), QStringLiteral("Adressen %1: %2").arg(user, urls.join(QLatin1Char(' '))));
@@ -465,6 +467,8 @@ void Exlap::handleDat(const QString &xml)
             m_yaw = d;
         }
     }
+    if (url == QLatin1String("System_ProximityRecognition"))
+        emit handNear(vals.value(QStringLiteral("InRange")) == QLatin1String("true"));
     if (url == QLatin1String("acceleratorKickDown")) {
         const bool k = vals.value(QStringLiteral("acceleratorKickDown")) == QLatin1String("true");
         if (k && !m_kickArmed) ++m_drive.kickdowns;

@@ -37,6 +37,9 @@ public:
     // Statistics tab: consumption of the last trips (label, l/100 km)
     void setTripStats(const QVector<QPair<QString, double>> &t) { m_tripStats = t; }
     void setStatsLine(const QString &s) { m_statsLine = s; }
+    // Car's proximity sensor at the display: hand near -> controls shown
+    void setHandNear(bool near) { if (!m_handKnown || near != m_handNear) { m_handKnown = true; m_handNear = near; m_handClock.start(); } }
+    void setHideControls(bool on) { m_hideControls = on; }
     // Trip summary on arrival (tap or 45 s closes it); score < 0 = none
     void showSummary(const QString &title, const QStringList &lines, int score, const QString &tip);
     // Settings shown in the car (Info page, tab "Einstellungen")
@@ -172,6 +175,9 @@ private:
     int m_infoTab = 0;            // 0 Info, 1 Einstellungen, 2 Statistik
     QVector<QPair<QString, double>> m_tripStats;
     QString m_statsLine;
+    bool m_handKnown = false, m_handNear = false, m_hideControls = true;
+    QElapsedTimer m_handClock;
+    double controlsOpacity() const;
     struct Summary { QString title, tip; QStringList lines; int score = -1; };
     Summary m_summary;
     QElapsedTimer m_summaryClock;

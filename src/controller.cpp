@@ -91,6 +91,15 @@ Controller::Controller(QObject *parent) : QObject(parent)
     });
     connect(&m_calls, &CallMonitor::log, this, &Controller::appendLog);
     connect(&m_exlap, &Exlap::log, this, &Controller::appendLog);
+    connect(&m_exlap, &Exlap::handNear, this, [this](bool near) {
+        m_screen.setHandNear(near);
+        if (near) { // reaching for the screen: full frame rate at once, touches answer quickly
+            m_lastTouch.start();
+            m_staticTicks = 0;
+        }
+        static int logged = 0;
+        if (logged < 3 && near) { ++logged; appendLog(QStringLiteral("Auto: Hand am Display (Näherungssensor)")); }
+    });
     connect(&m_phonebook, &PhoneBook::log, this, &Controller::appendLog);
     connect(&m_phonebook, &PhoneBook::loaded, this, [this]() {
         if (!linkOn("contacts")) { // phone page without the address book
@@ -1198,6 +1207,7 @@ void Controller::applySettings()
     m_map.setHillshade(st.value(QStringLiteral("map/hillshade"), false).toBool());
     m_exlap.setTankLiters(st.value(QStringLiteral("fuel/tankLiters"), 58).toDouble());
     m_map.setBuildings3d(st.value(QStringLiteral("map/buildings3d"), false).toBool());
+    m_screen.setHideControls(st.value(QStringLiteral("ui/handControls"), true).toBool());
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
     m_screen.setThemeChoice(st.value(QStringLiteral("ui/theme"), 0).toInt());
@@ -2744,6 +2754,8 @@ void Controller::refreshCarSettings()
         st.value(QStringLiteral("fuel/warnKm"), 80).toInt());
     add(QStringLiteral("trips/summary"), QStringLiteral("Fahrt-Rückblick"), QStringLiteral("history"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("trips/summary"), true).toBool());
+    add(QStringLiteral("ui/handControls"), QStringLiteral("Tasten bei Annäherung"), QStringLiteral("eye"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handControls"), true).toBool());
     add(QStringLiteral("notifyToCar"), QStringLiteral("Hinweise"), QStringLiteral("bell"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, m_notifyToCar);
     add(QStringLiteral("power/save"), QStringLiteral("Stromsparen"), QStringLiteral("battery"),

@@ -216,6 +216,8 @@ QVector<VectorMap::Building> VectorMap::buildingsNear(const QPointF &world14, do
                         if (ft.tags.value(QStringLiteral("hide_3d")).toBool()) continue;
                         const double hgt = ft.tags.value(QStringLiteral("render_height")).toDouble();
                         const float height = float(hgt > 0 ? qMin(hgt, 300.0) : 8.0);
+                        // 5 m (OpenMapTiles' default) or nothing: no height in OpenStreetMap
+                        const bool guessed = hgt <= 0 || (qAbs(hgt - 5.0) < 0.01 && ft.tags.value(QStringLiteral("render_min_height")).toDouble() <= 0);
                         const float minH = float(qMax(0.0, ft.tags.value(QStringLiteral("render_min_height")).toDouble()));
                         // One feature can hold many buildings: every ring turning like the
                         // first is an outline of its own, the others are courtyards.
@@ -233,6 +235,7 @@ QVector<VectorMap::Building> VectorMap::buildingsNear(const QPointF &world14, do
                             Building b;
                             b.height = height;
                             b.minHeight = minH;
+                            b.guessed = guessed;
                             for (const QPoint &pt : part) b.ring << QPointF(tx * kTile + pt.x() * sc, ty * kTile + pt.y() * sc);
                             list.append(b);
                         }

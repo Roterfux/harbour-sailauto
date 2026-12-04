@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.3 – Näherungssensor, Gebäudehöhen**: Der Touran meldet über ExLAP,
+wenn eine Hand zum Display kommt (wie im VW-Menü). SailAuto schaltet dann
+sofort auf volle Bildrate (Tippen reagiert schneller) und blendet beim
+Fahren den „Ziel“-Knopf auf der Karte erst bei Annäherung ein (4 s nach dem
+Wegnehmen wieder aus; Antippen geht immer; abschaltbar). 3D-Gebäude: in
+OpenStreetMap haben nur manche Gebäude eine Höhe (Zürich-Test: 137 von 598);
+die anderen bekommen jetzt eine Höhe nach Grundfläche (Schuppen 3 m, Haus
+5–8 m, Wohnblock 12 m, Halle 9 m) mit etwas Abwechslung. Das Protokoll
+nennt die Zahlen für deine Gegend.
+
 **0.40.2 – Fahrt-Rückblick**: Am Ziel (eigene Navigation) oder beim
 Einlegen von P (ab 1 km, einmal pro Fahrt) zeigt das Auto eine Karte: Strecke
 und Zeit, Ø/max Tempo, Verbrauch mit Litern und Kosten gegen deinen Schnitt,

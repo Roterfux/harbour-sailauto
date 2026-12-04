@@ -183,6 +183,14 @@ void CarScreen::showNotification(const QString &app, const QString &title, const
     if (m_banners.size() == 1) m_bannerClock.start();
 }
 
+double CarScreen::controlsOpacity() const
+{
+    if (!m_hideControls || !m_handKnown || m_parked) return 1.0;
+    const double t = m_handClock.isValid() ? m_handClock.elapsed() / 1000.0 : 99;
+    if (m_handNear) return qMin(1.0, 0.15 + t / 0.25);       // in fast
+    return t < 4.0 ? 1.0 : qMax(0.0, 1.0 - (t - 4.0) / 0.8); // out slowly after 4 s
+}
+
 void CarScreen::showSummary(const QString &title, const QStringList &lines, int score, const QString &tip)
 {
     m_summary.title = title;
@@ -1058,9 +1066,18 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
         return;
     }
     // No route: "Ziel" (choose destination) and, if Pure Maps has one, start.
-    // Driver sits left: buttons top left
-    button(QRect(area.left() + pad, area.top() + pad, bar * 3, bar), QStringLiteral("choose"),
-           QStringLiteral("Ziel"), c.accent, c.bg);
+    // Driver sits left: buttons top left. While driving it fades out until a
+    // hand comes near the display (car's proximity sensor); it stays tappable.
+    const double op = controlsOpacity();
+    if (op > 0.01) {
+        p.save();
+        p.setOpacity(op);
+        button(QRect(area.left() + pad, area.top() + pad, bar * 3, bar), QStringLiteral("choose"),
+               QStringLiteral("Ziel"), c.accent, c.bg);
+        p.restore();
+    } else {
+        m_navButtons.append({QRect(area.left() + pad, area.top() + pad, bar * 3, bar), QStringLiteral("choose"), QString()});
+    }
     if (m_nav.app && m_nav.hasRoute)
         button(QRect(area.left() + pad * 2 + bar * 3, area.top() + pad, bar * 6, bar), QStringLiteral("start"),
                QStringLiteral("Navigation starten"), QColor(40, 170, 80), Qt::white);

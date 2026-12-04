@@ -100,6 +100,7 @@ private:
     int m_srcMode = 0;
     bool m_hillshade = false;
     bool m_buildings3d = false;
+    bool m_3dLogged = false;
     void drawBuildings3d(QPainter &p, const QTransform &canvasToDevice, const QPointF &origin, int cz,
                          const QPointF &carWorld, const QRectF &clipDevice); // carWorld: world px at cz
     bool m_shadeLogged = false, m_shadeAsked = false;
