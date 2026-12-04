@@ -13,17 +13,20 @@
 set -e
 G=${SAILAUTO_GADGET:-$(ls -d /sys/kernel/config/usb_gadget/*/ 2>/dev/null | head -1)}
 G=${G%/}
-# Root-only folder (no symlink games in /tmp).
-mkdir -p /run/harbour-sailauto
-SAVE=/run/harbour-sailauto/aoa.saved
+# Root-only folder (no symlink games in /tmp). SAILAUTO_RUN/SAILAUTO_SELF only
+# for tests off the phone.
+RUN=${SAILAUTO_RUN:-/run/harbour-sailauto}
+SELF=${SAILAUTO_SELF:-/usr/share/harbour-sailauto/aoa-gadget.sh}
+mkdir -p "$RUN"
+SAVE=$RUN/aoa.saved
 [ -n "$G" ] || { echo "Kein configfs-USB-Gadget gefunden"; exit 1; }
 CFG=$(ls -d "$G"/configs/*/ | head -1)
 CFG=${CFG%/}
 ACC=$(ls -d "$G"/functions/accessory.* 2>/dev/null | head -1)
 UDC=$(ls /sys/class/udc | head -1)
 
-WATCHPID=/run/harbour-sailauto/watch.pid
-WATCHLOG=/run/harbour-sailauto/watch.log
+WATCHPID=$RUN/watch.pid
+WATCHLOG=$RUN/watch.log
 
 # Android reacts to the host's AOA "START" (kernel uevent ACCESSORY=START) by
 # re-enumerating in accessory mode. Sailfish has nobody doing that, so a car
@@ -93,27 +96,75 @@ is_on() {
 # car over Bluetooth (addresses the app saved in .../harbour-sailauto/cars).
 # Then: accessory mode on, start SailAuto for the user. When the car is gone
 # (USB not configured for 60 s and no car Bluetooth): back to normal USB.
-AUTOLOG=/run/harbour-sailauto/autostart.log
-AUTOUSER=/var/lib/harbour-sailauto/user
+#
+# Event driven, so it costs nothing while no car is there: kernel uevents
+# (udevadm monitor) and bluez "Connected" changes (dbus-monitor) are the only
+# inputs. A 5 s tick runs only while accessory mode is on (60 s "car gone"
+# countdown). The car list is read once and again when the cars file changes.
+AUTOLOG=$RUN/autostart.log
+AUTOUSER=${SAILAUTO_USERFILE:-/var/lib/harbour-sailauto/user}
+EVFIFO=$RUN/events
+USERSTAMP=$RUN/user.stamp
+CARSTAMP=$RUN/cars.stamp
+BTMATCH="type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'"
 
 alog() { echo "$(date +%T) $*" >> "$AUTOLOG"; }
 
 auto_user() { [ -f "$AUTOUSER" ] && head -c 64 "$AUTOUSER" | tr -cd 'a-zA-Z0-9_.-'; }
 
-car_macs() {
-    u=$(auto_user); [ -n "$u" ] || return 0
-    home=$(eval echo "~$u")
-    f="$home/.local/share/org.roterfux/harbour-sailauto/cars"
-    [ -f "$f" ] && grep -E '^([0-9A-F]{2}:){5}[0-9A-F]{2}$' "$f" | head -8
+# True if file $1 changed (mtime or existence) since remember_file $1 $2.
+# Shell builtins only: no process per check.
+file_changed() {
+    if [ -e "$1" ]; then
+        [ -e "$2" ] || return 0
+        [ "$1" -nt "$2" ] || [ "$1" -ot "$2" ]
+    else
+        [ -e "$2" ]
+    fi
+}
+remember_file() { if [ -e "$1" ]; then touch -r "$1" "$2"; else rm -f "$2"; fi; }
+
+# Car list: car_macs "AA:BB:.. ..", car_devs "dev_AA_BB_.. .." (bluez names).
+cars_file=/nonexistent; cars_loaded=0; car_macs=""; car_devs=""
+reload_cars() {
+    if [ "$cars_loaded" = 0 ] || file_changed "$AUTOUSER" "$USERSTAMP"; then
+        remember_file "$AUTOUSER" "$USERSTAMP"
+        u=$(auto_user)
+        if [ -n "$u" ]; then
+            cars_file=${SAILAUTO_CARS:-"$(eval echo "~$u")/.local/share/org.roterfux/harbour-sailauto/cars"}
+        else
+            cars_file=/nonexistent
+        fi
+        cars_loaded=0
+    fi
+    [ "$cars_loaded" = 1 ] && ! file_changed "$cars_file" "$CARSTAMP" && return 0
+    remember_file "$cars_file" "$CARSTAMP"
+    cars_loaded=1
+    car_macs=""; car_devs=""; n=0
+    if [ -f "$cars_file" ]; then
+        while IFS= read -r m || [ -n "$m" ]; do
+            case "$m" in
+            [0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]) ;;
+            *) continue ;;
+            esac
+            [ "$n" -lt 8 ] || break
+            n=$((n + 1))
+            car_macs="${car_macs:+$car_macs }$m"
+            o=$IFS; IFS=:; set -- $m; IFS=$o
+            car_devs="${car_devs:+$car_devs }dev_${1}_${2}_${3}_${4}_${5}_${6}"
+        done < "$cars_file"
+    fi
+    alog "Autos: ${car_macs:-keine}"
 }
 
 car_bt_connected() {
-    for mac in $(car_macs); do
-        dev=dev_$(echo "$mac" | tr ':' '_')
-        for hci in /org/bluez/hci0 /org/bluez/hci1; do
-            dbus-send --system --print-reply --dest=org.bluez "$hci/$dev" \
-                org.freedesktop.DBus.Properties.Get string:org.bluez.Device1 string:Connected 2>/dev/null \
-                | grep -q "boolean true" && return 0
+    for dev in $car_devs; do
+        for hci in hci0 hci1; do
+            [ -e "/sys/class/bluetooth/$hci" ] || continue
+            case "$(dbus-send --system --print-reply --dest=org.bluez "/org/bluez/$hci/$dev" \
+                org.freedesktop.DBus.Properties.Get string:org.bluez.Device1 string:Connected 2>/dev/null)" in
+            *"boolean true"*) return 0 ;;
+            esac
         done
     done
     return 1
@@ -123,12 +174,12 @@ launch_app() {
     u=$(auto_user)
     [ -n "$u" ] || { alog "kein Benutzer bekannt, App nicht gestartet"; return; }
     uid=$(id -u "$u" 2>/dev/null) || { alog "Benutzer $u unbekannt"; return; }
-    date +%s > /run/harbour-sailauto/car     # a running app reacts to this
+    date +%s > "$RUN/car"     # a running app reacts to this
     env="XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/dbus/user_bus_socket"
     if command -v runuser > /dev/null; then
-        runuser -u "$u" -- env $env systemctl --user start harbour-sailauto-auto.service >> "$AUTOLOG" 2>&1
+        runuser -u "$u" -- env $env systemctl --user start harbour-sailauto-auto.service >> "$AUTOLOG" 2>&1 3>&-
     else
-        su "$u" -s /bin/sh -c "env $env systemctl --user start harbour-sailauto-auto.service" >> "$AUTOLOG" 2>&1
+        su "$u" -s /bin/sh -c "env $env systemctl --user start harbour-sailauto-auto.service" >> "$AUTOLOG" 2>&1 3>&-
     fi && alog "App gestartet (Benutzer $u)" || alog "App-Start fehlgeschlagen"
 }
 
@@ -138,46 +189,92 @@ car_found() {
     last_car=$now
     alog "Auto erkannt ($1)"
     if ! is_on; then
-        sh /usr/share/harbour-sailauto/aoa-gadget.sh on > /run/harbour-sailauto/last.log 2>&1 \
-            && echo on > /run/harbour-sailauto/state || echo error > /run/harbour-sailauto/state
+        sh "$SELF" on > "$RUN/last.log" 2>&1 3>&- \
+            && echo on > "$RUN/state" || echo error > "$RUN/state"
         auto_on=1
         absent=0
     fi
     launch_app
 }
 
-auto_tick() {
+bt_check() {
     if car_bt_connected; then
         [ "$bt" = 1 ] || { bt=1; car_found "Bluetooth"; }
     else
         [ "$bt" = 1 ] && alog "Auto-Bluetooth getrennt"
         bt=0
     fi
+}
+
+# Only while accessory mode is on: 60 s countdown once the car is gone.
+auto_tick() {
+    reload_cars
+    bt_check          # also catches a car saved while it was already connected
     if [ "$auto_on" = 1 ]; then
         if ! is_on; then auto_on=0; return; fi       # switched off by the app
         st=$(cat "/sys/class/udc/$UDC/state" 2>/dev/null)
         if [ "$st" = configured ] || [ "$bt" = 1 ]; then absent=0; else absent=$((absent + 5)); fi
         if [ "$absent" -ge 60 ]; then
             alog "Auto weg (USB \"$st\", kein Bluetooth) -> USB normal"
-            sh /usr/share/harbour-sailauto/aoa-gadget.sh off > /run/harbour-sailauto/last.log 2>&1
-            echo off > /run/harbour-sailauto/state
+            sh "$SELF" off > "$RUN/last.log" 2>&1 3>&-
+            echo off > "$RUN/state"
             auto_on=0
         fi
     fi
 }
 
+# The 5 s tick runs only while auto_on=1; otherwise nothing wakes us.
+tickpid=""
+tick_sync() {
+    if [ "$auto_on" = 1 ]; then
+        [ -n "$tickpid" ] && return 0
+        ( while sleep 5; do echo TICK; done ) >&3 &
+        tickpid=$!
+        alog "Auto-Modus: Prüfung alle 5 s"
+    elif [ -n "$tickpid" ]; then
+        kill "$tickpid" 2>/dev/null
+        tickpid=""
+        alog "Auto-Modus aus: wartet nur noch auf Ereignisse"
+    fi
+}
+
 auto_watch() {
     set +e   # long-running loop: a failed probe must not end it
-    mkdir -p /run/harbour-sailauto
-    alog "Autostart-Wächter läuft (Autos: $(car_macs | tr '\n' ' '))"
+    mkdir -p "$RUN"
+    # One FIFO collects all events; held open read-write on fd 3 (never EOF),
+    # then unlinked so nobody else can write to it.
+    rm -f "$EVFIFO"
+    mkfifo -m 600 "$EVFIFO" || { alog "mkfifo fehlgeschlagen"; exit 1; }
+    exec 3<> "$EVFIFO"
+    rm -f "$EVFIFO" "$USERSTAMP" "$CARSTAMP"
+    reload_cars
+    alog "Autostart-Wächter läuft (ereignisgesteuert)"
+    # Producers restart themselves if they die (e.g. dbus or udev restart),
+    # waiting longer each time so a tool that keeps failing cannot poll us.
+    ( d=5; while :; do udevadm monitor --kernel --property 2>/dev/null; sleep $d
+        [ $d -lt 600 ] && d=$((d * 2)); done ) >&3 &
+    if command -v dbus-monitor > /dev/null; then
+        ( d=5; while :; do dbus-monitor --system "$BTMATCH" 2>/dev/null; sleep $d
+            [ $d -lt 600 ] && d=$((d * 2)); done ) >&3 &
+    else
+        alog "dbus-monitor fehlt: Bluetooth nur im Auto-Modus geprüft"
+    fi
     is_on && auto_on=1 || auto_on=0
-    absent=0; bt=0; last=0; last_car=0
-    {
-        udevadm monitor --kernel --property 2>/dev/null &
-        while sleep 5; do echo TICK; done
-    } | while IFS= read -r line; do
+    absent=0; bt=0; last=0; last_car=0; sigdev=""
+    bt_check          # a car may already be connected
+    tick_sync
+    while IFS= read -r line; do
         case "$line" in
         TICK) auto_tick ;;
+        signal*member=PropertiesChanged*)
+            # dbus-monitor header: ... path=/org/bluez/hci0/dev_AA_..; interface=...
+            sigdev=${line#*path=}; sigdev=${sigdev%%;*}; sigdev=${sigdev##*/} ;;
+        *'string "Connected"'*)
+            reload_cars
+            case " $car_devs " in
+            *" $sigdev "*) bt_check ;;
+            esac
+            ;;
         ACCESSORY=START)
             alog "Kernel: ACCESSORY=START"
             if is_on; then
@@ -197,8 +294,10 @@ auto_watch() {
             fi
             ;;
         ACCESSORY=*) alog "Kernel: $line" ;;
+        *) continue ;;
         esac
-    done
+        tick_sync
+    done <&3
 }
 
 status() {
