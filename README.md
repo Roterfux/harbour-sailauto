@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.7 – Seitenleiste bei Annäherung**: Die Leiste links verschwindet,
+Karte und Seiten nutzen die ganze Breite. Kommt eine Hand zum Display
+(Näherungssensor, VW) oder tippt man an den linken Rand, gleitet sie herein;
+4 s nach dem Wegnehmen geht sie wieder. Abschaltbar (Info → Einstellungen →
+„Leiste bei Annäherung“, App: Ziele/Aussehen). Ohne Näherungssensor bleibt
+die Leiste immer da.
+
 **0.40.5**: ExLAP fragt beim Auto die Beschreibung der Navigations-Befehle
 ab (Nav_StartGuidance, Nav_ResolveAddress, Nav_GpxImport …, nur lesen) und
 schreibt sie in die Aufzeichnung: Vorbereitung, um ein Ziel an die

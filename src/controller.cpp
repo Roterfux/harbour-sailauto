@@ -1208,6 +1208,7 @@ void Controller::applySettings()
     m_exlap.setTankLiters(st.value(QStringLiteral("fuel/tankLiters"), 58).toDouble());
     m_map.setBuildings3d(st.value(QStringLiteral("map/buildings3d"), false).toBool());
     m_screen.setHideControls(st.value(QStringLiteral("ui/handControls"), true).toBool());
+    m_screen.setHideRail(st.value(QStringLiteral("ui/handRail"), true).toBool());
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
     m_screen.setThemeChoice(st.value(QStringLiteral("ui/theme"), 0).toInt());
@@ -2756,6 +2757,8 @@ void Controller::refreshCarSettings()
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("trips/summary"), true).toBool());
     add(QStringLiteral("ui/handControls"), QStringLiteral("Tasten bei Annäherung"), QStringLiteral("eye"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handControls"), true).toBool());
+    add(QStringLiteral("ui/handRail"), QStringLiteral("Leiste bei Annäherung"), QStringLiteral("apps"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handRail"), true).toBool());
     add(QStringLiteral("notifyToCar"), QStringLiteral("Hinweise"), QStringLiteral("bell"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, m_notifyToCar);
     add(QStringLiteral("power/save"), QStringLiteral("Stromsparen"), QStringLiteral("battery"),

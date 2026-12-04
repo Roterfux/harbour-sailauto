@@ -40,6 +40,7 @@ public:
     // Car's proximity sensor at the display: hand near -> controls shown
     void setHandNear(bool near) { if (!m_handKnown || near != m_handNear) { m_handKnown = true; m_handNear = near; m_handClock.start(); } }
     void setHideControls(bool on) { m_hideControls = on; }
+    void setHideRail(bool on) { m_hideRail = on; } // side bar only when a hand comes near
     // Trip summary on arrival (tap or 45 s closes it); score < 0 = none
     void showSummary(const QString &title, const QStringList &lines, int score, const QString &tip);
     // Settings shown in the car (Info page, tab "Einstellungen")
@@ -175,7 +176,12 @@ private:
     int m_infoTab = 0;            // 0 Info, 1 Einstellungen, 2 Statistik
     QVector<QPair<QString, double>> m_tripStats;
     QString m_statsLine;
-    bool m_handKnown = false, m_handNear = false, m_hideControls = true;
+    bool m_handKnown = false, m_handNear = false, m_hideControls = true, m_hideRail = false;
+    double m_railFrac = 1.0;       // side bar shown 0..1 (slides)
+    double m_layoutFrac = 1.0;
+    QElapsedTimer m_railClock, m_lastPress;
+    void updateRail();
+    int m_railBlocked = 0;         // press swallowed (it only brought the bar)
     QElapsedTimer m_handClock;
     double controlsOpacity() const;
     struct Summary { QString title, tip; QStringList lines; int score = -1; };

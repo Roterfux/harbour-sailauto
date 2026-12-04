@@ -230,6 +230,14 @@ Page {
                 onCheckedChanged: controller.setSetting("ui/handControls", checked)
             }
             IconSwitch {
+                icon: "apps"
+                text: qsTr("Seitenleiste bei Annäherung")
+                description: qsTr("VW: Die Leiste links (Uhr, Start, Karte, Musik …) verschwindet, Karte und Seiten werden breiter. "
+                                  + "Sie gleitet herein, sobald eine Hand zum Display kommt; Tippen am linken Rand holt sie auch.")
+                checked: controller.setting("ui/handRail", true)
+                onCheckedChanged: controller.setSetting("ui/handRail", checked)
+            }
+            IconSwitch {
                 icon: "battery"
                 text: qsTr("Stromsparen")
                 description: qsTr("Ruhige Seiten nur 1 Bild/s statt 30, volle Rate sobald sich etwas bewegt oder du tippst.")

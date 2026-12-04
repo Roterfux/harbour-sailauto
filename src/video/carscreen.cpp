@@ -88,8 +88,9 @@ void CarScreen::layout()
 {
     const int h = m_safe.height();
     // Strip on the driver side (left), about 84 px on 800x480
-    const int rw = qMax(76, qMin(m_safe.width() * 2 / 15, h * 104 / 480));
-    m_rail = QRect(m_safe.left(), m_safe.top(), rw, h);
+    const int rwFull = qMax(76, qMin(m_safe.width() * 2 / 15, h * 104 / 480));
+    const int rw = int(rwFull * m_layoutFrac + 0.5); // slides in / out (hidden side bar)
+    m_rail = QRect(m_safe.left() - (rwFull - rw), m_safe.top(), rwFull, h);
     m_area = m_safe.adjusted(rw, 0, 0, 0);
     const int pad = padding();
     m_body = m_area.adjusted(pad, pad, -pad, -pad);
@@ -98,8 +99,8 @@ void CarScreen::layout()
     const int itemW = rw * 88 / 104, itemH = h * 58 / 480, gap = h * 2 / 480;
     const int top = m_safe.top() + h * 78 / 480;
     for (int i = 0; i < 5; ++i)
-        m_railItems.append({QRect(m_rail.left() + (rw - itemW) / 2, top + i * (itemH + gap), itemW, itemH), pages[i]});
-    m_statusRect = QRect(m_rail.left(), m_safe.top(), rw, top - m_safe.top() - gap);
+        m_railItems.append({QRect(m_rail.left() + (rwFull - itemW) / 2, top + i * (itemH + gap), itemW, itemH), pages[i]});
+    m_statusRect = QRect(m_rail.left(), m_safe.top(), rwFull, top - m_safe.top() - gap);
 
     m_tiles.clear();
     const QRect area = m_body;
@@ -1759,7 +1760,17 @@ void CarScreen::touch(int action, int x, int y)
             if (m_dragMoved) m_phoneScroll = m_dragStartScroll - (y - m_dragStartY);
         }
     }
+    if (action == 0 && m_hideRail && m_railFrac < 0.5 && x < m_safe.left() + m_safe.height() * 104 / 480) {
+        m_lastPress.start(); // the bar was hidden: this touch only brings it
+        m_railBlocked = 1;
+        return;
+    }
+    if (m_railBlocked) { // rest of that touch
+        if (action == 1) m_railBlocked = 0;
+        return;
+    }
     if (action == 0) { // press
+        m_lastPress.start();
         m_pressClock.start();
         m_pressedTile = -1;
         m_pressedApp = -1;
@@ -2823,9 +2834,29 @@ bool CarScreen::initGpu()
     return true;
 }
 
+// Side bar hidden until a hand comes near the display (car's proximity
+// sensor) or the screen is touched; it goes again 4 s after the hand left.
+void CarScreen::updateRail()
+{
+    double target = 1.0;
+    if (m_hideRail && m_handKnown && !callFullScreen()) {
+        const bool recentTouch = m_lastPress.isValid() && m_lastPress.elapsed() < 6000;
+        const bool justLeft = !m_handNear && m_handClock.isValid() && m_handClock.elapsed() < 4000;
+        target = (m_handNear || recentTouch || justLeft) ? 1.0 : 0.0;
+    }
+    const double dt = m_railClock.isValid() ? qMin(0.2, m_railClock.restart() / 1000.0) : (m_railClock.start(), 0.0);
+    if (target > m_railFrac) m_railFrac = qMin(target, m_railFrac + dt / 0.18); // in fast
+    else if (target < m_railFrac) m_railFrac = qMax(target, m_railFrac - dt / 0.35); // out gently
+    if (qAbs(m_railFrac - m_layoutFrac) > 0.001) {
+        m_layoutFrac = m_railFrac;
+        layout();
+    }
+}
+
 const QImage &CarScreen::render()
 {
     ++m_frame;
+    updateRail();
     if (m_gpuWanted && initGpu()) {
         m_fbo->bind();
         {
