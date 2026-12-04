@@ -58,6 +58,7 @@ HEADERS += \
     src/trips/triplog.h \
     src/car/exlap.h \
     src/nav/fuelprices.h \
+    src/phone/speaker.h \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/net/services.h \
@@ -97,6 +98,7 @@ SOURCES += \
     src/trips/triplog.cpp \
     src/car/exlap.cpp \
     src/nav/fuelprices.cpp \
+    src/phone/speaker.cpp \
     src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
     src/net/services.cpp \

@@ -447,6 +447,33 @@ Controller::Controller(QObject *parent) : QObject(parent)
                       .arg(app, category.isEmpty() ? QString() : QStringLiteral(" [") + category + QLatin1Char(']'))
                       .arg(title.size()).arg(body.size()));
         m_screen.showNotification(app, title, body);
+        if (readAloudOn()) {
+            m_unread.append({app, title, body});
+            while (m_unread.size() > 20) m_unread.removeFirst();
+            updateUnreadUi();
+        }
+    });
+    connect(&m_speaker, &Speaker::log, this, &Controller::appendLog);
+    connect(&m_speaker, &Speaker::started, this, [this]() {
+        // music off while reading, back afterwards
+        m_readPausedMusic = m_mpris.playing();
+        if (m_readPausedMusic) m_mpris.pause();
+        updateUnreadUi();
+    });
+    connect(&m_speaker, &Speaker::finished, this, [this]() {
+        if (m_readPausedMusic) {
+            m_readPausedMusic = false;
+            QTimer::singleShot(600, this, [this]() { m_mpris.play(); });
+        }
+        updateUnreadUi();
+    });
+    connect(&m_screen, &CarScreen::readRequested, this, &Controller::readUnread);
+    connect(&m_screen, &CarScreen::readOne, this, [this](const QString &app, const QString &title, const QString &body) {
+        if (!readAloudOn()) return;
+        m_speaker.say({QStringLiteral("%1. %2. %3").arg(app, title, body.left(400))});
+        for (int i = 0; i < m_unread.size(); ++i) // read: not unread any more
+            if (m_unread[i].title == title && m_unread[i].body == body) { m_unread.remove(i); break; }
+        updateUnreadUi();
     });
     // A running app follows the autostart watcher too (car came back while open).
     m_lastCarSeen = QFileInfo(QStringLiteral("/run/harbour-sailauto/car")).lastModified();
@@ -657,6 +684,11 @@ void Controller::startSeeking(int dir)
 
 void Controller::onCarKey(int code, bool pressed, bool longPress)
 {
+    // Voice key on the steering wheel: read the new notifications aloud
+    if (code == 84 && readAloudOn() && QSettings().value(QStringLiteral("notify/readKey"), true).toBool()) {
+        if (!pressed && !longPress) readUnread();
+        return;
+    }
     // CALL / ENDCALL: answer, decline, hang up.
     if ((code == 5 || code == 6) && m_calls.call().state != CallInfo::None) {
         if (!pressed) return;
@@ -2759,6 +2791,9 @@ void Controller::refreshCarSettings()
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handControls"), true).toBool());
     add(QStringLiteral("ui/handRail"), QStringLiteral("Leiste bei Annäherung"), QStringLiteral("apps"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handRail"), true).toBool());
+    if (Speaker::installed())
+        add(QStringLiteral("notify/read"), QStringLiteral("Vorlesen"), QStringLiteral("volume"),
+            {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("notify/read"), true).toBool());
     add(QStringLiteral("notifyToCar"), QStringLiteral("Hinweise"), QStringLiteral("bell"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, m_notifyToCar);
     add(QStringLiteral("power/save"), QStringLiteral("Stromsparen"), QStringLiteral("battery"),
@@ -3027,4 +3062,40 @@ void Controller::showTripSummary(const QString &why)
                          lines, score, score >= 0 ? tip : QString());
     appendLog(QStringLiteral("Fahrt-Rückblick (%1): %2 km%3").arg(why).arg(de.toString(km, 'f', 1))
                   .arg(score >= 0 ? QStringLiteral(", Effizienz %1").arg(score) : QString()));
+}
+
+bool Controller::readAloudOn() const
+{
+    return Speaker::installed() && QSettings().value(QStringLiteral("notify/read"), true).toBool();
+}
+
+void Controller::updateUnreadUi()
+{
+    m_screen.setUnread(readAloudOn() ? m_unread.size() : 0, m_speaker.busy());
+}
+
+// Voice key / bell: the new notifications aloud (again: stop)
+void Controller::readUnread()
+{
+    if (!readAloudOn()) return;
+    if (m_speaker.busy()) {
+        m_speaker.stop();
+        appendLog(QStringLiteral("Vorlesen: gestoppt"));
+        if (m_readPausedMusic) { m_readPausedMusic = false; m_mpris.play(); }
+        updateUnreadUi();
+        return;
+    }
+    QStringList parts;
+    if (m_unread.isEmpty()) {
+        parts << QStringLiteral("Keine neuen Nachrichten.");
+    } else {
+        parts << (m_unread.size() == 1 ? QStringLiteral("Eine neue Nachricht.") : QStringLiteral("%1 neue Nachrichten.").arg(m_unread.size()));
+        for (const Unread &u : m_unread)
+            parts << QStringLiteral("%1. %2. %3").arg(u.app, u.title, u.body.left(400));
+    }
+    // Log only how many (the log may be shared)
+    appendLog(QStringLiteral("Vorlesen: %1 Nachricht(en)").arg(m_unread.size()));
+    m_unread.clear();
+    m_speaker.say(parts);
+    updateUnreadUi();
 }

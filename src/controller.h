@@ -27,6 +27,7 @@
 #include "trips/triplog.h"
 #include "car/exlap.h"
 #include "nav/fuelprices.h"
+#include "phone/speaker.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -301,6 +302,14 @@ private:
     TripLog m_tripLog;
     Exlap m_exlap;
     FuelPrices m_fuel;
+    // Notifications read aloud (Speech Note)
+    Speaker m_speaker;
+    struct Unread { QString app, title, body; };
+    QVector<Unread> m_unread;
+    bool m_readPausedMusic = false;
+    bool readAloudOn() const;
+    void readUnread();
+    void updateUnreadUi();
     bool m_fuelWarned = false;     // low-fuel banner shown on this drive
     bool m_fuelForBanner = false;  // the running search is for that banner
     void searchFuel(bool forBanner);

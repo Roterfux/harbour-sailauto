@@ -192,6 +192,38 @@ double CarScreen::controlsOpacity() const
     return t < 4.0 ? 1.0 : qMax(0.0, 1.0 - (t - 4.0) / 0.8); // out slowly after 4 s
 }
 
+void CarScreen::drawBell(QPainter &p)
+{
+    m_bellRect = QRect();
+    if ((m_unread <= 0 && !m_reading) || callFullScreen()) return;
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const int d = qMax(48, m_safe.height() / 8);
+    const int pad = padding();
+    const QRect r(m_area.right() - pad - d, m_area.bottom() - pad - d - m_safe.height() / 14, d, d);
+    m_bellRect = r.adjusted(-6, -6, 6, 6); // easy to hit
+    p.save();
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 70));
+    p.drawEllipse(QRectF(r).translated(0, 3));
+    p.setBrush(m_reading ? c.accent : c.panel);
+    p.drawEllipse(r);
+    drawMdi(p, QRectF(r).adjusted(d * 0.25, d * 0.25, -d * 0.25, -d * 0.25),
+            m_reading ? QStringLiteral("pause") : QStringLiteral("bell"), m_reading ? QColor(255, 255, 255) : c.accent);
+    if (!m_reading && m_unread > 0) { // count badge
+        const int bd = d * 9 / 20;
+        const QRect br(r.right() - bd * 2 / 3, r.top() - bd / 4, bd, bd);
+        p.setBrush(QColor(220, 60, 50));
+        p.drawEllipse(br);
+        QFont f = p.font();
+        f.setBold(true);
+        f.setPixelSize(bd * 3 / 5);
+        p.setFont(f);
+        p.setPen(Qt::white);
+        p.drawText(br, Qt::AlignCenter, m_unread > 9 ? QStringLiteral("9+") : QString::number(m_unread));
+    }
+    p.restore();
+}
+
 void CarScreen::showSummary(const QString &title, const QStringList &lines, int score, const QString &tip)
 {
     m_summary.title = title;
@@ -1802,10 +1834,18 @@ void CarScreen::touch(int action, int x, int y)
             m_pressedApp = -1;
             return;
         }
+        if (!m_bellRect.isNull() && m_bellRect.contains(m_touch)) {
+            emit readRequested();
+            m_pressedTile = -1;
+            m_pressedApp = -1;
+            return;
+        }
         if (!m_banners.isEmpty() && m_bannerRect.contains(m_touch)) {
-            const QString action = m_banners.first().action;
+            const Banner b = m_banners.first();
+            const QString action = b.action;
             m_banners.removeFirst();
             if (action == QLatin1String("fuel")) openFuel();
+            else if (action.isEmpty()) emit readOne(b.app, b.title, b.body); // read this one aloud
             m_bannerClock.start();
             m_pressedTile = -1;
             m_pressedApp = -1;
@@ -2910,6 +2950,7 @@ void CarScreen::paintFrame(QPainter &p)
 
     drawLoading(p);
     drawVolume(p);
+    drawBell(p);
     drawSummary(p);
     drawBanner(p);
     drawCall(p);

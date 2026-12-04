@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.8 – Nachrichten vorlesen**: Mit der App Speech Note (harbour-dsnote,
+eine deutsche Stimme darin laden) liest SailAuto neue Benachrichtigungen vor:
+Sprachtaste am Lenkrad oder die 🔔 unten rechts im Auto (mit Anzahl);
+nochmal drücken stoppt. Antippen eines Hinweises liest genau diesen vor.
+Musik pausiert solange und läuft danach weiter. Startet Speech Note bei
+Bedarf selbst (--service). Abschaltbar: Dienste → „Nachrichten vorlesen“ /
+„Sprachtaste liest vor“, im Auto Info → Einstellungen → „Vorlesen“.
+
 **0.40.7 – Seitenleiste bei Annäherung**: Die Leiste links verschwindet,
 Karte und Seiten nutzen die ganze Breite. Kommt eine Hand zum Display
 (Näherungssensor, VW) oder tippt man an den linken Rand, gleitet sie herein;

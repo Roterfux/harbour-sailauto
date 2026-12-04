@@ -41,6 +41,8 @@ public:
     void setHandNear(bool near) { if (!m_handKnown || near != m_handNear) { m_handKnown = true; m_handNear = near; m_handClock.start(); } }
     void setHideControls(bool on) { m_hideControls = on; }
     void setHideRail(bool on) { m_hideRail = on; } // side bar only when a hand comes near
+    // Unread notifications to read aloud (0 = no bell); reading: bell shows "stop"
+    void setUnread(int n, bool reading) { m_unread = n; m_reading = reading; }
     // Trip summary on arrival (tap or 45 s closes it); score < 0 = none
     void showSummary(const QString &title, const QStringList &lines, int score, const QString &tip);
     // Settings shown in the car (Info page, tab "Einstellungen")
@@ -127,6 +129,8 @@ signals:
     void navPick(int index); // a search result
     void navStop();
     void navFuel();  // "Tanken": fuel stations around, cheapest first
+    void readRequested();                 // bell: read the notifications aloud (or stop)
+    void readOne(const QString &app, const QString &title, const QString &body); // banner tapped
     // Music page: "Liste" tapped / an entry picked
     void musicListRequested();
     void musicListPicked(int index);
@@ -176,6 +180,10 @@ private:
     int m_infoTab = 0;            // 0 Info, 1 Einstellungen, 2 Statistik
     QVector<QPair<QString, double>> m_tripStats;
     QString m_statsLine;
+    int m_unread = 0;
+    bool m_reading = false;
+    QRect m_bellRect;
+    void drawBell(QPainter &p);
     bool m_handKnown = false, m_handNear = false, m_hideControls = true, m_hideRail = false;
     double m_railFrac = 1.0;       // side bar shown 0..1 (slides)
     double m_layoutFrac = 1.0;

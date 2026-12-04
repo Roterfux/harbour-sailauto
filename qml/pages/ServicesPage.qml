@@ -188,6 +188,21 @@ Page {
                 checked: controller.notifyToCar
                 onCheckedChanged: controller.notifyToCar = checked
             }
+            IconSwitch {
+                icon: "volume"
+                text: qsTr("Nachrichten vorlesen (Speech Note)")
+                description: qsTr("Sprachtaste am Lenkrad oder 🔔 im Auto: neue Nachrichten werden vorgelesen, Musik pausiert solange. "
+                                  + "Braucht die App Speech Note mit einer deutschen Stimme. Antippen eines Hinweises liest ihn vor.")
+                checked: controller.setting("notify/read", true)
+                onCheckedChanged: controller.setSetting("notify/read", checked)
+            }
+            IconSwitch {
+                icon: "volume"
+                text: qsTr("Sprachtaste liest vor")
+                description: qsTr("Aus: die Sprachtaste bleibt frei.")
+                checked: controller.setting("notify/readKey", true)
+                onCheckedChanged: controller.setSetting("notify/readKey", checked)
+            }
 
             IconSection { text: qsTr("Auf dem Telefon gefunden"); icon: "info" }
 
