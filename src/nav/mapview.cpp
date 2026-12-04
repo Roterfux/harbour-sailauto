@@ -235,6 +235,33 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     }
     static const bool dbg3d = !qgetenv("SAILAUTO_MAPTIME").isEmpty();
     if (dbg3d) qInfo("3d: %d buildings near, %d drawn", list.size(), items.size());
+    // The route on the screen near the car: buildings in front of it become
+    // see-through, and the line is drawn once more on top (faint, "x-ray")
+    QVector<QPointF> routePts;
+    QPolygonF routeCanvas;
+    if (m_route.size() > 1) {
+        const double reach = radius14 * toCz * 1.3; // canvas px
+        for (const QPointF &ll : m_route) routeCanvas << worldPixel(ll.x(), ll.y(), cz) - origin;
+        for (int i = 0; i + 1 < routeCanvas.size(); ++i) {
+            const QPointF a = routeCanvas[i], b = routeCanvas[i + 1];
+            if (QLineF(a, carCanvas).length() > reach && QLineF(b, carCanvas).length() > reach) continue;
+            const int n = qBound(1, int(QLineF(a, b).length() / 6.0), 400);
+            for (int k = 0; k <= n; ++k) routePts << M.map(a + (b - a) * (double(k) / n));
+        }
+    }
+    auto covers = [&routePts](const Item &it) {
+        if (routePts.isEmpty()) return false;
+        const QRectF bb = it.roof.boundingRect().united(it.base.boundingRect());
+        for (const QPointF &pt : routePts) {
+            if (!bb.contains(pt)) continue;
+            if (it.roof.containsPoint(pt, Qt::OddEvenFill)) return true;
+            for (int i = 0; i + 1 < it.base.size(); ++i)
+                if (QPolygonF({it.base[i], it.base[i + 1], it.roof[i + 1], it.roof[i]}).containsPoint(pt, Qt::OddEvenFill)) return true;
+        }
+        return false;
+    };
+    bool anyCovering = false;
+    int seeCount = 0;
     const QColor wallA = m_night ? QColor(58, 64, 80) : QColor(196, 190, 181);
     const QColor wallB = m_night ? QColor(44, 49, 62) : QColor(172, 166, 158);
     const QColor roof = m_night ? QColor(76, 83, 101) : QColor(226, 222, 214);
@@ -244,6 +271,10 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     p.setClipRect(clipDevice);
     p.setRenderHint(QPainter::Antialiasing, true);
     for (const Item &it : items) {
+        const bool see = covers(it);
+        anyCovering = anyCovering || see;
+        if (see) ++seeCount;
+        p.setOpacity(see ? 0.35 : 1.0);
         // walls: the ones facing the viewer (lower on screen) last
         const int n = it.base.size();
         QVector<QPair<double, int>> walls;
@@ -259,6 +290,14 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
         }
         p.setBrush(roof);
         p.drawPolygon(it.roof);
+    }
+    p.setOpacity(1.0);
+    static const bool dbgSee = !qgetenv("SAILAUTO_MAPTIME").isEmpty();
+    if (dbgSee && seeCount) qInfo("3d: %d see-through over the route", seeCount);
+    if (anyCovering && routeCanvas.size() > 1) { // the route through the buildings, faint
+        p.setTransform(M);
+        p.setPen(QPen(QColor(30, 120, 230, 120), 10, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(routeCanvas);
     }
     p.restore();
 }

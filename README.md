@@ -194,6 +194,10 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.4**: 3D-Gebäude vor der Route werden durchsichtig, und die Route wird
+über den Gebäuden noch einmal blass gezeichnet: man sieht sie auch hinter
+Häusern.
+
 **0.40.3 – Näherungssensor, Gebäudehöhen**: Der Touran meldet über ExLAP,
 wenn eine Hand zum Display kommt (wie im VW-Menü). SailAuto schaltet dann
 sofort auf volle Bildrate (Tippen reagiert schneller) und blendet beim
