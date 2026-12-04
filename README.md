@@ -194,6 +194,11 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.40.5**: ExLAP fragt beim Auto die Beschreibung der Navigations-Befehle
+ab (Nav_StartGuidance, Nav_ResolveAddress, Nav_GpxImport …, nur lesen) und
+schreibt sie in die Aufzeichnung: Vorbereitung, um ein Ziel an die
+eingebaute VW-Navigation zu geben (Pfeile im Tacho-Display).
+
 **0.40.4**: 3D-Gebäude vor der Route werden durchsichtig, und die Route wird
 über den Gebäuden noch einmal blass gezeichnet: man sieht sie auch hinter
 Häusern.

@@ -87,6 +87,7 @@ private:
     int m_probeStep = 0;
     int m_ready = 0;
     QSet<QString> m_subscribed;
+    QSet<QString> m_asked;     // command descriptions asked for
     QHash<QString, QString> m_lastRaw;    // url -> last Dat (log only changes)
     QVariantMap m_values;
     QSet<QString> m_seenUrls;

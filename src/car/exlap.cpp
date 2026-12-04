@@ -100,6 +100,7 @@ void Exlap::attach(aap::Session *session)
     m_probeStep = 0;
     m_ready = 0;
     m_subscribed.clear();
+    m_asked.clear();
     m_lastRaw.clear();
     m_seenUrls.clear();
     m_partial.clear();
@@ -369,7 +370,15 @@ void Exlap::feed(int idx, const QString &innerRaw)
             const QString m = it.next().captured(0);
             const QString u = attr(m, QStringLiteral("Match"), QStringLiteral("url"));
             if (u.isEmpty()) continue;
-            if (attr(m, QStringLiteral("Match"), QStringLiteral("type")) == QLatin1String("function")) { ++functions; continue; } // commands, not data
+            if (attr(m, QStringLiteral("Match"), QStringLiteral("type")) == QLatin1String("function")) {
+                ++functions; // commands, not data. For the car's own navigation (dashboard arrows):
+                // ask how they are called (read-only; the answer goes to the recording)
+                if (u.startsWith(QLatin1String("Nav_")) && !m_asked.contains(u)) {
+                    m_asked.insert(u);
+                    request(idx, QStringLiteral("<Interface url=\"%1\"/>").arg(esc(u)));
+                }
+                continue;
+            }
             urls << u;
         }
         s.urls = urls.size();
