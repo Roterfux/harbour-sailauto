@@ -194,6 +194,21 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.41.0 – Leiste unten, Favoriten, Routen offline**:
+- *Leiste unten* (Wahl: Links / Unten, im Auto Info → Einstellungen →
+  „Leiste“, in der App unter Ziele): Uhr mit Netz/Akku, die fünf Seiten und
+  rechts nächste Abbiegung, Musik oder Wetter in einer Zeile; die Karte wird
+  breiter. „Leiste bei Annäherung“ gilt auch hier (sie gleitet von unten).
+- *Favoriten*: in der App unter Ziele Name + Adresse anlegen (oder „Aktuelles
+  Ziel merken“), lange drücken löscht. Im Auto: Karte → Ziel → ★ oben in der
+  Liste. Beim ersten Mal wird gesucht, danach kennt SailAuto den Ort und
+  rechnet sofort.
+- *Routen offline*: Jede berechnete Route wird am Telefon gespeichert; ist
+  später kein Routendienst erreichbar und du bist auf ihr (300 m), nimmt
+  SailAuto sie. Kartenkacheln entlang der Route bleiben 3 Monate nach der
+  letzten Nutzung (genutzte werden wieder frisch); älteres wird gelöscht,
+  Jüngeres nur über 1,5 GB.
+
 **0.40.8 – Nachrichten vorlesen**: Mit der App Speech Note (harbour-dsnote,
 eine deutsche Stimme darin laden) liest SailAuto neue Benachrichtigungen vor:
 Sprachtaste am Lenkrad oder die 🔔 unten rechts im Auto (mit Anzahl);

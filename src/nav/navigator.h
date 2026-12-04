@@ -63,7 +63,16 @@ private:
     bool m_active = false;
     bool m_busy = false;
     QString m_destTitle;
+public:
+    QString destTitle() const { return m_destTitle; }
+    double destLat() const { return m_destLat; }
+    double destLon() const { return m_destLon; }
+private:
     double m_destLat = 0, m_destLon = 0;
+    // Routes kept on the phone (3 months), per destination: used without network
+    void storeRoute(const QByteArray &json);
+    bool useStoredRoute();
+    QString routeFile() const;
     bool m_havePos = false;
     double m_lat = 0, m_lon = 0, m_bearing = -1, m_speed = 0;
 

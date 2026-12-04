@@ -102,7 +102,12 @@ public:
     Q_INVOKABLE QVariantList carSamples(int days) const { return m_tripLog.samples(days); }
     Q_INVOKABLE QVariantList carValues() const;   // all current car values (ExLAP)
     Q_INVOKABLE QVariantList infoRows() const;    // as on the car's Info page
-    Q_INVOKABLE QVariantMap funStats() const;     // month, records, style, when you drive, forecasts
+    Q_INVOKABLE QVariantMap funStats() const;
+    // Favourite destinations {name, address, lat, lon}
+    Q_INVOKABLE QVariantList favorites() const;
+    Q_INVOKABLE void addFavorite(const QString &name, const QString &address);
+    Q_INVOKABLE void removeFavorite(int index);
+    Q_INVOKABLE bool addCurrentDestinationAsFavorite();     // month, records, style, when you drive, forecasts
     Q_INVOKABLE void testService(const QString &key);
     Q_INVOKABLE QVariantList dependencies() const;
     // Simple settings for the settings page (stored in QSettings, applied at once):
@@ -284,6 +289,8 @@ private:
     void refreshTripStats();
     void showTripSummary(const QString &why);
     bool m_summaryShown = false;
+    int m_pendingFav = -1; // search for a favourite running: its pick gives it coordinates
+    void saveFavorites(const QVariantList &l);
     void updateDayNight();
     bool m_darkRecheck = false;
     class QNetworkAccessManager *m_probeNet = nullptr;

@@ -52,6 +52,7 @@ MapView::MapView(QObject *parent) : QObject(parent)
     m_net->setCache(cache);
     connect(m_net, &QNetworkAccessManager::finished, this, &MapView::onReply);
     m_url = QStringLiteral("http://127.0.0.1:8553/v1/tile?style=default&daylight={daylight}&shift=0&scale=1&z={z}&x={x}&y={y}");
+    QTimer::singleShot(60000, this, &MapView::trimStore); // tiles not used for 3 months go
 }
 
 QString MapView::tileTemplate() const
@@ -639,7 +640,12 @@ void MapView::prefetchRoute(const QVector<QPointF> &latlon)
         const QString k = QStringLiteral("%1/%2").arg(x).arg(y);
         if (seen.contains(k)) return;
         seen.insert(k);
-        if (!QFile::exists(storePath(z, x, y))) m_prefetch.append(QPoint(x, y));
+        const QString f = storePath(z, x, y);
+        if (!QFile::exists(f)) m_prefetch.append(QPoint(x, y));
+        else { // used again: keeps it 3 more months
+            QFile h(f);
+            if (h.open(QIODevice::ReadWrite)) h.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+        }
     };
     for (int i = 0; i + 1 < latlon.size(); ++i) {
         const QPointF a = worldPixel(latlon[i].x(), latlon[i].y(), z) / kTile;
@@ -697,7 +703,8 @@ void MapView::startPrefetch()
 
 void MapView::trimStore()
 {
-    // Keep the store below ~400 MB: oldest files go first
+    // Tiles not used for 3 months go; younger ones stay (only above 1.5 GB the
+    // oldest go first, so the phone never fills up)
     struct F { QString path; qint64 size; QDateTime t; };
     QVector<F> files;
     qint64 total = 0;
@@ -708,14 +715,20 @@ void MapView::trimStore()
         files.append({fi.filePath(), fi.size(), fi.lastModified()});
         total += fi.size();
     }
-    const qint64 limit = 400LL * 1024 * 1024;
-    if (total <= limit) return;
-    std::sort(files.begin(), files.end(), [](const F &a, const F &b) { return a.t < b.t; });
-    for (const F &f : files) {
-        if (total <= limit * 3 / 4) break;
-        QFile::remove(f.path);
-        total -= f.size;
+    const QDateTime old = QDateTime::currentDateTime().addDays(-90);
+    int removed = 0;
+    for (const F &f : files)
+        if (f.t < old && QFile::remove(f.path)) { total -= f.size; ++removed; }
+    const qint64 limit = 1536LL * 1024 * 1024;
+    if (total > limit) {
+        std::sort(files.begin(), files.end(), [](const F &a, const F &b) { return a.t < b.t; });
+        for (const F &f : files) {
+            if (total <= limit * 3 / 4) break;
+            if (f.t < old) continue; // gone already
+            if (QFile::remove(f.path)) { total -= f.size; ++removed; }
+        }
     }
+    if (removed) emit log(QStringLiteral("Karte: %1 alte Kacheln gelöscht, %2 MB am Telefon").arg(removed).arg(total / 1048576));
 }
 
 void MapView::fetchTileJson()

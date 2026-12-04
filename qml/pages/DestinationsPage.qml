@@ -35,6 +35,63 @@ Page {
                 EnterKey.onClicked: focus = false
                 onActiveFocusChanged: if (!activeFocus) controller.workAddress = text
             }
+
+            IconSection { text: qsTr("Favoriten"); icon: "star" }
+            Repeater {
+                id: favs
+                model: controller.favorites()
+                Connections { target: controller; onDestinationsChanged: favs.model = controller.favorites() }
+                delegate: ListItem {
+                    id: favItem
+                    width: col.width
+                    contentHeight: Theme.itemSizeMedium
+                    menu: ContextMenu {
+                        MenuItem { text: qsTr("Löschen"); onClicked: favItem.remorseDelete(function() { controller.removeFavorite(index) }) }
+                    }
+                    Column {
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * Theme.horizontalPageMargin
+                        anchors.verticalCenter: parent.verticalCenter
+                        Label { text: modelData.name; truncationMode: TruncationMode.Fade; width: parent.width }
+                        Label {
+                            text: modelData.address + (modelData.lat ? " · ✓" : "")
+                            font.pixelSize: Theme.fontSizeExtraSmall; color: Theme.secondaryColor
+                            truncationMode: TruncationMode.Fade; width: parent.width
+                        }
+                    }
+                }
+            }
+            TextField {
+                id: favName
+                width: parent.width
+                label: qsTr("Name, z. B. Oma")
+                placeholderText: qsTr("Name des Favoriten")
+                EnterKey.iconSource: "image://theme/icon-m-enter-next"
+                EnterKey.onClicked: favAddr.focus = true
+            }
+            TextField {
+                id: favAddr
+                width: parent.width
+                label: qsTr("Adresse")
+                placeholderText: qsTr("Straße Nr, PLZ Ort")
+                EnterKey.enabled: text.length > 3
+                EnterKey.iconSource: "image://theme/icon-m-add"
+                EnterKey.onClicked: { controller.addFavorite(favName.text, text); favName.text = ""; text = ""; focus = false }
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("Aktuelles Ziel merken")
+                onClicked: if (!controller.addCurrentDestinationAsFavorite()) text = qsTr("Gerade kein Ziel")
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryHighlightColor
+                text: qsTr("Im Auto: Karte → Ziel → ★ oben in der Liste. Beim ersten Mal wird die Adresse gesucht, "
+                           + "danach merkt sich SailAuto den Ort (✓) und rechnet sofort die Route. Lange drücken löscht.")
+            }
             IconSection { text: qsTr("Navigation"); icon: "navigation" }
             IconSwitch {
                 icon: "navigation"
@@ -229,11 +286,22 @@ Page {
                 checked: controller.setting("ui/handControls", true)
                 onCheckedChanged: controller.setSetting("ui/handControls", checked)
             }
+            ComboBox {
+                label: qsTr("Leiste im Auto")
+                description: qsTr("Links: Uhr und Seiten am Fahrerrand. Unten: Uhr, Seiten und nächste Abbiegung bzw. Musik "
+                                  + "in einer Zeile, die Karte wird breiter.")
+                currentIndex: controller.setting("ui/barBottom", false) ? 1 : 0
+                menu: ContextMenu {
+                    MenuItem { text: qsTr("Links") }
+                    MenuItem { text: qsTr("Unten") }
+                }
+                onCurrentIndexChanged: controller.setSetting("ui/barBottom", currentIndex === 1)
+            }
             IconSwitch {
                 icon: "apps"
-                text: qsTr("Seitenleiste bei Annäherung")
-                description: qsTr("VW: Die Leiste links (Uhr, Start, Karte, Musik …) verschwindet, Karte und Seiten werden breiter. "
-                                  + "Sie gleitet herein, sobald eine Hand zum Display kommt; Tippen am linken Rand holt sie auch.")
+                text: qsTr("Leiste bei Annäherung")
+                description: qsTr("VW: Die Leiste (Uhr, Start, Karte, Musik …) verschwindet, Karte und Seiten werden größer. "
+                                  + "Sie gleitet herein, sobald eine Hand zum Display kommt; Tippen an ihren Rand holt sie auch.")
                 checked: controller.setting("ui/handRail", true)
                 onCheckedChanged: controller.setSetting("ui/handRail", checked)
             }

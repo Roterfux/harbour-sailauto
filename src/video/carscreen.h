@@ -41,6 +41,7 @@ public:
     void setHandNear(bool near) { if (!m_handKnown || near != m_handNear) { m_handKnown = true; m_handNear = near; m_handClock.start(); } }
     void setHideControls(bool on) { m_hideControls = on; }
     void setHideRail(bool on) { m_hideRail = on; } // side bar only when a hand comes near
+    void setBottomBar(bool on) { if (on != m_bottomBar) { m_bottomBar = on; layout(); } } // bar at the bottom instead of left
     // Unread notifications to read aloud (0 = no bell); reading: bell shows "stop"
     void setUnread(int n, bool reading) { m_unread = n; m_reading = reading; }
     // Trip summary on arrival (tap or 45 s closes it); score < 0 = none
@@ -91,6 +92,9 @@ public:
     void openMusicKeyboard(const QString &hint = QStringLiteral("Sender suchen")) { m_musicKb = true; m_kbHint = hint; m_navInput.clear(); }
     void setDestinations(const QString &home, const QString &work, const QStringList &recent)
     { m_home = home; m_work = work; m_recentDest = recent; }
+    // Favourites (name, address) on the "Ziel wählen" page, above the recent ones
+    void setFavorites(const QVector<QPair<QString, QString>> &f) { m_favorites = f; }
+    void closeNavChooser() { m_navView = 0; m_navChoosing = false; m_navSearchSent = true; }
     // Phone call: ringing = full screen with 4 buttons; silenced/active = strip at the bottom.
     void setCall(const CallInfo &c, bool silenced);
     // Address book for the phone page.
@@ -129,6 +133,7 @@ signals:
     void navPick(int index); // a search result
     void navStop();
     void navFuel();  // "Tanken": fuel stations around, cheapest first
+    void navFavorite(int index);          // a favourite tapped
     void readRequested();                 // bell: read the notifications aloud (or stop)
     void readOne(const QString &app, const QString &title, const QString &body); // banner tapped
     // Music page: "Liste" tapped / an entry picked
@@ -186,6 +191,9 @@ private:
     void drawBell(QPainter &p);
     bool m_handKnown = false, m_handNear = false, m_hideControls = true, m_hideRail = false;
     double m_railFrac = 1.0;       // side bar shown 0..1 (slides)
+    bool m_bottomBar = false;
+    int barSize() const;           // full width (left) or height (bottom) of the bar
+    void drawBottomBar(QPainter &p);
     double m_layoutFrac = 1.0;
     QElapsedTimer m_railClock, m_lastPress;
     void updateRail();
@@ -251,6 +259,7 @@ private:
     int m_navContactPage = 0;
     QString m_home, m_work;
     QStringList m_recentDest;
+    QVector<QPair<QString, QString>> m_favorites;
     bool m_navSearchSent = false;
     MapView *m_map = nullptr;
     bool m_navChoosing = false;  // map on: destination choice shown instead of the map

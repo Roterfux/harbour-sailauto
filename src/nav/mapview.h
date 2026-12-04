@@ -175,7 +175,7 @@ private:
     static QString storePath(int z, int x, int y);
     static void saveTile(int z, int x, int y, const QByteArray &data);
     void startPrefetch();
-    static void trimStore();
+    void trimStore();
     QNetworkAccessManager *m_prefetchNet = nullptr;
     QVector<QPoint> m_prefetch;
     int m_prefetchRunning = 0, m_prefetchDone = 0;

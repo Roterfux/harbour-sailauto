@@ -259,9 +259,38 @@ Controller::Controller(QObject *parent) : QObject(parent)
                                       QStringLiteral("fuel"));
         }
     });
+    connect(&m_screen, &CarScreen::navFavorite, this, [this](int i) {
+        const QVariantList fl = favorites();
+        if (i < 0 || i >= fl.size()) return;
+        const QVariantMap f = fl[i].toMap();
+        const double lat = f.value(QStringLiteral("lat")).toDouble(), lon = f.value(QStringLiteral("lon")).toDouble();
+        const QString name = f.value(QStringLiteral("name")).toString();
+        appendLog(QStringLiteral("Navigation: Favorit gewählt"));
+        if (lat != 0 && lon != 0 && m_ownNavEnabled) { // known place: straight to the route
+            m_screen.closeNavChooser();
+            m_ownNav.setDestination(name, lat, lon);
+            m_tripLog.destination(name);
+            if (m_parked.valid && !m_carFix.valid && !m_phonePosLogged)
+                m_ownNav.updatePosition(m_parked.lat, m_parked.lon, -1, -1);
+            return;
+        }
+        m_pendingFav = i; // the picked search result gives it coordinates for next time
+        onNavSearch(f.value(QStringLiteral("address")).toString());
+    });
     connect(&m_screen, &CarScreen::navPick, this, [this](int i) {
         if (i < 0 || i >= m_geoResults.size()) return;
         const GeoResult g = m_geoResults[i];
+        if (m_pendingFav >= 0) {
+            QVariantList fl = favorites();
+            if (m_pendingFav < fl.size()) {
+                QVariantMap f = fl[m_pendingFav].toMap();
+                f.insert(QStringLiteral("lat"), g.lat);
+                f.insert(QStringLiteral("lon"), g.lon);
+                fl[m_pendingFav] = f;
+                saveFavorites(fl);
+            }
+            m_pendingFav = -1;
+        }
         if (m_ownNavEnabled) {
             m_ownNav.setDestination(g.title, g.lat, g.lon);
             m_tripLog.destination(g.title);
@@ -1241,6 +1270,7 @@ void Controller::applySettings()
     m_map.setBuildings3d(st.value(QStringLiteral("map/buildings3d"), false).toBool());
     m_screen.setHideControls(st.value(QStringLiteral("ui/handControls"), true).toBool());
     m_screen.setHideRail(st.value(QStringLiteral("ui/handRail"), true).toBool());
+    m_screen.setBottomBar(st.value(QStringLiteral("ui/barBottom"), false).toBool());
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
     m_screen.setThemeChoice(st.value(QStringLiteral("ui/theme"), 0).toInt());
@@ -1289,6 +1319,12 @@ void Controller::setMapUrl(const QString &u)
 void Controller::pushDestinations()
 {
     m_screen.setDestinations(m_home, m_work, m_recentDest);
+    QVector<QPair<QString, QString>> fav;
+    for (const QVariant &v : favorites()) {
+        const QVariantMap m = v.toMap();
+        fav.append(qMakePair(m.value(QStringLiteral("name")).toString(), m.value(QStringLiteral("address")).toString()));
+    }
+    m_screen.setFavorites(fav);
 }
 
 void Controller::setHomeAddress(const QString &a)
@@ -2789,6 +2825,8 @@ void Controller::refreshCarSettings()
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("trips/summary"), true).toBool());
     add(QStringLiteral("ui/handControls"), QStringLiteral("Tasten bei Annäherung"), QStringLiteral("eye"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handControls"), true).toBool());
+    add(QStringLiteral("ui/barBottom"), QStringLiteral("Leiste"), QStringLiteral("apps"),
+        {QStringLiteral("Links"), QStringLiteral("Unten")}, {false, true}, st.value(QStringLiteral("ui/barBottom"), false).toBool());
     add(QStringLiteral("ui/handRail"), QStringLiteral("Leiste bei Annäherung"), QStringLiteral("apps"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handRail"), true).toBool());
     if (Speaker::installed())
@@ -3098,4 +3136,49 @@ void Controller::readUnread()
     m_unread.clear();
     m_speaker.say(parts);
     updateUnreadUi();
+}
+
+QVariantList Controller::favorites() const
+{
+    return QSettings().value(QStringLiteral("nav/favorites")).toList();
+}
+
+void Controller::saveFavorites(const QVariantList &l)
+{
+    QSettings().setValue(QStringLiteral("nav/favorites"), l);
+    pushDestinations();
+    emit destinationsChanged();
+}
+
+void Controller::addFavorite(const QString &name, const QString &address)
+{
+    if (address.trimmed().isEmpty()) return;
+    QVariantList l = favorites();
+    QVariantMap m;
+    m.insert(QStringLiteral("name"), name.trimmed().isEmpty() ? address.trimmed() : name.trimmed());
+    m.insert(QStringLiteral("address"), address.trimmed());
+    l.append(m);
+    saveFavorites(l);
+}
+
+void Controller::removeFavorite(int index)
+{
+    QVariantList l = favorites();
+    if (index < 0 || index >= l.size()) return;
+    l.removeAt(index);
+    saveFavorites(l);
+}
+
+bool Controller::addCurrentDestinationAsFavorite()
+{
+    if (!m_ownNav.active() || m_ownNav.destTitle().isEmpty()) return false;
+    QVariantList l = favorites();
+    QVariantMap m;
+    m.insert(QStringLiteral("name"), m_ownNav.destTitle());
+    m.insert(QStringLiteral("address"), m_ownNav.destTitle());
+    m.insert(QStringLiteral("lat"), m_ownNav.destLat());
+    m.insert(QStringLiteral("lon"), m_ownNav.destLon());
+    l.append(m);
+    saveFavorites(l);
+    return true;
 }

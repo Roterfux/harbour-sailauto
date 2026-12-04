@@ -3,6 +3,13 @@
 #include "../net/services.h"
 
 #include <QJsonArray>
+#include <cmath>
+#include <QDateTime>
+#include <QStandardPaths>
+#include <QFileInfo>
+#include <QFile>
+#include <QDir>
+#include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -124,6 +131,7 @@ void Navigator::requestRoute(bool reroute)
                 return;
             }
             m_busy = false;
+            if (!ok && m_active && useStoredRoute()) return; // no network: the route kept from before
             if (!ok) {
                 const QString err = QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString();
                 emit log(QStringLiteral("Navigation (SailAuto): keine Route (%1)").arg(err.isEmpty() ? rep->errorString() : err));
@@ -133,6 +141,7 @@ void Navigator::requestRoute(bool reroute)
             }
             if (!m_active) return;
             m_usedOnline = online;
+            storeRoute(body);
             parseRoute(body);
             requestLanes(json, online);
             emit log(QStringLiteral("Navigation (SailAuto): %1 %2, %3 (%4)")
@@ -387,4 +396,52 @@ QString Navigator::fmtTime(double s)
     const int min = qRound(s / 60);
     if (min < 60) return QStringLiteral("%1 min").arg(min);
     return QStringLiteral("%1 h %2 min").arg(min / 60).arg(min % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString Navigator::routeFile() const
+{
+    const QString key = QStringLiteral("%1,%2").arg(m_destLat, 0, 'f', 4).arg(m_destLon, 0, 'f', 4);
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/routes/")
+           + QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Md5).toHex()) + QStringLiteral(".json");
+}
+
+void Navigator::storeRoute(const QByteArray &json)
+{
+    const QString f = routeFile();
+    QDir dir(QFileInfo(f).absolutePath());
+    dir.mkpath(QStringLiteral("."));
+    QFile out(f);
+    if (out.open(QIODevice::WriteOnly)) out.write(json);
+    // routes not used for 3 months go
+    const QDateTime old = QDateTime::currentDateTime().addDays(-90);
+    for (const QFileInfo &fi : dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files))
+        if (fi.lastModified() < old) QFile::remove(fi.filePath());
+}
+
+bool Navigator::useStoredRoute()
+{
+    QFile in(routeFile());
+    if (!in.open(QIODevice::ReadOnly)) return false;
+    const QByteArray json = in.readAll();
+    in.close();
+    // only if we are on it (within ~300 m of its line)
+    const QJsonObject trip = QJsonDocument::fromJson(json).object().value(QStringLiteral("trip")).toObject();
+    double best = 1e18;
+    for (const QJsonValue &lv : trip.value(QStringLiteral("legs")).toArray())
+        for (const QPointF &pt : decodePolyline6(lv.toObject().value(QStringLiteral("shape")).toString())) {
+            const double k = M_PI / 180.0;
+            const double x = (pt.y() - m_lon) * k * std::cos((pt.x() + m_lat) / 2 * k), y = (pt.x() - m_lat) * k;
+            best = qMin(best, std::sqrt(x * x + y * y) * 6371000.0);
+        }
+    if (best > 300) {
+        emit log(QStringLiteral("Navigation (SailAuto): gespeicherte Route da, aber %1 m entfernt").arg(qRound(best)));
+        return false;
+    }
+    QFile touch(routeFile());
+    if (touch.open(QIODevice::ReadWrite)) touch.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+    m_usedOnline = false;
+    parseRoute(json);
+    emit log(QStringLiteral("Navigation (SailAuto): kein Routendienst erreichbar, nutze die gespeicherte Route (%1, %2)")
+                 .arg(fmtDist(m_totalM), fmtTime(m_totalS)));
+    return true;
 }
