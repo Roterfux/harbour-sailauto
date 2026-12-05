@@ -257,8 +257,11 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
         for (const QPointF &pt : routePts) {
             if (!bb.contains(pt)) continue;
             if (it.roof.containsPoint(pt, Qt::OddEvenFill)) return true;
-            for (int i = 0; i + 1 < it.base.size(); ++i)
-                if (QPolygonF({it.base[i], it.base[i + 1], it.roof[i + 1], it.roof[i]}).containsPoint(pt, Qt::OddEvenFill)) return true;
+            const int n = it.base.size();
+            for (int i = 0; i < n; ++i) {
+                const int j = (i + 1) % n;
+                if (QPolygonF({it.base[i], it.base[j], it.roof[j], it.roof[i]}).containsPoint(pt, Qt::OddEvenFill)) return true;
+            }
         }
         return false;
     };
@@ -277,20 +280,30 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
         anyCovering = anyCovering || see;
         if (see) ++seeCount;
         p.setOpacity(see ? 0.35 : 1.0);
-        // walls: the ones facing the viewer (lower on screen) last
-        const int n = it.base.size();
+        // Walls: only the ones facing the viewer (outward side towards the
+        // bottom of the screen); far ones first, near ones over them
+        int n = it.base.size();
+        if (n > 1 && it.base.first() == it.base.last()) --n; // closed ring: last point repeats the first
+        double area2 = 0;
+        for (int i = 0; i < n; ++i) {
+            const QPointF &p0 = it.base[i], &p1 = it.base[(i + 1) % n];
+            area2 += p0.x() * p1.y() - p1.x() * p0.y();
+        }
         QVector<QPair<double, int>> walls;
-        // ascending y: back walls (higher on screen) first, front walls painted over them
-        // (was -y: front first, back walls on top = buildings looked inside out)
-        for (int i = 0; i + 1 < n; ++i) walls.append(qMakePair(it.base[i].y() + it.base[i + 1].y(), i));
-        std::sort(walls.begin(), walls.end());
+        for (int i = 0; i < n; ++i) {
+            const QPointF a = it.base[i], b = it.base[(i + 1) % n];
+            const double dx = b.x() - a.x();
+            const bool facing = area2 > 0 ? dx < 0 : dx > 0; // outward normal points down the screen
+            if (facing) walls.append(qMakePair(a.y() + b.y(), i));
+        }
+        std::sort(walls.begin(), walls.end()); // smaller y = farther: first
         p.setPen(QPen(edge, 1));
         for (const QPair<double, int> &wv : walls) {
-            const int i = wv.second;
-            const QPointF a = it.base[i], b = it.base[i + 1];
+            const int i = wv.second, j = (i + 1) % n;
+            const QPointF a = it.base[i], b = it.base[j];
             // light from the left: walls facing left a bit brighter
             p.setBrush(b.x() < a.x() ? wallA : wallB);
-            p.drawPolygon(QPolygonF({a, b, it.roof[i + 1], it.roof[i]}));
+            p.drawPolygon(QPolygonF({a, b, it.roof[j], it.roof[i]}));
         }
         p.setBrush(roof);
         p.drawPolygon(it.roof);
