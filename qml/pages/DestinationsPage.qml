@@ -288,14 +288,15 @@ Page {
             }
             ComboBox {
                 label: qsTr("Leiste im Auto")
-                description: qsTr("Links: Uhr und Seiten am Fahrerrand. Unten: Uhr, Seiten und nächste Abbiegung bzw. Musik "
-                                  + "in einer Zeile, die Karte wird breiter.")
-                currentIndex: controller.setting("ui/barBottom", false) ? 1 : 0
+                description: qsTr("Links: Uhr und Seiten am Fahrerrand. Unten / Oben: Uhr, Seiten und nächste Abbiegung bzw. "
+                                  + "Musik in einer Zeile, die Karte wird breiter.")
+                currentIndex: controller.setting("ui/barPos", controller.setting("ui/barBottom", false) ? 1 : 0)
                 menu: ContextMenu {
                     MenuItem { text: qsTr("Links") }
                     MenuItem { text: qsTr("Unten") }
+                    MenuItem { text: qsTr("Oben") }
                 }
-                onCurrentIndexChanged: controller.setSetting("ui/barBottom", currentIndex === 1)
+                onCurrentIndexChanged: controller.setSetting("ui/barPos", currentIndex)
             }
             IconSwitch {
                 icon: "apps"

@@ -95,8 +95,13 @@ void CarScreen::layout()
     m_railItems.clear();
     if (m_bottomBar) {
         // Bar at the bottom: clock + status | five pages | next turn / music / weather
-        m_rail = QRect(m_safe.left(), m_safe.bottom() + 1 - rw, m_safe.width(), rwFull);
-        m_area = m_safe.adjusted(0, 0, 0, -rw);
+        if (m_barPos == 2) { // top: slides in from above
+            m_rail = QRect(m_safe.left(), m_safe.top() - (rwFull - rw), m_safe.width(), rwFull);
+            m_area = m_safe.adjusted(0, rw, 0, 0);
+        } else {
+            m_rail = QRect(m_safe.left(), m_safe.bottom() + 1 - rw, m_safe.width(), rwFull);
+            m_area = m_safe.adjusted(0, 0, 0, -rw);
+        }
         m_body = m_area.adjusted(pad, pad, -pad, -pad);
         const int clockW = h * 96 / 480;
         const int itemW = h * 80 / 480, itemH = rwFull - h * 10 / 480, gap = h * 4 / 480;
@@ -1834,7 +1839,8 @@ void CarScreen::touch(int action, int x, int y)
         }
     }
     if (action == 0 && m_hideRail && m_railFrac < 0.5
-        && (m_bottomBar ? y > m_safe.bottom() - barSize() : x < m_safe.left() + barSize())) {
+        && (m_barPos == 2 ? y < m_safe.top() + barSize() : m_bottomBar ? y > m_safe.bottom() - barSize()
+                                                                        : x < m_safe.left() + barSize())) {
         m_lastPress.start(); // the bar was hidden: this touch only brings it
         m_railBlocked = 1;
         return;
@@ -2147,7 +2153,8 @@ void CarScreen::drawBottomBar(QPainter &p)
     const int bh = m_rail.height();
     QFont f = p.font();
     p.setPen(QPen(lightUi() ? QColor(0, 0, 0, 30) : QColor(255, 255, 255, 25), 1));
-    p.drawLine(m_rail.topLeft(), m_rail.topRight());
+    if (m_barPos == 2) p.drawLine(m_rail.bottomLeft(), m_rail.bottomRight());
+    else p.drawLine(m_rail.topLeft(), m_rail.topRight());
     // clock + status
     f.setPixelSize(h * 26 / 480);
     f.setBold(true);

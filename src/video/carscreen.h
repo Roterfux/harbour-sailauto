@@ -41,7 +41,8 @@ public:
     void setHandNear(bool near) { if (!m_handKnown || near != m_handNear) { m_handKnown = true; m_handNear = near; m_handClock.start(); } }
     void setHideControls(bool on) { m_hideControls = on; }
     void setHideRail(bool on) { m_hideRail = on; } // side bar only when a hand comes near
-    void setBottomBar(bool on) { if (on != m_bottomBar) { m_bottomBar = on; layout(); } } // bar at the bottom instead of left
+    // Bar position: 0 left, 1 bottom, 2 top
+    void setBarPos(int pos) { if (pos != m_barPos) { m_barPos = pos; m_bottomBar = pos != 0; layout(); } }
     // Unread notifications to read aloud (0 = no bell); reading: bell shows "stop"
     void setUnread(int n, bool reading) { m_unread = n; m_reading = reading; }
     // Trip summary on arrival (tap or 45 s closes it); score < 0 = none
@@ -191,7 +192,8 @@ private:
     void drawBell(QPainter &p);
     bool m_handKnown = false, m_handNear = false, m_hideControls = true, m_hideRail = false;
     double m_railFrac = 1.0;       // side bar shown 0..1 (slides)
-    bool m_bottomBar = false;
+    bool m_bottomBar = false;      // horizontal bar (bottom or top)
+    int m_barPos = 0;
     int barSize() const;           // full width (left) or height (bottom) of the bar
     void drawBottomBar(QPainter &p);
     double m_layoutFrac = 1.0;

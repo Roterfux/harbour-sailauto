@@ -1270,7 +1270,8 @@ void Controller::applySettings()
     m_map.setBuildings3d(st.value(QStringLiteral("map/buildings3d"), false).toBool());
     m_screen.setHideControls(st.value(QStringLiteral("ui/handControls"), true).toBool());
     m_screen.setHideRail(st.value(QStringLiteral("ui/handRail"), true).toBool());
-    m_screen.setBottomBar(st.value(QStringLiteral("ui/barBottom"), false).toBool());
+    // bar: 0 left, 1 bottom, 2 top (older setting: ui/barBottom)
+    m_screen.setBarPos(st.value(QStringLiteral("ui/barPos"), st.value(QStringLiteral("ui/barBottom"), false).toBool() ? 1 : 0).toInt());
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
     m_screen.setThemeChoice(st.value(QStringLiteral("ui/theme"), 0).toInt());
@@ -2825,8 +2826,9 @@ void Controller::refreshCarSettings()
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("trips/summary"), true).toBool());
     add(QStringLiteral("ui/handControls"), QStringLiteral("Tasten bei Annäherung"), QStringLiteral("eye"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handControls"), true).toBool());
-    add(QStringLiteral("ui/barBottom"), QStringLiteral("Leiste"), QStringLiteral("apps"),
-        {QStringLiteral("Links"), QStringLiteral("Unten")}, {false, true}, st.value(QStringLiteral("ui/barBottom"), false).toBool());
+    add(QStringLiteral("ui/barPos"), QStringLiteral("Leiste"), QStringLiteral("apps"),
+        {QStringLiteral("Links"), QStringLiteral("Unten"), QStringLiteral("Oben")}, {0, 1, 2},
+        st.value(QStringLiteral("ui/barPos"), st.value(QStringLiteral("ui/barBottom"), false).toBool() ? 1 : 0).toInt());
     add(QStringLiteral("ui/handRail"), QStringLiteral("Leiste bei Annäherung"), QStringLiteral("apps"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("ui/handRail"), true).toBool());
     if (Speaker::installed())

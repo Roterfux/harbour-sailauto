@@ -194,6 +194,10 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.41.5**: Leiste auch oben möglich (Links / Unten / Oben; im Auto Info →
+Einstellungen → „Leiste“, in der App unter Ziele). Oben gleitet sie bei
+Annäherung von oben herein; Tippen an den oberen Rand holt sie auch.
+
 **0.41.4**: Großes weißes Pause-Zeichen mitten auf der Karte (GPU, Leiste
 sichtbar): nach dem eigenen OpenGL-Bild der Karte blieben Grafik-Zustände
 zurück, und Qt zeichnete das nächste Symbol (Pause im Musik-Kästchen der
