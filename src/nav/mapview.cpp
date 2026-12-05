@@ -280,7 +280,9 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
         // walls: the ones facing the viewer (lower on screen) last
         const int n = it.base.size();
         QVector<QPair<double, int>> walls;
-        for (int i = 0; i + 1 < n; ++i) walls.append(qMakePair(-(it.base[i].y() + it.base[i + 1].y()), i));
+        // ascending y: back walls (higher on screen) first, front walls painted over them
+        // (was -y: front first, back walls on top = buildings looked inside out)
+        for (int i = 0; i + 1 < n; ++i) walls.append(qMakePair(it.base[i].y() + it.base[i + 1].y(), i));
         std::sort(walls.begin(), walls.end());
         p.setPen(QPen(edge, 1));
         for (const QPair<double, int> &wv : walls) {
