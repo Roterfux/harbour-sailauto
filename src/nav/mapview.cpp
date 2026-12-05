@@ -1423,6 +1423,18 @@ bool MapView::drawCanvasGL(QPainter &p, const QTransform &m, const QRectF &clipD
         }
     }
     const QSize dev(p.device()->width(), p.device()->height());
+    // Remember what Qt's painter had set, to give it back exactly afterwards
+    // (it does not check again; leftovers broke its next drawings on the Adreno)
+    GLint oldViewport[4] = {0, 0, 0, 0}, oldScissor[4] = {0, 0, 0, 0}, oldProgram = 0, oldTex = 0, oldActive = 0;
+    GLint oldArrayEnabled[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    f->glGetIntegerv(GL_VIEWPORT, oldViewport);
+    f->glGetIntegerv(GL_SCISSOR_BOX, oldScissor);
+    f->glGetIntegerv(GL_CURRENT_PROGRAM, &oldProgram);
+    f->glGetIntegerv(GL_ACTIVE_TEXTURE, &oldActive);
+    f->glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTex);
+    const GLboolean oldBlend = f->glIsEnabled(GL_BLEND), oldScissorOn = f->glIsEnabled(GL_SCISSOR_TEST);
+    const GLboolean oldStencil = f->glIsEnabled(GL_STENCIL_TEST), oldDepth = f->glIsEnabled(GL_DEPTH_TEST);
+    for (int i = 0; i < 8; ++i) f->glGetVertexAttribiv(GLuint(i), GL_VERTEX_ATTRIB_ARRAY_ENABLED, &oldArrayEnabled[i]);
     f->glViewport(0, 0, dev.width(), dev.height());
     // A clean state: Qt's engine may leave buffers, stencil clipping or
     // attribute arrays behind; any of them can make this draw come out empty.
@@ -1459,7 +1471,20 @@ bool MapView::drawCanvasGL(QPainter &p, const QTransform &m, const QRectF &clipD
     m_prog->disableAttributeArray(lp);
     m_prog->disableAttributeArray(lu);
     m_prog->release();
-    f->glDisable(GL_SCISSOR_TEST);
+    // everything back as Qt had it
+    for (int i = 0; i < 8; ++i) {
+        if (oldArrayEnabled[i]) f->glEnableVertexAttribArray(GLuint(i));
+        else f->glDisableVertexAttribArray(GLuint(i));
+    }
+    f->glUseProgram(GLuint(oldProgram));
+    f->glActiveTexture(GLenum(oldActive));
+    f->glBindTexture(GL_TEXTURE_2D, GLuint(oldTex));
+    f->glViewport(oldViewport[0], oldViewport[1], oldViewport[2], oldViewport[3]);
+    f->glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
+    if (oldScissorOn) f->glEnable(GL_SCISSOR_TEST); else f->glDisable(GL_SCISSOR_TEST);
+    if (oldBlend) f->glEnable(GL_BLEND); else f->glDisable(GL_BLEND);
+    if (oldStencil) f->glEnable(GL_STENCIL_TEST); else f->glDisable(GL_STENCIL_TEST);
+    if (oldDepth) f->glEnable(GL_DEPTH_TEST); else f->glDisable(GL_DEPTH_TEST);
     p.endNativePainting();
     return true;
 }

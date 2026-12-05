@@ -1,6 +1,7 @@
 #include "mdi.h"
 
 #include <QHash>
+#include <QImage>
 #include <QPainter>
 #include <QSvgRenderer>
 
@@ -66,12 +67,36 @@ QByteArray mdiPath(const QString &name)
     return QByteArray(paths.value(name, ""));
 }
 
+// Icons are drawn once into a picture (per name, colour, size) and reused:
+// faster, and the GPU painter only draws an image (no path filling, which
+// went wrong after the map's own OpenGL drawing: a huge icon mid-screen).
 void drawMdiIcon(QPainter &p, const QRectF &r, const QString &name, const QColor &col)
 {
-    const QByteArray d = mdiPath(name);
-    if (d.isEmpty()) return;
-    const QByteArray svg = QByteArrayLiteral("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='")
-                           + col.name().toLatin1() + "' d='" + d + "'/></svg>";
-    QSvgRenderer r2(svg);
-    r2.render(&p, r);
+    if (r.width() < 1 || r.height() < 1) return;
+    const qreal scale = qMax<qreal>(1.0, p.transform().m11());
+    const QSize px(qMax(1, qRound(r.width() * scale)), qMax(1, qRound(r.height() * scale)));
+    const QString key = name + QLatin1Char('|') + col.name(QColor::HexArgb) + QLatin1Char('|')
+                        + QString::number(px.width()) + QLatin1Char('x') + QString::number(px.height());
+    static QHash<QString, QImage> cache;
+    auto it = cache.constFind(key);
+    if (it == cache.constEnd()) {
+        const QByteArray d = mdiPath(name);
+        if (d.isEmpty()) return;
+        const QByteArray svg = QByteArrayLiteral("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='")
+                               + col.name().toLatin1() + "' fill-opacity='" + QByteArray::number(col.alphaF(), 'f', 3)
+                               + "' d='" + d + "'/></svg>";
+        QImage img(px, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter ip(&img);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        QSvgRenderer r2(svg);
+        r2.render(&ip, QRectF(QPointF(0, 0), QSizeF(px)));
+        ip.end();
+        if (cache.size() > 400) cache.clear();
+        it = cache.insert(key, img);
+    }
+    p.save();
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.drawImage(r, it.value());
+    p.restore();
 }

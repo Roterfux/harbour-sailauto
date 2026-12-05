@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.41.4**: Großes weißes Pause-Zeichen mitten auf der Karte (GPU, Leiste
+sichtbar): nach dem eigenen OpenGL-Bild der Karte blieben Grafik-Zustände
+zurück, und Qt zeichnete das nächste Symbol (Pause im Musik-Kästchen der
+Leiste) falsch. Jetzt wird der Zustand vollständig zurückgegeben, und alle
+Symbole werden einmal als Bild erzeugt und nur noch kopiert (auch schneller).
+
 **0.41.3**: 3D-Gebäude sahen hohl aus („innen nach außen“): die Wände
 wurden in falscher Reihenfolge gezeichnet und die letzte fehlte. Jetzt nur
 die sichtbaren Wände, hinten zuerst, alle Seiten geschlossen.
