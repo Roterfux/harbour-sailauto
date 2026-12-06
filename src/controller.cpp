@@ -1,6 +1,8 @@
 #include "controller.h"
 
 #include "net/services.h"
+#include "ui/mdi.h"
+#include <QPainter>
 
 #include <cstring>
 
@@ -65,6 +67,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
     pushAppsToScreen();
     connect(&m_apps, &AppCatalog::selectionChanged, this, &Controller::pushAppsToScreen);
     connect(&m_screen, &CarScreen::launchApp, this, [this](const QString &id) {
+        if (id == QLatin1String("sailauto:fuel")) { // own app: fuel stations around
+            m_screen.openFuel();
+            return;
+        }
         QString err;
         const AppEntry *a = m_apps.find(id);
         const QString name = a ? a->name : id;
@@ -258,6 +264,13 @@ Controller::Controller(QObject *parent) : QObject(parent)
                                                    : QStringLiteral("%1 (%2) – antippen").arg(res.first().title, FuelPrices::fuelName(type)),
                                       QStringLiteral("fuel"));
         }
+    });
+    connect(&m_screen, &CarScreen::navVia, this, [this](int i) {
+        if (i < 0 || i >= m_geoResults.size()) return;
+        const GeoResult g = m_geoResults[i];
+        appendLog(QStringLiteral("Tanken: als Zwischenstopp"));
+        if (m_ownNavEnabled) m_ownNav.setWaypoint(g.title, g.lat, g.lon);
+        else m_nav.showPoi(g.title, g.lat, g.lon); // Pure Maps: shown there
     });
     connect(&m_screen, &CarScreen::navFavorite, this, [this](int i) {
         const QVariantList fl = favorites();
@@ -906,6 +919,18 @@ void Controller::setCarApp(const QString &id, bool on)
 void Controller::pushAppsToScreen()
 {
     QVector<CarScreen::CarApp> list;
+    { // SailAuto's own "app": fuel prices around (first tile)
+        QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::transparent);
+        QPainter ip(&icon);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(QColor(0, 160, 200));
+        ip.drawRoundedRect(QRectF(0, 0, 96, 96), 22, 22);
+        drawMdiIcon(ip, QRectF(18, 18, 60, 60), QStringLiteral("fuel"), Qt::white);
+        ip.end();
+        list.append({QStringLiteral("sailauto:fuel"), QStringLiteral("Tanken"), icon, false});
+    }
     for (const AppEntry &a : m_apps.selected()) {
         QImage icon;
         if (!a.iconPath.isEmpty() && icon.load(a.iconPath))

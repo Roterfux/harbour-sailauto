@@ -23,6 +23,9 @@ public:
     explicit Navigator(QObject *parent = nullptr);
 
     void setDestination(const QString &title, double lat, double lon);
+    // Stop on the way; without a route it simply becomes the destination
+    void setWaypoint(const QString &title, double lat, double lon);
+    bool hasWaypoint() const { return m_hasVia; }
     void updatePosition(double lat, double lon, double bearing, double speed);
     void stop();
     bool active() const { return m_active; }
@@ -50,7 +53,13 @@ private:
         int roundaboutExit = 0;
         double alongM = 0;   // distance from route start to the maneuver
         QString lanes;       // see NavState::lanes
+        bool via = false;    // end of a leg: the stop on the way, not the destination
     };
+    // A stop on the way (e.g. fuel station): route goes there first, then on
+    bool m_hasVia = false;
+    QString m_viaTitle;
+    double m_viaLat = 0, m_viaLon = 0;
+    int m_viaMan = -1;
     void requestRoute(bool reroute);
     void parseRoute(const QByteArray &json);
     // Lanes: the same route once more in OSRM format (only that has turn lanes)

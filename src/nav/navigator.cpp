@@ -68,8 +68,23 @@ QString routeUrl(bool online)
 
 Navigator::Navigator(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
 
+void Navigator::setWaypoint(const QString &title, double lat, double lon)
+{
+    if (!m_active) {
+        setDestination(title, lat, lon);
+        return;
+    }
+    m_hasVia = true;
+    m_viaTitle = title;
+    m_viaLat = lat;
+    m_viaLon = lon;
+    emit log(QStringLiteral("Navigation (SailAuto): Zwischenstopp eingefügt, Ziel bleibt"));
+    requestRoute(true);
+}
+
 void Navigator::setDestination(const QString &title, double lat, double lon)
 {
+    m_hasVia = false;
     m_destTitle = title;
     m_destLat = lat;
     m_destLon = lon;
@@ -89,6 +104,7 @@ void Navigator::stop()
 {
     if (!m_active) return;
     m_active = false;
+    m_hasVia = false;
     m_shape.clear();
     m_man.clear();
     m_state = NavState();
@@ -108,7 +124,11 @@ void Navigator::requestRoute(bool reroute)
         from.insert(QStringLiteral("heading_tolerance"), 45);
     }
     const QJsonObject to{{QStringLiteral("lat"), m_destLat}, {QStringLiteral("lon"), m_destLon}};
-    const QJsonObject req{{QStringLiteral("locations"), QJsonArray{from, to}},
+    QJsonArray locs{from};
+    if (m_hasVia) // "break": a real stop (the route ends there and starts again)
+        locs.append(QJsonObject{{QStringLiteral("lat"), m_viaLat}, {QStringLiteral("lon"), m_viaLon}, {QStringLiteral("type"), QStringLiteral("break")}});
+    locs.append(to);
+    const QJsonObject req{{QStringLiteral("locations"), locs},
                           {QStringLiteral("costing"), QStringLiteral("auto")},
                           {QStringLiteral("directions_options"),
                            QJsonObject{{QStringLiteral("units"), QStringLiteral("kilometers")},
@@ -142,7 +162,7 @@ void Navigator::requestRoute(bool reroute)
             }
             if (!m_active) return;
             m_usedOnline = online;
-            storeRoute(body);
+            if (!m_hasVia) storeRoute(body); // routes with a stop are one-offs
             parseRoute(body);
             requestLanes(json, online);
             emit log(QStringLiteral("Navigation (SailAuto): %1 %2, %3 (%4)")
@@ -167,8 +187,14 @@ void Navigator::parseRoute(const QByteArray &json)
     m_shape.clear();
     m_man.clear();
     if (legs.isEmpty()) return;
-    const QJsonObject leg = legs.first().toObject();
-    m_shape = decodePolyline6(leg.value(QStringLiteral("shape")).toString());
+    // All legs into one line (with a stop on the way there are two)
+    QVector<int> legStart;
+    for (int li = 0; li < legs.size(); ++li) {
+        QVector<QPointF> part = decodePolyline6(legs[li].toObject().value(QStringLiteral("shape")).toString());
+        if (!m_shape.isEmpty() && !part.isEmpty()) part.removeFirst(); // the joint point once
+        legStart.append(qMax(0, m_shape.size() - 1));
+        m_shape += part;
+    }
     m_cum.resize(m_shape.size());
     double acc = 0;
     for (int i = 0; i < m_shape.size(); ++i) {
@@ -177,18 +203,30 @@ void Navigator::parseRoute(const QByteArray &json)
     }
     m_totalM = acc;
     m_totalS = trip.value(QStringLiteral("summary")).toObject().value(QStringLiteral("time")).toDouble();
-    for (const QJsonValue &v : leg.value(QStringLiteral("maneuvers")).toArray()) {
-        const QJsonObject o = v.toObject();
+    m_viaMan = -1;
+    for (int li = 0; li < legs.size(); ++li) {
+    const QJsonArray mans = legs[li].toObject().value(QStringLiteral("maneuvers")).toArray();
+    for (int mi = 0; mi < mans.size(); ++mi) {
+        const QJsonObject o = mans[mi].toObject();
+        const bool lastOfLeg = mi == mans.size() - 1, lastLeg = li == legs.size() - 1;
+        if (li > 0 && mi == 0) continue; // "start" of the next leg: same place as the stop
         Maneuver m;
         m.type = o.value(QStringLiteral("type")).toInt();
         m.instruction = o.value(QStringLiteral("instruction")).toString();
         m.verbal = o.value(QStringLiteral("verbal_pre_transition_instruction")).toString();
         const QJsonArray streets = o.value(QStringLiteral("street_names")).toArray();
         m.street = streets.isEmpty() ? QString() : streets.first().toString();
-        m.beginIndex = qBound(0, o.value(QStringLiteral("begin_shape_index")).toInt(), qMax(0, m_shape.size() - 1));
+        m.beginIndex = qBound(0, legStart.value(li) + o.value(QStringLiteral("begin_shape_index")).toInt(), qMax(0, m_shape.size() - 1));
+        if (lastOfLeg && !lastLeg) { // the stop on the way
+            m.via = true;
+            m.instruction = QStringLiteral("Zwischenstopp: ") + m_viaTitle;
+            m.street = m_viaTitle;
+            m_viaMan = m_man.size();
+        }
         m.roundaboutExit = o.value(QStringLiteral("roundabout_exit_count")).toInt();
         m.alongM = m_cum.value(m.beginIndex);
         m_man.append(m);
+    }
     }
     m_seg = 0;
     m_along = 0;
@@ -316,6 +354,10 @@ void Navigator::update()
     int next = m_man.size() - 1;
     for (int i = 0; i < m_man.size(); ++i)
         if (m_man[i].alongM > m_along + 5) { next = i; break; }
+    if (m_hasVia && m_viaMan >= 0 && next > m_viaMan) {
+        m_hasVia = false; // stop passed: from here on the plain route to the destination
+        emit log(QStringLiteral("Navigation (SailAuto): Zwischenstopp erreicht, weiter zum Ziel"));
+    }
     const Maneuver &m = m_man[next];
     const double toMan = qMax(0.0, m.alongM - m_along);
     const double remaining = qMax(0.0, m_totalM - m_along);
@@ -342,7 +384,7 @@ void Navigator::update()
         emit announce(m.verbal);
     }
     // Arrival
-    if (remaining < 25 || (m.type >= 4 && m.type <= 6 && toMan < 25)) {
+    if (remaining < 25 || (m.type >= 4 && m.type <= 6 && !m.via && toMan < 25)) {
         m_state.manDist = QStringLiteral("Ziel erreicht");
         if (++m_arrivedTicks == 1) {
             emit log(QStringLiteral("Navigation (SailAuto): Ziel erreicht"));

@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.41.6 – App „Tanken“**: Im Auto unter Apps die erste Kachel „Tanken“:
+Tankstellen um die aktuelle Position, günstigste zuerst (E-Control,
+Österreich; Spritsorte in den Einstellungen). Je Zeile „Ziel“ (Route
+dorthin) und, wenn schon eine Route läuft, „+ Stopp“: die Tankstelle wird
+Zwischenstopp, danach geht es zum alten Ziel weiter. Die Liste lässt sich
+jetzt auch während einer Route öffnen.
+
 **0.41.5**: Leiste auch oben möglich (Links / Unten / Oben; im Auto Info →
 Einstellungen → „Leiste“, in der App unter Ziele). Oben gleitet sie bei
 Annäherung von oben herein; Tippen an den oberen Rand holt sie auch.

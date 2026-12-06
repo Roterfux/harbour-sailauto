@@ -135,6 +135,7 @@ signals:
     void navStop();
     void navFuel();  // "Tanken": fuel stations around, cheapest first
     void navFavorite(int index);          // a favourite tapped
+    void navVia(int index);               // a result as a stop on the way (route keeps its destination)
     void readRequested();                 // bell: read the notifications aloud (or stop)
     void readOne(const QString &app, const QString &title, const QString &body); // banner tapped
     // Music page: "Liste" tapped / an entry picked

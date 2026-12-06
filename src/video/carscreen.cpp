@@ -454,7 +454,7 @@ void CarScreen::drawNavPage(QPainter &p, const QRect &body)
         drawNavOnMap(p, body);
         return;
     }
-    if (!m_nav.running) {
+    if (!m_nav.running || (m_navChoosing && m_navView != 0)) { // a list (e.g. fuel) also during a route
         drawNavChoose(p, body);
         return;
     }
@@ -1282,9 +1282,33 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
             p.setBrush(c.panel);
             p.drawRoundedRect(r, 12, 12);
             const int mi = rh / 2;
-            drawMdi(p, QRectF(r.left() + 12, r.center().y() - mi / 2.0, mi, mi), QStringLiteral("marker"), c.accent);
-            line(r.adjusted(24 + mi, 4, -16, -rh / 2), g.title, c.text, qMin(px, rh / 3), true);
-            line(r.adjusted(24 + mi, rh / 2, -16, -4), g.region, c.dim, qMin(px * 4 / 5, rh / 3), false);
+            int textRight = -16;
+            if (m_fuelList) {
+                // fuel stations: "Ziel" (final stop) and, with a route running, "Stopp" (on the way)
+                const int bw = rh * 3 / 2, bh = rh - 14;
+                const bool via = m_nav.running && m_nav.app;
+                QRect zr(r.right() - 8 - bw, r.top() + 7, bw, bh);
+                QRect sr = zr.translated(-(bw + 8), 0);
+                auto small = [&](const QRect &b, const QString &kind, const QString &label, const QColor &bg, const QColor &fg) {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(bg);
+                    p.drawRoundedRect(b, 10, 10);
+                    QFont bf = f;
+                    bf.setPixelSize(qMin(px, bh * 2 / 5));
+                    bf.setBold(true);
+                    p.setFont(bf);
+                    p.setPen(fg);
+                    p.drawText(b, Qt::AlignCenter, label);
+                    m_navButtons.append({b, kind, QString::number(idx)});
+                };
+                small(zr, QStringLiteral("pick"), QStringLiteral("Ziel"), c.accent, c.bg);
+                if (via) small(sr, QStringLiteral("via"), QStringLiteral("+ Stopp"), c.panelPressed, c.text);
+                textRight = -(16 + bw + 8 + (via ? bw + 8 : 0));
+            }
+            drawMdi(p, QRectF(r.left() + 12, r.center().y() - mi / 2.0, mi, mi),
+                    m_fuelList ? QStringLiteral("fuel") : QStringLiteral("marker"), c.accent);
+            line(r.adjusted(24 + mi, 4, textRight, -rh / 2), g.title, c.text, qMin(px, rh / 3), true);
+            line(r.adjusted(24 + mi, rh / 2, textRight, -4), g.region, c.dim, qMin(px * 4 / 5, rh / 3), false);
             m_navButtons.append({r, QStringLiteral("pick"), QString::number(idx)});
         }
         {
@@ -1454,6 +1478,11 @@ void CarScreen::navButtonTapped(const NavButton &b)
     } else if (b.kind == QLatin1String("contacts")) {
         m_navView = 2;
         m_navContactPage = 0;
+    } else if (b.kind == QLatin1String("via")) {
+        m_navView = 0;
+        m_navChoosing = false;
+        m_navSearchSent = true;
+        emit navVia(b.value.toInt());
     } else if (b.kind == QLatin1String("pick")) {
         m_navView = 0;
         m_navChoosing = false;
