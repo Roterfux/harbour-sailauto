@@ -71,6 +71,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_screen.openFuel();
             return;
         }
+        if (id == QLatin1String("sailauto:weather")) { // own app: weather in detail
+            m_screen.openWeather();
+            return;
+        }
         QString err;
         const AppEntry *a = m_apps.find(id);
         const QString name = a ? a->name : id;
@@ -198,6 +202,19 @@ Controller::Controller(QObject *parent) : QObject(parent)
     });
     connect(&m_weather, &WeatherClient::log, this, &Controller::appendLog);
     connect(&m_weather, &WeatherClient::changed, this, [this]() { m_screen.setWeather(m_weather.data()); });
+    connect(&m_weather, &WeatherClient::routeChanged, this, [this]() { m_screen.setRouteWeather(m_weather.route()); });
+    connect(&m_weather, &WeatherClient::newWarning, this, [this](const WeatherWarning &w) {
+        appendLog(QStringLiteral("Wetter: Warnung %1 %2–%3").arg(w.title(), weatherWhen(w.start),
+                                                                 weatherWhen(w.end)));
+        if (w.level >= 2) // orange and red come as a banner; yellow only on the weather page
+            m_screen.showNotification(QStringLiteral("Wetter"), QStringLiteral("Unwetterwarnung: ") + w.title(),
+                                      QStringLiteral("ab %1 – antippen").arg(weatherWhen(w.start)),
+                                      QStringLiteral("weather"));
+    });
+    // Weather along the route: points ahead, checked each minute (the client fetches at most every 10 min)
+    m_wxRouteTimer.setInterval(60000);
+    connect(&m_wxRouteTimer, &QTimer::timeout, this, &Controller::updateRouteWeather);
+    m_wxRouteTimer.start();
     {
         QSettings st;
         m_mapEnabled = st.value(QStringLiteral("map/enabled"), true).toBool();
@@ -437,6 +454,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_speedLimit.setRoute(m_ownNav.active() ? m_ownNav.shape() : QVector<QPointF>());
         if (m_ownNav.active() && m_mapEnabled) m_map.prefetchRoute(m_ownNav.shape());
         if (!m_ownNav.active()) m_trafficAnnounced.clear();
+        QTimer::singleShot(3000, this, &Controller::updateRouteWeather); // after the first position on it
     });
     connect(&m_traffic, &TrafficService::changed, this, &Controller::pushTraffic);
     connect(&m_traffic, &TrafficService::log, this, &Controller::appendLog);
@@ -930,6 +948,23 @@ void Controller::pushAppsToScreen()
         drawMdiIcon(ip, QRectF(18, 18, 60, 60), QStringLiteral("fuel"), Qt::white);
         ip.end();
         list.append({QStringLiteral("sailauto:fuel"), QStringLiteral("Tanken"), icon, false});
+    }
+    { // ... and the weather app
+        QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::transparent);
+        QPainter ip(&icon);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(QColor(40, 110, 200));
+        ip.drawRoundedRect(QRectF(0, 0, 96, 96), 22, 22);
+        ip.setBrush(QColor(255, 205, 60));
+        ip.drawEllipse(QPointF(38, 38), 17, 17);
+        ip.setBrush(Qt::white);
+        ip.drawEllipse(QRectF(30, 44, 30, 26));
+        ip.drawEllipse(QRectF(46, 36, 32, 32));
+        ip.drawRoundedRect(QRectF(26, 56, 56, 16), 8, 8);
+        ip.end();
+        list.append({QStringLiteral("sailauto:weather"), QStringLiteral("Wetter"), icon, false});
     }
     for (const AppEntry &a : m_apps.selected()) {
         QImage icon;
@@ -3208,4 +3243,16 @@ bool Controller::addCurrentDestinationAsFavorite()
     l.append(m);
     saveFavorites(l);
     return true;
+}
+
+void Controller::updateRouteWeather()
+{
+    if (!m_weatherEnabled || !m_ownNav.active()) {
+        m_weather.clearRoute();
+        return;
+    }
+    QVector<WeatherClient::RouteSample> pts;
+    for (const Navigator::Sample &s : m_ownNav.samplesAhead(25000, 8)) pts.append({s.lat, s.lon, s.km, s.secs});
+    if (pts.size() < 2) m_weather.clearRoute();
+    else m_weather.setRoute(pts, m_ownNav.destTitle());
 }

@@ -285,6 +285,8 @@ private:
     QTimer m_darkSyncTimer;
     QString m_darkWhy;
     QTimer m_dayNightTimer;
+    QTimer m_wxRouteTimer;   // weather along the route
+    void updateRouteWeather();
     QTimer m_carDataTimer;   // car data (ExLAP) into trips + history
     void refreshTripStats();
     void showTripSummary(const QString &why);

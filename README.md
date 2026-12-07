@@ -194,6 +194,22 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.42.0 – App „Wetter“**: Im Auto unter Apps die Kachel „Wetter“ (auch
+Wetter-Karte/Querinfo antippen). Vier Reiter:
+„Jetzt“ (Temperatur, gefühlt, Niederschlag der nächsten 2 Stunden in
+15-Minuten-Schritten, Wind/Böen, Feuchte/Taupunkt, Sicht, Luftdruck mit
+Tendenz, UV, Luftqualität, Sonnenauf-/-untergang, Straße – letzteres eine
+eigene Schätzung aus Temperatur und Niederschlag, kein Messwert),
+„Stunden“ (24 h: Temperatur, gefühlt, Regenchance), „7 Tage“ (Tiefst-/
+Höchstwert, Regenchance; ICON, ECMWF und GFS werden verglichen: „sicher“ /
+„fast sicher“ / „unsicher“) und „Route“ (bei eigener Navigation: Wetter an
+Punkten alle ~25 km zur Zeit, wenn man dort ist, Wetter am Ziel und der
+eine wichtigste Hinweis unterwegs, z. B. Glätte oder eine Warnung).
+Unwetterwarnungen von GeoSphere Austria (nur Österreich; in „Dienste“
+abschaltbar): gelb nur auf der Wetterseite, orange/rot zusätzlich als
+Banner, Antippen zeigt den Warnungstext. Wetterdaten: Open-Meteo,
+Position auf ~10 km gerundet (Warnungen/Ortsnamen ~1 km).
+
 **0.41.6 – App „Tanken“**: Im Auto unter Apps die erste Kachel „Tanken“:
 Tankstellen um die aktuelle Position, günstigste zuerst (E-Control,
 Österreich; Spritsorte in den Einstellungen). Je Zeile „Ziel“ (Route

@@ -487,3 +487,28 @@ bool Navigator::useStoredRoute()
                  .arg(fmtDist(m_totalM), fmtTime(m_totalS)));
     return true;
 }
+
+QVector<Navigator::Sample> Navigator::samplesAhead(double stepM, int maxN) const
+{
+    QVector<Sample> out;
+    if (!m_active || m_shape.size() < 2 || m_cum.size() != m_shape.size() || maxN < 2) return out;
+    const double remain = m_totalM - m_along;
+    if (remain < 500) return out;
+    // Remaining time: the guidance's own (with traffic) or the route's share
+    const double secs = m_state.destSeconds > 0 ? m_state.destSeconds : m_totalS * remain / qMax(1.0, m_totalM);
+    const double step = qMax(stepM, remain / (maxN - 1));
+    auto add = [&](int i) {
+        const double ahead = qMax(0.0, m_cum[i] - m_along);
+        out.append({m_shape[i].x(), m_shape[i].y(), ahead / 1000.0, secs * ahead / remain});
+    };
+    out.append({m_havePos ? m_lat : m_shape[qMin(m_seg, m_shape.size() - 1)].x(),
+                m_havePos ? m_lon : m_shape[qMin(m_seg, m_shape.size() - 1)].y(), 0, 0});
+    double next = m_along + step;
+    for (int i = qMax(0, m_seg); i < m_shape.size() - 1 && out.size() < maxN - 1; ++i)
+        if (m_cum[i] >= next && m_totalM - m_cum[i] > step / 3) { // not right before the destination
+            add(i);
+            next = m_cum[i] + step;
+        }
+    add(m_shape.size() - 1);
+    return out;
+}

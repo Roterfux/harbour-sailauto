@@ -73,7 +73,9 @@ public:
     // Live map behind the navigation page (nullptr = off)
     void setMap(MapView *map) { m_map = map; m_navChoosing = false; }
     // Weather (top bar + weather page)
-    void setWeather(const WeatherData &w) { m_weather = w; }
+    void setWeather(const WeatherData &w) { m_weather = w; if (w.warnings.isEmpty()) m_wxWarnOpen = false; }
+    void setRouteWeather(const RouteWeather &r) { m_routeWx = r; }
+    void openWeather(int tab = 0); // the weather app, at that tab
     // Destination search results (searching = still waiting; note = shown when empty)
     void setSearchResults(const QVector<GeoResult> &r, bool searching, const QString &note)
     { m_results = r; m_searching = searching; m_resultNote = note; m_resultPage = 0; }
@@ -277,6 +279,11 @@ private:
     QVector<QPair<QRect, int>> m_musicRows;
     void drawMusicList(QPainter &p, const QRect &body);
     WeatherData m_weather;
+    RouteWeather m_routeWx;
+    int m_wxTab = 0;
+    QRect m_wxTabs[4];
+    QRect m_wxWarnRect;
+    bool m_wxWarnOpen = false;
     void drawWeatherIcon(QPainter &p, const QRectF &r, int code, bool day) const;
     void drawWeatherPage(QPainter &p, const QRect &body);
     QString m_loadingName;

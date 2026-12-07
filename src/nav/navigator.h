@@ -32,6 +32,10 @@ public:
     const NavState &state() const { return m_state; }
     // Route shape as (lat, lon) for the map
     const QVector<QPointF> &shape() const { return m_shape; }
+    // Points ahead on the route (from here to the destination) for the weather
+    // along the way: about every stepM metres, at most maxN points.
+    struct Sample { double lat, lon, km, secs; };
+    QVector<Sample> samplesAhead(double stepM, int maxN) const;
 
 signals:
     void changed();
