@@ -3,6 +3,7 @@
 // later this becomes an offscreen QML scene (QQuickRenderControl).
 #pragma once
 
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
@@ -64,6 +65,16 @@ public:
     void showNotification(const QString &app, const QString &title, const QString &body, const QString &action = QString());
     // Fuel stations: navigation page, result list (filled with setSearchResults)
     void openFuel();
+    // Notification history ("Nachrichten" app) with quick replies by SMS
+    struct Note {
+        int id = 0;
+        QString app, title, body, number, status; // number: reply/call possible; status: "gesendet …"
+        QDateTime time;
+        bool read = false;
+    };
+    void setNotes(const QVector<Note> &notes, bool canSpeak);
+    void setQuickReplies(const QStringList &r) { m_quickReplies = r; }
+    void openNotes(int id = -1); // the list, or one note
     void setParked(bool parked) { m_parked = parked; }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
@@ -140,6 +151,11 @@ signals:
     void navVia(int index);               // a result as a stop on the way (route keeps its destination)
     void readRequested();                 // bell: read the notifications aloud (or stop)
     void readOne(const QString &app, const QString &title, const QString &body); // banner tapped
+    void noteOpened(int id);
+    void noteSpeak(int id);
+    void noteReply(int id, const QString &text);
+    void noteCall(int id);
+    void notesCleared();
     // Music page: "Liste" tapped / an entry picked
     void musicListRequested();
     void musicListPicked(int index);
@@ -149,7 +165,7 @@ signals:
     void settingPicked(const QString &key, const QVariant &value); // Info page, tab Einstellungen
 
 public:
-    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage };
+    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage };
 
 private:
     struct Tile { QRect rect; Page page; QString title; QString glyph; };
@@ -286,6 +302,16 @@ private:
     bool m_wxWarnOpen = false;
     void drawWeatherIcon(QPainter &p, const QRectF &r, int code, bool day) const;
     void drawWeatherPage(QPainter &p, const QRect &body);
+    void drawNotesPage(QPainter &p, const QRect &body);
+    void noteAction(const QString &a);
+    QVector<Note> m_notes;          // newest first
+    bool m_notesSpeak = false;
+    QStringList m_quickReplies;
+    int m_noteOpen = -1;            // id of the open note, -1: list
+    bool m_noteReplying = false;
+    int m_notePage = 0;
+    QVector<QPair<QRect, QString>> m_noteBtns;
+    const Note *openNote() const;
     QString m_loadingName;
     QImage m_loadingIcon;
     QElapsedTimer m_loadingClock;

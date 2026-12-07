@@ -203,6 +203,23 @@ Page {
                 checked: controller.setting("notify/readKey", true)
                 onCheckedChanged: controller.setSetting("notify/readKey", checked)
             }
+            TextArea {
+                width: parent.width
+                label: qsTr("Schnellantworten für SMS, eine pro Zeile (max. 6)")
+                placeholderText: qsTr("Bin am Fahren, melde mich später.\nOk, passt.\nRufe gleich zurück.")
+                text: controller.setting("notify/replies", "")
+                onTextChanged: controller.setSetting("notify/replies", text)
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+                text: qsTr("Im Auto: App „Nachrichten“ zeigt die Benachrichtigungen dieser Fahrt (nur im Speicher, nicht gespeichert). "
+                           + "SMS von einer Nummer oder einem Kontakt: „Antworten“ mit einem Tipp, „Anrufen“. "
+                           + "Mit laufender Route steht „Ankunft ca. …“ zuerst.")
+            }
 
             IconSection { text: qsTr("Auf dem Telefon gefunden"); icon: "info" }
 

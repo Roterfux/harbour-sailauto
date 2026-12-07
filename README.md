@@ -194,6 +194,17 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.43.0 – App „Nachrichten“**: Im Auto unter Apps die Kachel
+„Nachrichten“: alle Benachrichtigungen dieser Fahrt, neueste zuerst
+(nur im Speicher, max. 50, „Alle löschen“). Antippen zeigt den ganzen
+Text mit „Vorlesen“ (Speech Note). Bei SMS von einer Nummer oder einem
+Kontakt zusätzlich „Antworten“ (Schnellantwort mit einem Tipp, läuft über
+Telepathy wie die Nachrichten-App, erscheint also im Verlauf) und
+„Anrufen“. Mit laufender Route steht „Bin unterwegs, Ankunft ca. …“
+zuerst. Eigene Schnellantworten: App → Dienste, eine pro Zeile. Ein
+angetippter Hinweis-Banner öffnet die Nachricht. Antworten auf WhatsApp,
+Telegram & Co. geht nicht (Sailfish bietet dafür keine Schnittstelle).
+
 **0.42.0 – App „Wetter“**: Im Auto unter Apps die Kachel „Wetter“ (auch
 Wetter-Karte/Querinfo antippen). Vier Reiter:
 „Jetzt“ (Temperatur, gefühlt, Niederschlag der nächsten 2 Stunden in

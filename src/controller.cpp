@@ -71,6 +71,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_screen.openFuel();
             return;
         }
+        if (id == QLatin1String("sailauto:notes")) { // own app: notification history
+            m_screen.openNotes();
+            return;
+        }
         if (id == QLatin1String("sailauto:weather")) { // own app: weather in detail
             m_screen.openWeather();
             return;
@@ -506,7 +510,17 @@ Controller::Controller(QObject *parent) : QObject(parent)
         appendLog(QStringLiteral("Benachrichtigung: %1%2 (Titel %3 Zeichen, Text %4 Zeichen)")
                       .arg(app, category.isEmpty() ? QString() : QStringLiteral(" [") + category + QLatin1Char(']'))
                       .arg(title.size()).arg(body.size()));
-        m_screen.showNotification(app, title, body);
+        CarScreen::Note n;
+        n.id = ++m_noteSeq;
+        n.app = app;
+        n.title = title;
+        n.body = body;
+        n.time = QDateTime::currentDateTime();
+        n.number = smsNumberFor(app, title, category);
+        m_notes.prepend(n);
+        while (m_notes.size() > 50) m_notes.removeLast();
+        pushNotes();
+        m_screen.showNotification(app, title, body, QStringLiteral("note:%1").arg(n.id));
         if (readAloudOn()) {
             m_unread.append({app, title, body});
             while (m_unread.size() > 20) m_unread.removeFirst();
@@ -528,6 +542,55 @@ Controller::Controller(QObject *parent) : QObject(parent)
         updateUnreadUi();
     });
     connect(&m_screen, &CarScreen::readRequested, this, &Controller::readUnread);
+    // Notification history: open, read aloud, quick reply (SMS), call back
+    connect(&m_sms, &SmsSender::log, this, &Controller::appendLog);
+    connect(&m_screen, &CarScreen::noteOpened, this, [this](int id) {
+        CarScreen::Note *n = findNote(id);
+        if (!n || n->read) return;
+        n->read = true;
+        for (int i = 0; i < m_unread.size(); ++i)
+            if (m_unread[i].title == n->title && m_unread[i].body == n->body) { m_unread.remove(i); break; }
+        updateUnreadUi();
+        pushNotes();
+    });
+    connect(&m_screen, &CarScreen::noteSpeak, this, [this](int id) {
+        const CarScreen::Note *n = findNote(id);
+        if (!n || !readAloudOn()) return;
+        if (m_speaker.busy()) m_speaker.stop();
+        m_speaker.say({QStringLiteral("%1. %2. %3").arg(n->app, n->title, n->body.left(600))});
+    });
+    connect(&m_screen, &CarScreen::noteCall, this, [this](int id) {
+        const CarScreen::Note *n = findNote(id);
+        if (n && !n->number.isEmpty()) m_calls.dial(n->number, n->title);
+    });
+    connect(&m_screen, &CarScreen::notesCleared, this, [this]() {
+        m_notes.clear();
+        m_unread.clear();
+        updateUnreadUi();
+        pushNotes();
+    });
+    connect(&m_screen, &CarScreen::noteReply, this, [this](int id, const QString &text) {
+        CarScreen::Note *n = findNote(id);
+        if (!n || n->number.isEmpty()) return;
+        n->status = QStringLiteral("Wird gesendet: „%1“").arg(text);
+        pushNotes();
+        const QString number = n->number;
+        const int noteId = id;
+        // done() may come at once (no SIM account) or later; the note is found again by id
+        QObject *once = new QObject(this);
+        connect(&m_sms, &SmsSender::done, once, [this, once, noteId, text](const QString &, bool ok, const QString &err) {
+            once->deleteLater();
+            CarScreen::Note *x = findNote(noteId);
+            if (x) {
+                x->status = ok ? QStringLiteral("Gesendet %1: „%2“").arg(QTime::currentTime().toString(QStringLiteral("HH:mm")), text)
+                               : QStringLiteral("Nicht gesendet: %1").arg(err);
+                pushNotes();
+            }
+            m_screen.showNotification(QStringLiteral("SMS"), ok ? QStringLiteral("Antwort gesendet") : QStringLiteral("Antwort nicht gesendet"),
+                                      ok ? text : err, QStringLiteral("none"));
+        });
+        m_sms.send(number, text);
+    });
     connect(&m_screen, &CarScreen::readOne, this, [this](const QString &app, const QString &title, const QString &body) {
         if (!readAloudOn()) return;
         m_speaker.say({QStringLiteral("%1. %2. %3").arg(app, title, body.left(400))});
@@ -965,6 +1028,18 @@ void Controller::pushAppsToScreen()
         ip.drawRoundedRect(QRectF(26, 56, 56, 16), 8, 8);
         ip.end();
         list.append({QStringLiteral("sailauto:weather"), QStringLiteral("Wetter"), icon, false});
+    }
+    { // ... and the notification history
+        QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::transparent);
+        QPainter ip(&icon);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(QColor(110, 80, 200));
+        ip.drawRoundedRect(QRectF(0, 0, 96, 96), 22, 22);
+        drawMdiIcon(ip, QRectF(18, 18, 60, 60), QStringLiteral("bell"), Qt::white);
+        ip.end();
+        list.append({QStringLiteral("sailauto:notes"), QStringLiteral("Nachrichten"), icon, false});
     }
     for (const AppEntry &a : m_apps.selected()) {
         QImage icon;
@@ -3255,4 +3330,58 @@ void Controller::updateRouteWeather()
     for (const Navigator::Sample &s : m_ownNav.samplesAhead(25000, 8)) pts.append({s.lat, s.lon, s.km, s.secs});
     if (pts.size() < 2) m_weather.clearRoute();
     else m_weather.setRoute(pts, m_ownNav.destTitle());
+}
+
+CarScreen::Note *Controller::findNote(int id)
+{
+    for (CarScreen::Note &n : m_notes)
+        if (n.id == id) return &n;
+    return nullptr;
+}
+
+void Controller::pushNotes()
+{
+    m_screen.setNotes(m_notes, readAloudOn());
+    m_screen.setQuickReplies(quickReplies());
+}
+
+// Quick replies: own list (app, Dienste page; one per line) and, with a
+// route running, one with the arrival time first.
+QStringList Controller::quickReplies() const
+{
+    QStringList out;
+    if (m_ownNav.active() && m_ownNav.state().destSeconds > 0) {
+        const QTime eta = QTime::currentTime().addSecs(int(m_ownNav.state().destSeconds));
+        out << QStringLiteral("Bin unterwegs, Ankunft ca. %1.").arg(eta.toString(QStringLiteral("HH:mm")));
+    }
+    const QString own = QSettings().value(QStringLiteral("notify/replies")).toString();
+    const QStringList lines = own.trimmed().isEmpty()
+        ? QStringList{QStringLiteral("Bin am Fahren, melde mich später."), QStringLiteral("Ok, passt."),
+                      QStringLiteral("Rufe gleich zurück."), QStringLiteral("Bin gleich da."), QStringLiteral("Danke!")}
+        : own.split(QLatin1Char('\n'));
+    for (const QString &l : lines)
+        if (!l.trimmed().isEmpty() && out.size() < 6) out << l.trimmed();
+    return out;
+}
+
+// Reply possible: SMS notifications whose title is a number or a contact's name
+QString Controller::smsNumberFor(const QString &app, const QString &title, const QString &category) const
+{
+    const bool sms = category.startsWith(QStringLiteral("x-nemo.messaging.sms")) || category.startsWith(QStringLiteral("x-nemo.messaging.mms"))
+                     || (category.isEmpty() && (app == QLatin1String("Nachrichten") || app == QLatin1String("Messages")));
+    if (!sms) return QString();
+    const QString t = title.trimmed();
+    static const QRegularExpression numRe(QStringLiteral("^\\+?[0-9][0-9 ()/-]{3,}$"));
+    if (numRe.match(t).hasMatch()) {
+        QString n = t;
+        n.remove(QRegularExpression(QStringLiteral("[ ()/-]")));
+        return n;
+    }
+    for (const PhoneContact &k : m_phonebook.contacts()) {
+        if (k.name.compare(t, Qt::CaseInsensitive) != 0 || k.numbers.isEmpty()) continue;
+        for (int i = 0; i < k.numbers.size(); ++i) // a mobile number first
+            if (k.labels.value(i).contains(QStringLiteral("Mobil"), Qt::CaseInsensitive)) return QString(k.numbers[i]).remove(QRegularExpression(QStringLiteral("[ ()/-]")));
+        return QString(k.numbers.first()).remove(QRegularExpression(QStringLiteral("[ ()/-]")));
+    }
+    return QString();
 }

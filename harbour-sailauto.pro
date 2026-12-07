@@ -59,6 +59,7 @@ HEADERS += \
     src/car/exlap.h \
     src/nav/fuelprices.h \
     src/phone/speaker.h \
+    src/phone/smssender.h \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/net/services.h \
@@ -99,6 +100,7 @@ SOURCES += \
     src/car/exlap.cpp \
     src/nav/fuelprices.cpp \
     src/phone/speaker.cpp \
+    src/phone/smssender.cpp \
     src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
     src/net/services.cpp \

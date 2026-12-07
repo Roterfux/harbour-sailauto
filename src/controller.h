@@ -28,6 +28,7 @@
 #include "car/exlap.h"
 #include "nav/fuelprices.h"
 #include "phone/speaker.h"
+#include "phone/smssender.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -313,6 +314,14 @@ private:
     FuelPrices m_fuel;
     // Notifications read aloud (Speech Note)
     Speaker m_speaker;
+    // Notification history for the car ("Nachrichten"): only in memory, newest first
+    QVector<CarScreen::Note> m_notes;
+    int m_noteSeq = 0;
+    SmsSender m_sms;
+    QString smsNumberFor(const QString &app, const QString &title, const QString &category) const;
+    QStringList quickReplies() const;
+    void pushNotes();
+    CarScreen::Note *findNote(int id);
     struct Unread { QString app, title, body; };
     QVector<Unread> m_unread;
     bool m_readPausedMusic = false;
