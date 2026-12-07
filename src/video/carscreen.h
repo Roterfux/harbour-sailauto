@@ -78,14 +78,22 @@ public:
     void setQuickReplies(const QStringList &r) { m_quickReplies = r; }
     void openNotes(int id = -1); // the list, or one note
     // Video test app (Piped): list, keyboard, player
-    struct VideoState { bool active = false, playing = false, buffering = false; qint64 posMs = 0, durMs = 0; QString title; int delayMs = 0; };
+    struct VideoState {
+        bool active = false, playing = false, buffering = false;
+        qint64 posMs = 0, durMs = 0;
+        QString title;
+        int delayMs = 0;
+        bool fav = false, hasNext = false; // current video: favourite? next one in the playing list?
+        QStringList lists, inLists;        // own playlists; those holding the current video
+    };
     void openVideo();
     void setVideoList(const QVector<VideoItem> &items, const QString &note, bool loading);
     void setVideoThumb(const QString &url, const QImage &img) { m_videoThumbs.insert(url, img); }
     void setVideoFrame(const QImage &img) { m_videoFrame = img; }
     void setVideoState(const VideoState &s);
-    void closeVideoPlayer() { m_videoView = 0; m_videoFrame = QImage(); } // ended / failed: back to the list
+    void closeVideoPlayer() { m_videoView = 0; m_videoFrame = QImage(); m_videoPick = false; } // ended / failed: back to the list
     bool videoShowing() const { return m_page == VideoPage && m_videoView == 1; }
+    bool videoFullscreen() const { return videoShowing() && m_videoFull && !m_videoKb; }
     void setParked(bool parked) { m_parked = parked; }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
@@ -169,7 +177,7 @@ signals:
     void notesCleared();
     void videoSearch(const QString &text);
     void videoOpen(const QString &id, const QString &title);
-    void videoCommand(const QString &cmd); // toggle, back, fwd, close, delay+, delay-, trending
+    void videoCommand(const QString &cmd); // toggle, back, fwd, next, close, delay+/-, trending, favorites, lists, fav, addto:, newlist:, list:pl:|yt:
     // Music page: "Liste" tapped / an entry picked
     void musicListRequested();
     void musicListPicked(int index);
@@ -323,6 +331,12 @@ private:
     QString m_videoNote;
     bool m_videoLoading = false, m_videoKb = false;
     int m_videoView = 0, m_videoListPage = 0; // view: 0 list, 1 player
+    int m_videoTab = 0;                       // 0 trends / search, 1 favourites, 2 playlists
+    int m_videoKbMode = 0;                    // keyboard for: 0 search, 1 new playlist name
+    bool m_videoFull = false, m_videoPick = false; // full screen; playlist picker over the player
+    void videoTap();
+    bool m_videoInList = false;               // inside one playlist (back: the overview)
+    QString m_videoListTitle;
     QImage m_videoFrame;
     VideoState m_videoState;
     QElapsedTimer m_videoTouch;               // controls show for a few seconds after a touch

@@ -63,12 +63,25 @@ void PipedClient::get(const QString &path, int attempt, std::function<void(const
     });
 }
 
-QVector<VideoItem> PipedClient::parseItems(const QJsonArray &a)
+QVector<VideoItem> PipedClient::parseItems(const QJsonArray &a, bool playlists)
 {
     QVector<VideoItem> out;
     for (const QJsonValue &v : a) {
         const QJsonObject o = v.toObject();
         const QString type = o.value(QStringLiteral("type")).toString();
+        if (playlists) {
+            if (type != QLatin1String("playlist")) continue;
+            VideoItem it; // url "/playlist?list=<id>"
+            it.id = QUrlQuery(QUrl(o.value(QStringLiteral("url")).toString()).query()).queryItemValue(QStringLiteral("list"));
+            if (it.id.isEmpty()) continue;
+            it.kind = QStringLiteral("yt");
+            it.title = o.value(QStringLiteral("name")).toString();
+            it.uploader = o.value(QStringLiteral("uploaderName")).toString();
+            it.thumbnail = o.value(QStringLiteral("thumbnail")).toString();
+            it.count = o.value(QStringLiteral("videos")).toInt(-1);
+            out.append(it);
+            continue;
+        }
         if (!type.isEmpty() && type != QLatin1String("stream")) continue; // no channels / playlists
         if (o.value(QStringLiteral("isShort")).toBool()) continue;
         VideoItem it;
@@ -100,6 +113,25 @@ void PipedClient::search(const QString &text)
     q.addQueryItem(QStringLiteral("filter"), QStringLiteral("videos"));
     get(QStringLiteral("/search?") + q.toString(QUrl::FullyEncoded), 0, [this](const QByteArray &b, const QString &err) {
         emit listReady(err.isEmpty() ? parseItems(QJsonDocument::fromJson(b).object().value(QStringLiteral("items")).toArray())
+                                     : QVector<VideoItem>(), err);
+    });
+}
+
+void PipedClient::searchPlaylists(const QString &text)
+{
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("q"), text);
+    q.addQueryItem(QStringLiteral("filter"), QStringLiteral("playlists"));
+    get(QStringLiteral("/search?") + q.toString(QUrl::FullyEncoded), 0, [this](const QByteArray &b, const QString &err) {
+        emit listReady(err.isEmpty() ? parseItems(QJsonDocument::fromJson(b).object().value(QStringLiteral("items")).toArray(), true)
+                                     : QVector<VideoItem>(), err);
+    });
+}
+
+void PipedClient::playlist(const QString &playlistId)
+{
+    get(QStringLiteral("/playlists/") + QString::fromLatin1(QUrl::toPercentEncoding(playlistId)), 0, [this](const QByteArray &b, const QString &err) {
+        emit listReady(err.isEmpty() ? parseItems(QJsonDocument::fromJson(b).object().value(QStringLiteral("relatedStreams")).toArray())
                                      : QVector<VideoItem>(), err);
     });
 }

@@ -1,7 +1,8 @@
 // YouTube through Piped (https://github.com/TeamPiped/Piped): a front end
 // with a plain JSON API, so the phone needs no YouTube code of its own.
 // Endpoints (OpenAPI spec, TeamPiped/OpenAPI): /trending?region=,
-// /search?q=&filter=videos, /streams/{videoId}. Public instances come and go:
+// /search?q=&filter=videos|playlists, /streams/{videoId}, /playlists/{id}
+// (the last one is not in the spec, the Piped web app uses it). Public instances come and go:
 // with "Automatisch" the next known instance is tried when one fails.
 #pragma once
 
@@ -21,6 +22,8 @@ struct VideoItem {
     QString id, title, uploader, thumbnail;
     int seconds = 0;
     qint64 views = -1;
+    QString kind;   // "" video, "yt" YouTube playlist, "pl" own list
+    int count = -1; // playlists: number of videos
 };
 
 struct VideoStream {
@@ -36,6 +39,8 @@ public:
     explicit PipedClient(QObject *parent = nullptr);
     void trending(const QString &region);
     void search(const QString &text);
+    void searchPlaylists(const QString &text);
+    void playlist(const QString &playlistId); // -> listReady with its videos
     void stream(const QString &videoId);
     QImage thumbnail(const QString &url); // null until loaded (-> thumbnailReady)
     QString instance() const;
@@ -48,7 +53,7 @@ signals:
 
 private:
     void get(const QString &path, int attempt, std::function<void(const QByteArray &, const QString &)> done);
-    static QVector<VideoItem> parseItems(const QJsonArray &a);
+    static QVector<VideoItem> parseItems(const QJsonArray &a, bool playlists = false);
     QNetworkAccessManager *m_net;
     int m_instance = 0;   // index into the fallback list (Automatisch)
     QHash<QString, QImage> m_thumbs;

@@ -329,6 +329,18 @@ private:
     VideoStream m_videoPending;
     void pushVideoState();
     void pushVideoThumbs();
+    // Favourites and own playlists (QSettings video/favorites, video/lists)
+    QVector<VideoItem> m_videoFavs;
+    QVector<QPair<QString, QVector<VideoItem>>> m_videoLists; // last changed first
+    QVector<VideoItem> m_videoQueue;                          // playing list (favourites / a playlist)
+    int m_videoQueuePos = -1;
+    VideoItem m_videoCurrent;
+    int m_videoSource = 0; // list shown: 0 trends/search, 1 favourites, 2 own lists, 3 one own list, 4 YouTube playlist, 5 playlist search
+    QString m_videoListName;
+    void loadVideoLibrary();
+    void saveVideoLibrary();
+    void showVideoSource();
+    void playVideoItem(const VideoItem &v);
     bool standing() const { return m_drivingStatus == 0 || m_gear == 101; }
     QString smsNumberFor(const QString &app, const QString &title, const QString &category) const;
     QStringList quickReplies() const;

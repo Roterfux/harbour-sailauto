@@ -194,6 +194,17 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.45.0 – Video: Favoriten, Listen, Vollbild**: Im Player oben der
+Stern (Favorit an/aus), das Listen-Symbol (eigene Liste wählen, antippen
+nimmt das Video auf oder wieder heraus, „Neue Liste“ fragt den Namen über
+die Tastatur) und Vollbild (ohne Leiste und Titel, Steuerung nach Antippen,
+wird gemerkt). Oben in der Liste die Reiter „Trends“, „Favoriten“ und
+„Listen“. Favoriten und eigene Listen laufen durch: am Ende kommt das
+nächste Video, ⏭ springt weiter. Unter „Listen“ sucht „Suchen“ nach
+YouTube-Playlists, die man ebenso abspielen kann. Gespeichert wird nur auf
+dem Telefon (Titel, Kanal, Video-ID), nichts bei Piped oder YouTube. Eine
+geleerte Liste verschwindet.
+
 **0.44.0 – App „Video (Test)“**: Versuch für Videos im Stand, mit einer
 YouTube-Oberfläche über Piped (freies YouTube-Frontend mit JSON-API, keine
 Google-Anmeldung). Einschalten: App → Dienste → „Video (Piped, YouTube) –

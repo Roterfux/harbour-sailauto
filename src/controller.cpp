@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
 #include <QDir>
@@ -549,7 +550,9 @@ Controller::Controller(QObject *parent) : QObject(parent)
     // Video test app (Piped)
     connect(&m_piped, &PipedClient::log, this, &Controller::appendLog);
     connect(&m_video, &VideoPlayer::log, this, &Controller::appendLog);
+    loadVideoLibrary();
     connect(&m_piped, &PipedClient::listReady, this, [this](const QVector<VideoItem> &items, const QString &err) {
+        if (m_videoSource >= 1 && m_videoSource <= 3) return; // own lists are showing meanwhile
         m_videoItems = items;
         appendLog(err.isEmpty() ? QStringLiteral("Video: %1 Videos über %2").arg(items.size()).arg(QUrl(m_piped.instance()).host())
                                 : QStringLiteral("Video: Liste nicht geladen (%1)").arg(err));
@@ -557,10 +560,26 @@ Controller::Controller(QObject *parent) : QObject(parent)
         pushVideoThumbs();
     });
     connect(&m_piped, &PipedClient::thumbnailReady, this, &Controller::pushVideoThumbs);
-    connect(&m_screen, &CarScreen::videoSearch, this, [this](const QString &t) { m_piped.search(t); });
-    connect(&m_screen, &CarScreen::videoOpen, this, [this](const QString &id, const QString &) {
-        m_video.stop();
-        m_piped.stream(id);
+    connect(&m_screen, &CarScreen::videoSearch, this, [this](const QString &t) {
+        m_videoSource = 0;
+        m_piped.search(t);
+    });
+    connect(&m_screen, &CarScreen::videoOpen, this, [this](const QString &id, const QString &title) {
+        int i = 0;
+        while (i < m_videoItems.size() && m_videoItems[i].id != id) ++i;
+        VideoItem v;
+        if (i < m_videoItems.size()) v = m_videoItems[i];
+        v.id = id;
+        if (v.title.isEmpty()) v.title = title;
+        // Favourites and playlists play through: the next one follows
+        if (m_videoSource == 1 || m_videoSource == 3 || m_videoSource == 4) {
+            m_videoQueue = m_videoItems;
+            m_videoQueuePos = i < m_videoItems.size() ? i : -1;
+        } else {
+            m_videoQueue.clear();
+            m_videoQueuePos = -1;
+        }
+        playVideoItem(v);
     });
     connect(&m_piped, &PipedClient::streamReady, this, [this](const VideoStream &st, const QString &err) {
         if (!err.isEmpty()) {
@@ -583,13 +602,62 @@ Controller::Controller(QObject *parent) : QObject(parent)
         pushVideoState();
     });
     connect(&m_video, &VideoPlayer::finished, this, [this]() {
+        if (m_videoQueuePos >= 0 && m_videoQueuePos + 1 < m_videoQueue.size()) { // next in the list
+            ++m_videoQueuePos;
+            playVideoItem(m_videoQueue[m_videoQueuePos]);
+            return;
+        }
         m_screen.closeVideoPlayer();
         pushVideoState();
     });
     connect(&m_screen, &CarScreen::videoCommand, this, [this](const QString &cmd) {
         if (cmd == QLatin1String("trending")) {
+            m_videoSource = 0;
             m_screen.setVideoList({}, QString(), true);
             m_piped.trending(QStringLiteral("AT"));
+        } else if (cmd == QLatin1String("favorites") || cmd == QLatin1String("lists")) {
+            m_videoSource = cmd == QLatin1String("favorites") ? 1 : 2;
+            showVideoSource();
+        } else if (cmd.startsWith(QStringLiteral("list:pl:"))) {
+            m_videoSource = 3;
+            m_videoListName = cmd.mid(8);
+            showVideoSource();
+        } else if (cmd.startsWith(QStringLiteral("list:yt:"))) {
+            m_videoSource = 4;
+            m_screen.setVideoList({}, QString(), true);
+            m_piped.playlist(cmd.mid(8));
+        } else if (cmd.startsWith(QStringLiteral("plsearch:"))) {
+            m_videoSource = 5;
+            m_screen.setVideoList({}, QString(), true);
+            m_piped.searchPlaylists(cmd.mid(9));
+        } else if (cmd == QLatin1String("next")) {
+            if (m_videoQueuePos >= 0 && m_videoQueuePos + 1 < m_videoQueue.size()) playVideoItem(m_videoQueue[++m_videoQueuePos]);
+        } else if (cmd == QLatin1String("fav")) {
+            if (!m_videoCurrent.id.isEmpty()) {
+                int i = 0;
+                while (i < m_videoFavs.size() && m_videoFavs[i].id != m_videoCurrent.id) ++i;
+                if (i < m_videoFavs.size()) m_videoFavs.remove(i);
+                else m_videoFavs.prepend(m_videoCurrent);
+                saveVideoLibrary();
+                if (m_videoSource == 1) showVideoSource();
+            }
+        } else if (cmd.startsWith(QStringLiteral("addto:")) || cmd.startsWith(QStringLiteral("newlist:"))) {
+            const bool create = cmd.startsWith(QStringLiteral("newlist:"));
+            const QString name = cmd.mid(create ? 8 : 6).trimmed().left(40);
+            if (!m_videoCurrent.id.isEmpty() && !name.isEmpty()) {
+                int l = 0;
+                while (l < m_videoLists.size() && m_videoLists[l].first != name) ++l;
+                if (l == m_videoLists.size()) m_videoLists.append(qMakePair(name, QVector<VideoItem>()));
+                QVector<VideoItem> &items = m_videoLists[l].second;
+                int i = 0;
+                while (i < items.size() && items[i].id != m_videoCurrent.id) ++i;
+                if (i < items.size() && !create) items.remove(i); // tapped again: out of the list
+                else if (i == items.size()) items.append(m_videoCurrent);
+                auto entry = m_videoLists.takeAt(l);
+                if (!entry.second.isEmpty()) m_videoLists.prepend(entry); // an emptied list goes away
+                saveVideoLibrary();
+                if (m_videoSource == 2 || m_videoSource == 3) showVideoSource();
+            }
         } else if (cmd == QLatin1String("toggle")) {
             if (m_video.playing()) m_video.pause();
             else if (standing()) {
@@ -3487,6 +3555,17 @@ void Controller::pushVideoState()
     v.durMs = m_video.durationMs();
     v.title = m_video.title();
     v.delayMs = m_video.delayMs();
+    for (const VideoItem &f : m_videoFavs)
+        if (f.id == m_videoCurrent.id) v.fav = true;
+    for (const auto &l : m_videoLists) {
+        v.lists.append(l.first);
+        for (const VideoItem &it : l.second)
+            if (it.id == m_videoCurrent.id) {
+                v.inLists.append(l.first);
+                break;
+            }
+    }
+    v.hasNext = v.active && m_videoQueuePos >= 0 && m_videoQueuePos + 1 < m_videoQueue.size();
     m_screen.setVideoState(v);
 }
 
@@ -3496,4 +3575,103 @@ void Controller::pushVideoThumbs()
         const QImage img = m_piped.thumbnail(v.thumbnail);
         if (!img.isNull()) m_screen.setVideoThumb(v.thumbnail, img);
     }
+}
+
+static QJsonObject videoToJson(const VideoItem &v)
+{
+    QJsonObject o;
+    o.insert(QStringLiteral("id"), v.id);
+    o.insert(QStringLiteral("title"), v.title);
+    o.insert(QStringLiteral("uploader"), v.uploader);
+    o.insert(QStringLiteral("thumbnail"), v.thumbnail);
+    o.insert(QStringLiteral("seconds"), v.seconds);
+    return o;
+}
+
+static QVector<VideoItem> videosFromJson(const QJsonArray &a)
+{
+    QVector<VideoItem> out;
+    for (const QJsonValue &x : a) {
+        const QJsonObject o = x.toObject();
+        VideoItem v;
+        v.id = o.value(QStringLiteral("id")).toString();
+        if (v.id.isEmpty()) continue;
+        v.title = o.value(QStringLiteral("title")).toString();
+        v.uploader = o.value(QStringLiteral("uploader")).toString();
+        v.thumbnail = o.value(QStringLiteral("thumbnail")).toString();
+        v.seconds = o.value(QStringLiteral("seconds")).toInt();
+        out.append(v);
+    }
+    return out;
+}
+
+void Controller::loadVideoLibrary()
+{
+    QSettings s;
+    m_videoFavs = videosFromJson(QJsonDocument::fromJson(s.value(QStringLiteral("video/favorites")).toByteArray()).array());
+    m_videoLists.clear();
+    for (const QJsonValue &x : QJsonDocument::fromJson(s.value(QStringLiteral("video/lists")).toByteArray()).array()) {
+        const QJsonObject o = x.toObject();
+        const QString name = o.value(QStringLiteral("name")).toString();
+        const QVector<VideoItem> items = videosFromJson(o.value(QStringLiteral("items")).toArray());
+        if (!name.isEmpty() && !items.isEmpty()) m_videoLists.append(qMakePair(name, items));
+    }
+}
+
+void Controller::saveVideoLibrary()
+{
+    QJsonArray favs;
+    for (const VideoItem &v : m_videoFavs) favs.append(videoToJson(v));
+    QJsonArray lists;
+    for (const auto &l : m_videoLists) {
+        QJsonArray items;
+        for (const VideoItem &v : l.second) items.append(videoToJson(v));
+        QJsonObject o;
+        o.insert(QStringLiteral("name"), l.first);
+        o.insert(QStringLiteral("items"), items);
+        lists.append(o);
+    }
+    QSettings s;
+    s.setValue(QStringLiteral("video/favorites"), QJsonDocument(favs).toJson(QJsonDocument::Compact));
+    s.setValue(QStringLiteral("video/lists"), QJsonDocument(lists).toJson(QJsonDocument::Compact));
+    pushVideoState();
+}
+
+// Favourites / own playlists into the car list (no network)
+void Controller::showVideoSource()
+{
+    QVector<VideoItem> items;
+    QString note;
+    if (m_videoSource == 1) {
+        items = m_videoFavs;
+        note = QStringLiteral("Noch keine Favoriten.\nIm Player den Stern antippen.");
+    } else if (m_videoSource == 2) {
+        for (const auto &l : m_videoLists) {
+            VideoItem v;
+            v.id = l.first;
+            v.title = l.first;
+            v.kind = QStringLiteral("pl");
+            v.count = l.second.size();
+            v.thumbnail = l.second.first().thumbnail;
+            items.append(v);
+        }
+        note = QStringLiteral("Noch keine eigenen Listen: im Player das Listen-Symbol antippen.\n"
+                              "„Suchen“ findet hier YouTube-Playlists.");
+    } else if (m_videoSource == 3) {
+        for (const auto &l : m_videoLists)
+            if (l.first == m_videoListName) items = l.second;
+        note = QStringLiteral("Liste ist leer");
+    }
+    m_videoItems = items;
+    m_screen.setVideoList(items, note, false);
+    pushVideoThumbs();
+}
+
+void Controller::playVideoItem(const VideoItem &v)
+{
+    m_videoCurrent = v;
+    m_video.stop();
+    m_screen.setVideoFrame(QImage());
+    m_piped.stream(v.id);
+    pushVideoState();
 }
