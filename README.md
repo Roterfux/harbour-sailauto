@@ -194,6 +194,34 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.46.0 – Video: yt-dlp als zweiter Weg**: Antwortet Piped nicht (oder
+von YouTube gesperrt), holt yt-dlp auf dem Telefon die Video-Adresse; ebenso
+Suche und YouTube-Playlists. App → Dienste → Video → „Weg zu YouTube“:
+„Automatisch (Piped, sonst yt-dlp)“, „Nur Piped“ oder „Nur yt-dlp“ (dann
+keine Trends und keine Playlist-Suche). Dort steht auch, ob yt-dlp gefunden
+wurde. Abgespielt wird immer eine Datei mit Bild und Ton bis 720p. Der Start
+über yt-dlp dauert ein paar Sekunden länger. Im Protokoll stehen nur
+Anzahl, Weg und Fehlercode, keine Suchwörter.
+
+yt-dlp installieren (Terminal auf dem Telefon, als normaler Benutzer):
+
+```
+mkdir -p ~/.local/bin
+curl -L -o ~/.local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64
+chmod +x ~/.local/bin/yt-dlp
+```
+
+Neuere yt-dlp brauchen für YouTube zusätzlich Deno (JavaScript); ohne Deno
+fehlen oft Formate. Deno daneben legen, SailAuto findet es dort:
+
+```
+curl -L -o /tmp/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-aarch64-unknown-linux-gnu.zip
+unzip -o /tmp/deno.zip -d ~/.local/bin
+```
+
+Ab und zu aktualisieren: `~/.local/bin/yt-dlp -U`. Ein anderer Ort geht
+über die Umgebungsvariable `SAILAUTO_YTDLP`.
+
 **0.45.0 – Video: Favoriten, Listen, Vollbild**: Im Player oben der
 Stern (Favorit an/aus), das Listen-Symbol (eigene Liste wählen, antippen
 nimmt das Video auf oder wieder heraus, „Neue Liste“ fragt den Namen über

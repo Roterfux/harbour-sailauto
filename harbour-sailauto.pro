@@ -62,6 +62,7 @@ HEADERS += \
     src/phone/smssender.h \
     src/media/piped.h \
     src/media/videoplayer.h \
+    src/media/ytdlp.h \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/net/services.h \
@@ -105,6 +106,7 @@ SOURCES += \
     src/phone/smssender.cpp \
     src/media/piped.cpp \
     src/media/videoplayer.cpp \
+    src/media/ytdlp.cpp \
     src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
     src/net/services.cpp \

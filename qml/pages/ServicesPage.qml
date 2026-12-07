@@ -105,6 +105,22 @@ Page {
                             page.reload()
                         }
                     }
+                    ComboBox {
+                        visible: svc.key === "video"
+                        width: parent.width
+                        label: qsTr("Weg zu YouTube")
+                        currentIndex: Number(controller.setting("video/source", 0))
+                        description: (currentIndex === 1 ? qsTr("Nur Piped.")
+                                      : currentIndex === 2 ? qsTr("Nur yt-dlp auf dem Telefon: Suche, Playlists, Abspielen. Keine Trends.")
+                                      : qsTr("Piped; antwortet Piped nicht, holt yt-dlp auf dem Telefon den Stream (und die Suche)."))
+                                     + " " + (visible ? controller.ytDlpInfo() : "")
+                        menu: ContextMenu {
+                            MenuItem { text: qsTr("Automatisch (Piped, sonst yt-dlp)") }
+                            MenuItem { text: qsTr("Nur Piped") }
+                            MenuItem { text: qsTr("Nur yt-dlp") }
+                        }
+                        onCurrentIndexChanged: controller.setSetting("video/source", currentIndex)
+                    }
                     TextField {
                         visible: svc.mode === 3
                         width: parent.width

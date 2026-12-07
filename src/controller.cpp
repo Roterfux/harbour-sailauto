@@ -551,18 +551,17 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_piped, &PipedClient::log, this, &Controller::appendLog);
     connect(&m_video, &VideoPlayer::log, this, &Controller::appendLog);
     loadVideoLibrary();
-    connect(&m_piped, &PipedClient::listReady, this, [this](const QVector<VideoItem> &items, const QString &err) {
-        if (m_videoSource >= 1 && m_videoSource <= 3) return; // own lists are showing meanwhile
-        m_videoItems = items;
-        appendLog(err.isEmpty() ? QStringLiteral("Video: %1 Videos über %2").arg(items.size()).arg(QUrl(m_piped.instance()).host())
-                                : QStringLiteral("Video: Liste nicht geladen (%1)").arg(err));
-        m_screen.setVideoList(items, err.isEmpty() ? QString() : QStringLiteral("Nicht geladen: ") + err, false);
-        pushVideoThumbs();
-    });
+    connect(&m_ytdlp, &YtDlp::log, this, &Controller::appendLog);
+    connect(&m_piped, &PipedClient::listReady, this, [this](const QVector<VideoItem> &items, const QString &err) { onVideoList(items, err, false); });
+    connect(&m_ytdlp, &YtDlp::listReady, this, [this](const QVector<VideoItem> &items, const QString &err) { onVideoList(items, err, true); });
+    connect(&m_ytdlp, &YtDlp::streamReady, this, [this](const VideoStream &st, const QString &err) { onVideoStream(st, err, true); });
     connect(&m_piped, &PipedClient::thumbnailReady, this, &Controller::pushVideoThumbs);
     connect(&m_screen, &CarScreen::videoSearch, this, [this](const QString &t) {
         m_videoSource = 0;
-        m_piped.search(t);
+        m_videoLastSearch = t;
+        m_videoLastPlaylist.clear();
+        if (videoWay() == 2) m_ytdlp.search(t);
+        else m_piped.search(t);
     });
     connect(&m_screen, &CarScreen::videoOpen, this, [this](const QString &id, const QString &title) {
         int i = 0;
@@ -581,20 +580,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         }
         playVideoItem(v);
     });
-    connect(&m_piped, &PipedClient::streamReady, this, [this](const VideoStream &st, const QString &err) {
-        if (!err.isEmpty()) {
-            appendLog(QStringLiteral("Video: kein Stream (%1)").arg(err));
-            m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Video lässt sich nicht abspielen"), err, QStringLiteral("none"));
-            m_screen.setVideoState({});
-            m_screen.closeVideoPlayer();
-            return;
-        }
-        appendLog(QStringLiteral("Video: Stream %1%2").arg(st.quality, st.hls ? QStringLiteral(" (HLS)") : QString()));
-        if (m_mpris.playing()) m_mpris.pause(); // the music stops while the video runs
-        m_video.play(st.url, st.title);
-        if (!standing()) m_video.pause(); // starts when standing (tap ▶)
-        pushVideoState();
-    });
+    connect(&m_piped, &PipedClient::streamReady, this, [this](const VideoStream &st, const QString &err) { onVideoStream(st, err, false); });
     connect(&m_video, &VideoPlayer::stateChanged, this, &Controller::pushVideoState);
     connect(&m_video, &VideoPlayer::error, this, [this](const QString &e) {
         m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Wiedergabe abgebrochen"), e, QStringLiteral("none"));
@@ -613,8 +599,14 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::videoCommand, this, [this](const QString &cmd) {
         if (cmd == QLatin1String("trending")) {
             m_videoSource = 0;
-            m_screen.setVideoList({}, QString(), true);
-            m_piped.trending(QStringLiteral("AT"));
+            m_videoLastSearch.clear();
+            m_videoLastPlaylist.clear();
+            if (videoWay() == 2) {
+                m_screen.setVideoList({}, QStringLiteral("Trends gibt es nur über Piped.\nSuchen geht über yt-dlp."), false);
+            } else {
+                m_screen.setVideoList({}, QString(), true);
+                m_piped.trending(QStringLiteral("AT"));
+            }
         } else if (cmd == QLatin1String("favorites") || cmd == QLatin1String("lists")) {
             m_videoSource = cmd == QLatin1String("favorites") ? 1 : 2;
             showVideoSource();
@@ -624,12 +616,21 @@ Controller::Controller(QObject *parent) : QObject(parent)
             showVideoSource();
         } else if (cmd.startsWith(QStringLiteral("list:yt:"))) {
             m_videoSource = 4;
+            m_videoLastSearch.clear();
+            m_videoLastPlaylist = cmd.mid(8);
             m_screen.setVideoList({}, QString(), true);
-            m_piped.playlist(cmd.mid(8));
+            if (videoWay() == 2) m_ytdlp.playlist(m_videoLastPlaylist);
+            else m_piped.playlist(m_videoLastPlaylist);
         } else if (cmd.startsWith(QStringLiteral("plsearch:"))) {
             m_videoSource = 5;
-            m_screen.setVideoList({}, QString(), true);
-            m_piped.searchPlaylists(cmd.mid(9));
+            m_videoLastSearch.clear();
+            m_videoLastPlaylist.clear();
+            if (videoWay() == 2) {
+                m_screen.setVideoList({}, QStringLiteral("Playlists suchen geht nur über Piped."), false);
+            } else {
+                m_screen.setVideoList({}, QString(), true);
+                m_piped.searchPlaylists(cmd.mid(9));
+            }
         } else if (cmd == QLatin1String("next")) {
             if (m_videoQueuePos >= 0 && m_videoQueuePos + 1 < m_videoQueue.size()) playVideoItem(m_videoQueue[++m_videoQueuePos]);
         } else if (cmd == QLatin1String("fav")) {
@@ -3672,6 +3673,67 @@ void Controller::playVideoItem(const VideoItem &v)
     m_videoCurrent = v;
     m_video.stop();
     m_screen.setVideoFrame(QImage());
-    m_piped.stream(v.id);
+    if (videoWay() == 2) m_ytdlp.stream(v);
+    else m_piped.stream(v.id);
+    pushVideoState();
+}
+
+int Controller::videoWay() const
+{
+    return qBound(0, QSettings().value(QStringLiteral("video/source"), 0).toInt(), 2);
+}
+
+QString Controller::ytDlpInfo()
+{
+    if (!m_ytdlp.available())
+        return tr("yt-dlp nicht gefunden. Installieren: README, Abschnitt 0.46.0 (nach ~/.local/bin).");
+    const QString v = m_ytdlp.version();
+    return tr("yt-dlp gefunden: %1%2").arg(YtDlp::program(), v.isEmpty() ? QString() : QStringLiteral(" (") + v + QLatin1Char(')'));
+}
+
+void Controller::onVideoList(const QVector<VideoItem> &items, const QString &err, bool viaYtDlp)
+{
+    if (m_videoSource >= 1 && m_videoSource <= 3) return; // own lists are showing meanwhile
+    // Piped failed: the same search / playlist once more through yt-dlp
+    if (!err.isEmpty() && !viaYtDlp && videoWay() == 0 && m_ytdlp.available()
+        && (!m_videoLastSearch.isEmpty() || !m_videoLastPlaylist.isEmpty())) {
+        appendLog(QStringLiteral("Video: Piped ohne Liste (%1), versuche yt-dlp").arg(err));
+        if (!m_videoLastSearch.isEmpty()) m_ytdlp.search(m_videoLastSearch);
+        else m_ytdlp.playlist(m_videoLastPlaylist);
+        return;
+    }
+    m_videoItems = items;
+    // the log gets the count and the way, never the search words
+    appendLog(err.isEmpty() ? QStringLiteral("Video: %1 Videos über %2").arg(items.size()).arg(viaYtDlp ? QStringLiteral("yt-dlp") : QUrl(m_piped.instance()).host())
+                            : QStringLiteral("Video: Liste nicht geladen (%1)").arg(err));
+    QString note;
+    if (!err.isEmpty()) {
+        note = QStringLiteral("Nicht geladen: ") + err;
+        if (!viaYtDlp && m_videoLastSearch.isEmpty() && m_videoLastPlaylist.isEmpty() && m_ytdlp.available())
+            note += QStringLiteral("\nSuchen geht auch über yt-dlp.");
+    }
+    m_screen.setVideoList(items, note, false);
+    pushVideoThumbs();
+}
+
+void Controller::onVideoStream(const VideoStream &st, const QString &err, bool viaYtDlp)
+{
+    if (st.id != m_videoCurrent.id) return; // an older request
+    if (!err.isEmpty() && !viaYtDlp && videoWay() == 0 && m_ytdlp.available()) {
+        appendLog(QStringLiteral("Video: Piped ohne Stream (%1), versuche yt-dlp").arg(err));
+        m_ytdlp.stream(m_videoCurrent);
+        return;
+    }
+    if (!err.isEmpty()) {
+        appendLog(QStringLiteral("Video: kein Stream (%1)").arg(err));
+        m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Video lässt sich nicht abspielen"), err, QStringLiteral("none"));
+        m_screen.setVideoState({});
+        m_screen.closeVideoPlayer();
+        return;
+    }
+    appendLog(QStringLiteral("Video: Stream %1%2").arg(st.quality, st.hls ? QStringLiteral(" (HLS)") : QString()));
+    if (m_mpris.playing()) m_mpris.pause(); // the music stops while the video runs
+    m_video.play(st.url, st.title.isEmpty() ? m_videoCurrent.title : st.title);
+    if (!standing()) m_video.pause(); // starts when standing (tap ▶)
     pushVideoState();
 }

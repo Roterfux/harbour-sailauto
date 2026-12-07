@@ -7,6 +7,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -43,7 +44,12 @@ void PipedClient::get(const QString &path, int attempt, std::function<void(const
         r->deleteLater();
         const QByteArray body = r->readAll();
         QString err;
-        if (r->error() != QNetworkReply::NoError) err = r->errorString();
+        if (r->error() != QNetworkReply::NoError) {
+            // No address in the text: it may hold the search words (the log is shared)
+            const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            err = http > 0 ? QStringLiteral("HTTP %1").arg(http)
+                           : r->errorString().replace(QRegularExpression(QStringLiteral("https?://\\S+")), QUrl(base).host());
+        }
         else if (QJsonDocument::fromJson(body).isNull()) err = QStringLiteral("keine gültige Antwort");
         else if (QJsonDocument::fromJson(body).object().contains(QStringLiteral("error")))
             err = QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString().left(120);

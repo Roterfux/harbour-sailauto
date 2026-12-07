@@ -31,6 +31,7 @@
 #include "phone/smssender.h"
 #include "media/piped.h"
 #include "media/videoplayer.h"
+#include "media/ytdlp.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -92,6 +93,7 @@ public:
     Q_INVOKABLE void stopListening();
     Q_INVOKABLE void disconnectHeadUnit();
     Q_INVOKABLE void clearLog();
+    Q_INVOKABLE QString ytDlpInfo(); // for the services page
     // Earlier logs: [{path, label}] newest first; lines of one file
     Q_INVOKABLE QVariantList logFiles() const;
     Q_INVOKABLE QStringList readLogFile(const QString &path) const;
@@ -341,6 +343,12 @@ private:
     void saveVideoLibrary();
     void showVideoSource();
     void playVideoItem(const VideoItem &v);
+    // yt-dlp: second way when Piped fails (QSettings video/source: 0 automatic, 1 only Piped, 2 only yt-dlp)
+    YtDlp m_ytdlp;
+    int videoWay() const;
+    QString m_videoLastSearch, m_videoLastPlaylist; // repeated with yt-dlp if Piped fails
+    void onVideoList(const QVector<VideoItem> &items, const QString &err, bool viaYtDlp);
+    void onVideoStream(const VideoStream &st, const QString &err, bool viaYtDlp);
     bool standing() const { return m_drivingStatus == 0 || m_gear == 101; }
     QString smsNumberFor(const QString &app, const QString &title, const QString &category) const;
     QStringList quickReplies() const;
