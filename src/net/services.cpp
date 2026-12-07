@@ -19,6 +19,7 @@ const Info kInfo[Count] = {
     {"fuel", "Spritpreise (E-Control, Österreich)", "https://api.e-control.at/sprit/1.0", ""},
     {"terrain", "Geländedaten (Hangschatten)", "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", ""},
     {"warnings", "Unwetterwarnungen (GeoSphere, Österreich)", "https://warnungen.zamg.at/wsapp/api/getWarningsForCoords", ""},
+    {"video", "Video (Piped, YouTube) – Test", "https://pipedapi.kavin.rocks", ""},
 };
 
 int rawMode(Kind k)
@@ -108,6 +109,7 @@ QString probeUrl(Kind k)
     if (k == Places) u += QStringLiteral("?lat=52.52&lon=13.40");
     if (k == Weather) u += QStringLiteral("?latitude=52.5&longitude=13.4&current=temperature_2m");
     if (k == Radio) u += QStringLiteral("/json/stats");
+    if (k == Video) u += QStringLiteral("/trending?region=AT");
     if (k == Warnings) u += QStringLiteral("?lat=48.21&lon=16.37&lang=de");
     if (k == Fuel) u += QStringLiteral("/search/gas-stations/by-address?latitude=48.2&longitude=16.37&fuelType=DIE&includeClosed=false");
     if (k == Terrain) u.replace(QStringLiteral("{z}"), QStringLiteral("0")).replace(QStringLiteral("{x}"), QStringLiteral("0")).replace(QStringLiteral("{y}"), QStringLiteral("0"));

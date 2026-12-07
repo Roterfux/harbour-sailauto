@@ -29,6 +29,8 @@
 #include "nav/fuelprices.h"
 #include "phone/speaker.h"
 #include "phone/smssender.h"
+#include "media/piped.h"
+#include "media/videoplayer.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -318,6 +320,16 @@ private:
     QVector<CarScreen::Note> m_notes;
     int m_noteSeq = 0;
     SmsSender m_sms;
+    // Video test app (Piped): only while standing
+    PipedClient m_piped;
+    VideoPlayer m_video;
+    QVector<VideoItem> m_videoItems;
+    quint64 m_videoSerial = 0;
+    bool m_videoWanted = false; // opened while driving: starts once standing
+    VideoStream m_videoPending;
+    void pushVideoState();
+    void pushVideoThumbs();
+    bool standing() const { return m_drivingStatus == 0 || m_gear == 101; }
     QString smsNumberFor(const QString &app, const QString &title, const QString &category) const;
     QStringList quickReplies() const;
     void pushNotes();

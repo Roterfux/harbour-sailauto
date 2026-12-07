@@ -71,6 +71,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_screen.openFuel();
             return;
         }
+        if (id == QLatin1String("sailauto:video")) { // own app (test): videos while standing
+            m_screen.openVideo();
+            return;
+        }
         if (id == QLatin1String("sailauto:notes")) { // own app: notification history
             m_screen.openNotes();
             return;
@@ -542,6 +546,70 @@ Controller::Controller(QObject *parent) : QObject(parent)
         updateUnreadUi();
     });
     connect(&m_screen, &CarScreen::readRequested, this, &Controller::readUnread);
+    // Video test app (Piped)
+    connect(&m_piped, &PipedClient::log, this, &Controller::appendLog);
+    connect(&m_video, &VideoPlayer::log, this, &Controller::appendLog);
+    connect(&m_piped, &PipedClient::listReady, this, [this](const QVector<VideoItem> &items, const QString &err) {
+        m_videoItems = items;
+        appendLog(err.isEmpty() ? QStringLiteral("Video: %1 Videos über %2").arg(items.size()).arg(QUrl(m_piped.instance()).host())
+                                : QStringLiteral("Video: Liste nicht geladen (%1)").arg(err));
+        m_screen.setVideoList(items, err.isEmpty() ? QString() : QStringLiteral("Nicht geladen: ") + err, false);
+        pushVideoThumbs();
+    });
+    connect(&m_piped, &PipedClient::thumbnailReady, this, &Controller::pushVideoThumbs);
+    connect(&m_screen, &CarScreen::videoSearch, this, [this](const QString &t) { m_piped.search(t); });
+    connect(&m_screen, &CarScreen::videoOpen, this, [this](const QString &id, const QString &) {
+        m_video.stop();
+        m_piped.stream(id);
+    });
+    connect(&m_piped, &PipedClient::streamReady, this, [this](const VideoStream &st, const QString &err) {
+        if (!err.isEmpty()) {
+            appendLog(QStringLiteral("Video: kein Stream (%1)").arg(err));
+            m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Video lässt sich nicht abspielen"), err, QStringLiteral("none"));
+            m_screen.setVideoState({});
+            m_screen.closeVideoPlayer();
+            return;
+        }
+        appendLog(QStringLiteral("Video: Stream %1%2").arg(st.quality, st.hls ? QStringLiteral(" (HLS)") : QString()));
+        if (m_mpris.playing()) m_mpris.pause(); // the music stops while the video runs
+        m_video.play(st.url, st.title);
+        if (!standing()) m_video.pause(); // starts when standing (tap ▶)
+        pushVideoState();
+    });
+    connect(&m_video, &VideoPlayer::stateChanged, this, &Controller::pushVideoState);
+    connect(&m_video, &VideoPlayer::error, this, [this](const QString &e) {
+        m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Wiedergabe abgebrochen"), e, QStringLiteral("none"));
+        m_screen.closeVideoPlayer();
+        pushVideoState();
+    });
+    connect(&m_video, &VideoPlayer::finished, this, [this]() {
+        m_screen.closeVideoPlayer();
+        pushVideoState();
+    });
+    connect(&m_screen, &CarScreen::videoCommand, this, [this](const QString &cmd) {
+        if (cmd == QLatin1String("trending")) {
+            m_screen.setVideoList({}, QString(), true);
+            m_piped.trending(QStringLiteral("AT"));
+        } else if (cmd == QLatin1String("toggle")) {
+            if (m_video.playing()) m_video.pause();
+            else if (standing()) {
+                if (m_mpris.playing()) m_mpris.pause();
+                m_video.resume();
+            }
+        } else if (cmd == QLatin1String("pause")) {
+            m_video.pause();
+        } else if (cmd == QLatin1String("back") || cmd == QLatin1String("fwd")) {
+            m_video.seekBy(cmd == QLatin1String("fwd") ? 10 : -10);
+        } else if (cmd.startsWith(QStringLiteral("seekto:"))) {
+            if (m_video.durationMs() > 0)
+                m_video.seekTo(qint64(cmd.mid(7).toDouble() * m_video.durationMs()));
+        } else if (cmd == QLatin1String("delay+") || cmd == QLatin1String("delay-")) {
+            m_video.setDelayMs(m_video.delayMs() + (cmd == QLatin1String("delay+") ? 50 : -50));
+        } else if (cmd == QLatin1String("close")) {
+            m_video.stop();
+        }
+        pushVideoState();
+    });
     // Notification history: open, read aloud, quick reply (SMS), call back
     connect(&m_sms, &SmsSender::log, this, &Controller::appendLog);
     connect(&m_screen, &CarScreen::noteOpened, this, [this](int id) {
@@ -1041,6 +1109,18 @@ void Controller::pushAppsToScreen()
         ip.end();
         list.append({QStringLiteral("sailauto:notes"), QStringLiteral("Nachrichten"), icon, false});
     }
+    if (Services::enabled(Services::Video)) { // ... and the video test
+        QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::transparent);
+        QPainter ip(&icon);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(QColor(200, 40, 40));
+        ip.drawRoundedRect(QRectF(0, 0, 96, 96), 22, 22);
+        drawMdiIcon(ip, QRectF(22, 20, 56, 56), QStringLiteral("play"), Qt::white);
+        ip.end();
+        list.append({QStringLiteral("sailauto:video"), QStringLiteral("Video (Test)"), icon, false});
+    }
     for (const AppEntry &a : m_apps.selected()) {
         QImage icon;
         if (!a.iconPath.isEmpty() && icon.load(a.iconPath))
@@ -1065,6 +1145,10 @@ void Controller::updateParked()
 {
     // Text of notifications etc. only when standing: no restrictions, or gear P.
     m_screen.setParked(m_drivingStatus == 0 || m_gear == 101);
+    if (!standing() && m_video.playing()) { // the car moves: the video stops at once
+        m_video.pause();
+        appendLog(QStringLiteral("Video: pausiert (Fahrt)"));
+    }
 }
 
 QString Controller::parkedTime() const
@@ -2419,6 +2503,13 @@ void Controller::tick()
 {
     if (!m_session || !m_encoder.running()) return;
     flush();
+    if (m_video.active()) { // newest video picture + time into the car screen
+        if (m_video.frameSerial() != m_videoSerial) {
+            m_videoSerial = m_video.frameSerial();
+            m_screen.setVideoFrame(m_video.frame());
+        }
+        pushVideoState();
+    }
     // Back-pressure: the HU acks every frame (OpenAuto allows 1 in flight).
     // Only render when the pipe is nearly empty so latency stays low.
     if (!m_queue.isEmpty() || m_encoder.pending() >= 3) return;
@@ -3384,4 +3475,25 @@ QString Controller::smsNumberFor(const QString &app, const QString &title, const
         return QString(k.numbers.first()).remove(QRegularExpression(QStringLiteral("[ ()/-]")));
     }
     return QString();
+}
+
+void Controller::pushVideoState()
+{
+    CarScreen::VideoState v;
+    v.active = m_video.active();
+    v.playing = m_video.playing();
+    v.buffering = m_video.buffering();
+    v.posMs = m_video.positionMs();
+    v.durMs = m_video.durationMs();
+    v.title = m_video.title();
+    v.delayMs = m_video.delayMs();
+    m_screen.setVideoState(v);
+}
+
+void Controller::pushVideoThumbs()
+{
+    for (const VideoItem &v : m_videoItems) {
+        const QImage img = m_piped.thumbnail(v.thumbnail);
+        if (!img.isNull()) m_screen.setVideoThumb(v.thumbnail, img);
+    }
 }

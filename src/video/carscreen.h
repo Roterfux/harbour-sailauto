@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QHash>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
@@ -17,6 +18,7 @@
 #include "../nav/mapview.h"
 #include "../nav/geosearch.h"
 #include "../weather/weather.h"
+#include "../media/piped.h"
 #include "../phone/callmonitor.h"
 #include "../phone/phonebook.h"
 
@@ -75,6 +77,15 @@ public:
     void setNotes(const QVector<Note> &notes, bool canSpeak);
     void setQuickReplies(const QStringList &r) { m_quickReplies = r; }
     void openNotes(int id = -1); // the list, or one note
+    // Video test app (Piped): list, keyboard, player
+    struct VideoState { bool active = false, playing = false, buffering = false; qint64 posMs = 0, durMs = 0; QString title; int delayMs = 0; };
+    void openVideo();
+    void setVideoList(const QVector<VideoItem> &items, const QString &note, bool loading);
+    void setVideoThumb(const QString &url, const QImage &img) { m_videoThumbs.insert(url, img); }
+    void setVideoFrame(const QImage &img) { m_videoFrame = img; }
+    void setVideoState(const VideoState &s);
+    void closeVideoPlayer() { m_videoView = 0; m_videoFrame = QImage(); } // ended / failed: back to the list
+    bool videoShowing() const { return m_page == VideoPage && m_videoView == 1; }
     void setParked(bool parked) { m_parked = parked; }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
@@ -156,6 +167,9 @@ signals:
     void noteReply(int id, const QString &text);
     void noteCall(int id);
     void notesCleared();
+    void videoSearch(const QString &text);
+    void videoOpen(const QString &id, const QString &title);
+    void videoCommand(const QString &cmd); // toggle, back, fwd, close, delay+, delay-, trending
     // Music page: "Liste" tapped / an entry picked
     void musicListRequested();
     void musicListPicked(int index);
@@ -165,7 +179,7 @@ signals:
     void settingPicked(const QString &key, const QVariant &value); // Info page, tab Einstellungen
 
 public:
-    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage };
+    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage, VideoPage };
 
 private:
     struct Tile { QRect rect; Page page; QString title; QString glyph; };
@@ -303,6 +317,16 @@ private:
     void drawWeatherIcon(QPainter &p, const QRectF &r, int code, bool day) const;
     void drawWeatherPage(QPainter &p, const QRect &body);
     void drawNotesPage(QPainter &p, const QRect &body);
+    void drawVideoPage(QPainter &p, const QRect &body);
+    QVector<VideoItem> m_videoItems;
+    QHash<QString, QImage> m_videoThumbs;
+    QString m_videoNote;
+    bool m_videoLoading = false, m_videoKb = false;
+    int m_videoView = 0, m_videoListPage = 0; // view: 0 list, 1 player
+    QImage m_videoFrame;
+    VideoState m_videoState;
+    QElapsedTimer m_videoTouch;               // controls show for a few seconds after a touch
+    QVector<QPair<QRect, QString>> m_videoBtns;
     void noteAction(const QString &a);
     QVector<Note> m_notes;          // newest first
     bool m_notesSpeak = false;

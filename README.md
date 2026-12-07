@@ -194,6 +194,19 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.44.0 – App „Video (Test)“**: Versuch für Videos im Stand, mit einer
+YouTube-Oberfläche über Piped (freies YouTube-Frontend mit JSON-API, keine
+Google-Anmeldung). Einschalten: App → Dienste → „Video (Piped, YouTube) –
+Test“; dann im Auto unter Apps die Kachel „Video (Test)“. Liste mit Trends
+(Österreich) und Suche (Tastatur), Vorschaubild, Länge, Kanal, Aufrufe.
+Player: Pause, −10/+10 s, Fortschrittsbalken antippen springt. Video läuft
+nur in P oder mit Handbremse; beim Losfahren pausiert es, der Ton bleibt
+nicht stehen. Weil das Auto das Bild später zeigt als der Ton kommt, lässt
+sich das Bild mit −/+ verzögern („Bild +250 ms“, wird gemerkt).
+Öffentliche Piped-Server fallen öfter aus: „Automatisch“ probiert der Reihe
+nach mehrere, in Dienste kann man eine eigene Adresse eintragen. Ein Test:
+auf dem Telefon noch nicht geprüft (Decoder, Bildrate, Ton-Bild-Abstand).
+
 **0.43.0 – App „Nachrichten“**: Im Auto unter Apps die Kachel
 „Nachrichten“: alle Benachrichtigungen dieser Fahrt, neueste zuerst
 (nur im Speicher, max. 50, „Alle löschen“). Antippen zeigt den ganzen

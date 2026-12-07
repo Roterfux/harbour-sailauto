@@ -145,6 +145,7 @@ bool CarScreen::subLevel() const
     case Music: return m_musicKb || m_musicListOn;
     case Phone: return m_phoneDetail >= 0;
     case NotesPage: return m_noteOpen >= 0;
+    case VideoPage: return m_videoKb || m_videoView == 1;
     default: return false;
     }
 }
@@ -156,6 +157,7 @@ QString CarScreen::subTitle() const
                : m_navView == 3 ? (m_fuelList ? QStringLiteral("Tankstellen") : QStringLiteral("Suchergebnisse")) : QStringLiteral("Ziel wählen");
     if (m_page == Music) return m_musicKb ? QStringLiteral("Suche") : QStringLiteral("Liste");
     if (m_page == Phone) return m_contacts.value(m_phoneDetail).name;
+    if (m_page == VideoPage) return m_videoKb ? QStringLiteral("Video suchen") : m_videoState.title;
     if (m_page == NotesPage) return m_noteReplying ? QStringLiteral("Schnellantwort") : QStringLiteral("Benachrichtigung");
     return QString();
 }
@@ -170,6 +172,9 @@ void CarScreen::leaveSubLevel()
     m_phoneDetail = -1;
     m_noteOpen = -1;
     m_noteReplying = false;
+    if (m_videoView == 1) emit videoCommand(QStringLiteral("pause")); // leaving the player: picture would be gone
+    m_videoKb = false;
+    m_videoView = 0;
 }
 
 void CarScreen::infoLines(QStringList *keys, QStringList *vals) const
@@ -1234,7 +1239,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         p.setPen(QPen(c.accent, 2));
         p.setBrush(c.panel);
         p.drawRoundedRect(field, 10, 10);
-        line(field.adjusted(14, 0, -14, 0), m_navInput.isEmpty() ? (m_page == Music && m_musicKb ? m_kbHint : QStringLiteral("Adresse oder Ort")) : m_navInput + QStringLiteral("|"),
+        line(field.adjusted(14, 0, -14, 0), m_navInput.isEmpty() ? ((m_page == Music && m_musicKb) || (m_page == VideoPage && m_videoKb) ? m_kbHint : QStringLiteral("Adresse oder Ort")) : m_navInput + QStringLiteral("|"),
              m_navInput.isEmpty() ? c.dim : c.text, px, false);
         const QRect keys(body.left(), field.bottom() + 8, body.width(), body.bottom() - field.bottom() - 8);
         if (!m_parked) {
@@ -2345,6 +2350,9 @@ void CarScreen::touch(int action, int x, int y)
                 emit musicListBack();
             } else if (m_page == Phone && m_phoneDetail >= 0) {
                 m_phoneDetail = -1; // back to the list first
+            } else if (m_page == VideoPage && (m_videoKb || m_videoView == 1)) {
+                if (m_videoKb) m_videoKb = false;
+                else { m_videoView = 0; emit videoCommand(QStringLiteral("pause")); }
             } else if (m_page == NotesPage && m_noteOpen >= 0) {
                 if (m_noteReplying) m_noteReplying = false; // replies -> the note -> the list
                 else m_noteOpen = -1;
@@ -2364,6 +2372,59 @@ void CarScreen::touch(int action, int x, int y)
                     emit settingPicked(sg.key, sg.value);
                     break;
                 }
+        } else if (m_page == VideoPage && m_videoKb) {
+            for (const NavButton &b : m_navButtons)
+                if (b.rect.contains(m_touch)) {
+                    if (b.kind == QLatin1String("search")) {
+                        const QString t = m_navInput.trimmed();
+                        if (!t.isEmpty()) {
+                            m_videoKb = false;
+                            m_navInput.clear();
+                            m_videoLoading = true;
+                            m_videoItems.clear();
+                            emit videoSearch(t);
+                        }
+                    } else if (b.kind == QLatin1String("cancel")) {
+                        m_videoKb = false;
+                    } else {
+                        navButtonTapped(b); // keys, backspace
+                    }
+                    break;
+                }
+        } else if (m_page == VideoPage) {
+            QString cmd;
+            for (const auto &b : m_videoBtns)
+                if (b.first.contains(m_touch)) { cmd = b.second; break; }
+            const bool controlsShown = !m_videoState.playing || !m_parked || (m_videoTouch.isValid() && m_videoTouch.elapsed() < 4000);
+            if (m_videoView == 1 && !controlsShown) cmd.clear(); // first touch only brings the controls
+            if (m_videoView == 1) m_videoTouch.start();
+            if (cmd == QLatin1String("search")) {
+                m_videoKb = true;
+                m_kbHint = QStringLiteral("Video suchen");
+                m_navInput.clear();
+            } else if (cmd == QLatin1String("show")) {
+                m_videoView = 1;
+                m_videoTouch.start();
+            } else if (cmd.startsWith(QStringLiteral("page:"))) {
+                m_videoListPage += cmd.mid(5).toInt();
+            } else if (cmd.startsWith(QStringLiteral("open:"))) {
+                const int i = cmd.mid(5).toInt();
+                if (i >= 0 && i < m_videoItems.size()) {
+                    m_videoView = 1;
+                    m_videoTouch.start();
+                    m_videoFrame = QImage();
+                    m_videoState.title = m_videoItems[i].title;
+                    emit videoOpen(m_videoItems[i].id, m_videoItems[i].title);
+                }
+            } else if (cmd == QLatin1String("seek")) {
+                emit videoCommand(QStringLiteral("seekto:%1").arg(double(m_touch.x() - m_videoBtns.last().first.left()) / qMax(1, m_videoBtns.last().first.width())));
+            } else if (cmd == QLatin1String("trending")) {
+                m_videoLoading = true;
+                m_videoItems.clear();
+                emit videoCommand(cmd);
+            } else if (!cmd.isEmpty()) {
+                emit videoCommand(cmd);
+            }
         } else if (m_page == NotesPage) {
             for (const auto &b : m_noteBtns)
                 if (b.first.contains(m_touch)) {
@@ -3215,6 +3276,9 @@ void CarScreen::drawPage(QPainter &p)
     case NotesPage:
         drawNotesPage(p, body);
         break;
+    case VideoPage:
+        drawVideoPage(p, body);
+        break;
     case Info: {
         // Tabs: Info | Einstellungen
         const int th = bar * 4 / 5;
@@ -3727,4 +3791,225 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
     drawPager(p, downR, false, m_notePage + 1 < pages);
     m_noteBtns.append(qMakePair(upR, QStringLiteral("page:-1")));
     m_noteBtns.append(qMakePair(downR, QStringLiteral("page:1")));
+}
+
+// ---- Video test app (Piped / YouTube) ----
+
+void CarScreen::openVideo()
+{
+    m_page = VideoPage;
+    m_videoKb = false;
+    if (m_videoItems.isEmpty() && !m_videoLoading) emit videoCommand(QStringLiteral("trending"));
+}
+
+void CarScreen::setVideoList(const QVector<VideoItem> &items, const QString &note, bool loading)
+{
+    m_videoItems = items;
+    m_videoNote = note;
+    m_videoLoading = loading;
+    m_videoListPage = 0;
+}
+
+void CarScreen::setVideoState(const VideoState &s)
+{
+    m_videoState = s;
+}
+
+static QString fmtDuration(qint64 secs)
+{
+    if (secs < 0) secs = 0;
+    return secs >= 3600 ? QStringLiteral("%1:%2:%3").arg(secs / 3600).arg((secs / 60) % 60, 2, 10, QLatin1Char('0')).arg(secs % 60, 2, 10, QLatin1Char('0'))
+                        : QStringLiteral("%1:%2").arg(secs / 60).arg(secs % 60, 2, 10, QLatin1Char('0'));
+}
+
+void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
+{
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const int bar = m_safe.height() / 8;
+    const int pad = padding();
+    QFont f = p.font();
+    auto font = [&](int px, bool bold) {
+        f.setPixelSize(qMax(9, px));
+        f.setBold(bold);
+        p.setFont(f);
+    };
+    auto button = [&](const QRect &r, const QString &cmd, const QString &icon, const QString &label, bool accent) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(accent ? c.accent : c.panel);
+        p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
+        const QColor fg = accent ? QColor(255, 255, 255) : c.text;
+        if (!icon.isEmpty()) {
+            const int is = r.height() * 3 / 5;
+            drawMdi(p, QRectF(r.center().x() - is / 2.0 - (label.isEmpty() ? 0 : r.width() / 5), r.center().y() - is / 2.0, is, is), icon, fg);
+        }
+        if (!label.isEmpty()) {
+            font(r.height() * 2 / 5, true);
+            p.setPen(fg);
+            p.drawText(icon.isEmpty() ? r : r.adjusted(r.width() / 4, 0, 0, 0), Qt::AlignCenter, label);
+        }
+        m_videoBtns.append(qMakePair(r, cmd));
+    };
+    m_videoBtns.clear();
+
+    if (m_videoKb) { // search: the keyboard of the destination search
+        const int saved = m_navView;
+        m_navView = 1;
+        drawNavChoose(p, body);
+        m_navView = saved;
+        return;
+    }
+
+    if (m_videoView == 1) {
+        // Player: the picture as large as possible, controls after a touch / while paused
+        p.fillRect(body, Qt::black);
+        if (!m_parked) {
+            font(bar / 2, true);
+            p.setPen(QColor(230, 230, 230));
+            p.drawText(body, Qt::AlignCenter | Qt::TextWordWrap,
+                       QStringLiteral("Video nur im Stand\n(P oder Handbremse)\n\nPausiert – geht im Stand mit ▶ weiter."));
+        } else if (!m_videoFrame.isNull()) {
+            const QSize sz = m_videoFrame.size().scaled(body.size(), Qt::KeepAspectRatio);
+            const QRect vr(body.center().x() - sz.width() / 2, body.center().y() - sz.height() / 2, sz.width(), sz.height());
+            p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            p.drawImage(vr, m_videoFrame);
+        } else {
+            font(bar * 2 / 5, true);
+            p.setPen(QColor(200, 200, 200));
+            p.drawText(body, Qt::AlignCenter, QStringLiteral("Lädt …"));
+        }
+        if (m_videoState.buffering && m_parked) {
+            font(bar * 2 / 5, true);
+            p.setPen(QColor(255, 255, 255));
+            p.drawText(body.adjusted(0, 0, 0, -bar * 2), Qt::AlignCenter, QStringLiteral("Puffert …"));
+        }
+        const bool controls = !m_videoState.playing || !m_parked || (m_videoTouch.isValid() && m_videoTouch.elapsed() < 4000);
+        if (!controls) return;
+        // Title at the top, controls at the bottom (on a dark band)
+        QColor band(0, 0, 0, 170);
+        const QRect top(body.left(), body.top(), body.width(), bar * 3 / 4);
+        p.fillRect(top, band);
+        font(bar * 3 / 10, true);
+        p.setPen(QColor(255, 255, 255));
+        drawFit(p, top.adjusted(pad, 0, -(pad * 2 + (top.height() - 10) * 6), 0), Qt::AlignLeft | Qt::AlignVCenter, m_videoState.title);
+        // picture delay (sync with the car's sound)
+        const int sh = top.height() - 10;
+        const QRect dMinus(top.right() - pad - sh * 6, top.top() + 5, sh, sh);
+        const QRect dPlus(top.right() - pad - sh, top.top() + 5, sh, sh);
+        button(dMinus, QStringLiteral("delay-"), QString(), QStringLiteral("−"), false);
+        button(dPlus, QStringLiteral("delay+"), QString(), QStringLiteral("+"), false);
+        font(sh * 2 / 5, false);
+        p.setPen(QColor(230, 230, 230));
+        p.drawText(QRect(dMinus.right(), top.top(), dPlus.left() - dMinus.right(), top.height()), Qt::AlignCenter,
+                   QStringLiteral("Bild +%1 ms").arg(m_videoState.delayMs).replace(QStringLiteral(" ms"), m_videoState.delayMs >= 1000 ? QString() : QStringLiteral(" ms")));
+        const QRect bot(body.left(), body.bottom() - bar * 3 / 2, body.width(), bar * 3 / 2);
+        p.fillRect(bot, band);
+        const int bh = bar;
+        int x = bot.left() + pad;
+        const int y = bot.top() + (bot.height() - bh) / 2;
+        button(QRect(x, y, bh * 3 / 2, bh), QStringLiteral("back"), QString(), QStringLiteral("−10"), false);
+        x += bh * 3 / 2 + pad / 2;
+        button(QRect(x, y, bh * 3 / 2, bh), QStringLiteral("toggle"), m_videoState.playing ? QStringLiteral("pause") : QStringLiteral("play"), QString(), true);
+        x += bh * 3 / 2 + pad / 2;
+        button(QRect(x, y, bh * 3 / 2, bh), QStringLiteral("fwd"), QString(), QStringLiteral("+10"), false);
+        x += bh * 3 / 2 + pad;
+        // progress
+        font(bar * 3 / 10, false);
+        const QString t = fmtDuration(m_videoState.posMs / 1000) + QStringLiteral(" / ") + fmtDuration(m_videoState.durMs / 1000);
+        const int tw = QFontMetrics(f).width(t) + 8;
+        p.setPen(QColor(230, 230, 230));
+        p.drawText(QRect(bot.right() - pad - tw, bot.top(), tw, bot.height()), Qt::AlignRight | Qt::AlignVCenter, t);
+        const QRect track(x, bot.center().y() - 4, bot.right() - pad - tw - pad - x, 8);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255, 255, 255, 70));
+        p.drawRoundedRect(track, 4, 4);
+        if (m_videoState.durMs > 0) {
+            p.setBrush(c.accent);
+            p.drawRoundedRect(QRect(track.left(), track.top(), int(track.width() * qMin(1.0, double(m_videoState.posMs) / m_videoState.durMs)), 8), 4, 4);
+        }
+        m_videoBtns.append(qMakePair(track.adjusted(0, -20, 0, 20), QStringLiteral("seek")));
+        return;
+    }
+
+    // List: search button, then results / trending, 4 per page
+    const int headH = bar * 4 / 5;
+    button(QRect(body.left(), body.top(), body.width() * 3 / 5, headH), QStringLiteral("search"), QStringLiteral("search"),
+           QStringLiteral("Suchen"), true);
+    button(QRect(body.left() + body.width() * 3 / 5 + pad / 2, body.top(), body.width() * 2 / 5 - pad / 2, headH),
+           QStringLiteral("trending"), QString(), QStringLiteral("Trends"), false);
+    if (m_videoState.active) { // a video runs in the background (paused): back to it
+        const QRect r(body.left(), body.top() + headH + pad / 2, body.width(), bar * 3 / 5);
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.panelPressed);
+        p.drawRoundedRect(r, 10, 10);
+        font(r.height() * 2 / 5, true);
+        p.setPen(c.text);
+        drawFit(p, r.adjusted(pad, 0, -pad, 0), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("▶ Weiter: ") + m_videoState.title);
+        m_videoBtns.append(qMakePair(r, QStringLiteral("show")));
+    }
+    const int listTop = body.top() + headH + pad / 2 + (m_videoState.active ? bar * 3 / 5 + pad / 2 : 0);
+    const QRect area(body.left(), listTop, body.width(), body.bottom() - listTop);
+    if (m_videoLoading || m_videoItems.isEmpty()) {
+        font(bar * 2 / 5, true);
+        p.setPen(c.dim);
+        p.drawText(area, Qt::AlignCenter | Qt::TextWordWrap,
+                   m_videoLoading ? QStringLiteral("Lädt …") : (m_videoNote.isEmpty() ? QStringLiteral("Nichts gefunden") : m_videoNote));
+        return;
+    }
+    const int per = 3;
+    const int pages = (m_videoItems.size() + per - 1) / per;
+    m_videoListPage = qBound(0, m_videoListPage, pages - 1);
+    const int btnW = bar + 10;
+    const QRect list(area.left(), area.top(), area.width() - btnW - 10, area.height());
+    const int rh = (list.height() - (per - 1) * 8) / per;
+    for (int k = 0; k < per && m_videoListPage * per + k < m_videoItems.size(); ++k) {
+        const VideoItem &v = m_videoItems[m_videoListPage * per + k];
+        const QRect r(list.left(), list.top() + k * (rh + 8), list.width(), rh);
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.panel);
+        p.drawRoundedRect(r, 12, 12);
+        const QRect th(r.left() + 6, r.top() + 6, (rh - 12) * 16 / 9, rh - 12);
+        const QImage img = m_videoThumbs.value(v.thumbnail);
+        if (!img.isNull() && img.width() > 1) {
+            p.save();
+            QPainterPath clip;
+            clip.addRoundedRect(th, 8, 8);
+            p.setClipPath(clip);
+            p.drawImage(th, img.scaled(th.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+            p.restore();
+        } else {
+            p.setBrush(c.bg);
+            p.drawRoundedRect(th, 8, 8);
+            drawMdi(p, QRectF(th.center().x() - th.height() / 4.0, th.center().y() - th.height() / 4.0, th.height() / 2.0, th.height() / 2.0),
+                    QStringLiteral("play"), c.dim);
+        }
+        // duration on the picture
+        font(rh / 6, true);
+        const QString d = fmtDuration(v.seconds);
+        const int dw = QFontMetrics(f).width(d) + 10;
+        const QRect dr(th.right() - dw - 4, th.bottom() - rh / 5 - 4, dw, rh / 5);
+        p.setBrush(QColor(0, 0, 0, 180));
+        p.drawRoundedRect(dr, 4, 4);
+        p.setPen(QColor(255, 255, 255));
+        p.drawText(dr, Qt::AlignCenter, d);
+        const QRect tr(th.right() + pad, r.top() + 6, r.right() - th.right() - pad * 2, rh - 12);
+        font(qMin(bar * 7 / 20, rh / 4), true);
+        p.setPen(c.text);
+        p.drawText(QRect(tr.left(), tr.top(), tr.width(), tr.height() * 2 / 3), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                   QFontMetrics(f).elidedText(v.title, Qt::ElideRight, tr.width() * 2 - 20));
+        font(qMin(bar * 3 / 10, rh / 5), false);
+        p.setPen(c.dim);
+        QString sub = v.uploader;
+        if (v.views >= 0) sub += QStringLiteral(" · ") + (v.views >= 1000000 ? QStringLiteral("%1 Mio. Aufrufe").arg(v.views / 1000000.0, 0, 'f', 1)
+                                                         : v.views >= 1000 ? QStringLiteral("%1 Tsd. Aufrufe").arg(v.views / 1000)
+                                                                           : QStringLiteral("%1 Aufrufe").arg(v.views));
+        p.drawText(QRect(tr.left(), tr.bottom() - tr.height() / 3, tr.width(), tr.height() / 3), Qt::AlignLeft | Qt::AlignVCenter,
+                   QFontMetrics(f).elidedText(sub, Qt::ElideRight, tr.width()));
+        m_videoBtns.append(qMakePair(r, QStringLiteral("open:%1").arg(m_videoListPage * per + k)));
+    }
+    const QRect upR(list.right() + 10, list.top(), btnW, list.height() / 2 - 5);
+    const QRect downR(list.right() + 10, list.center().y() + 5, btnW, list.height() / 2 - 5);
+    drawPager(p, upR, true, m_videoListPage > 0);
+    drawPager(p, downR, false, m_videoListPage + 1 < pages);
+    m_videoBtns.append(qMakePair(upR, QStringLiteral("page:-1")));
+    m_videoBtns.append(qMakePair(downR, QStringLiteral("page:1")));
 }

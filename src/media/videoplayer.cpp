@@ -1,0 +1,202 @@
+#include "videoplayer.h"
+
+#include <QMutexLocker>
+#include <QSettings>
+#include <gst/app/gstappsink.h>
+#include <gst/gst.h>
+
+static const int kW = 640, kH = 360;
+
+static GstFlowReturn newSample(GstAppSink *sink, gpointer self)
+{
+    static_cast<VideoPlayer *>(self)->onSample(sink);
+    return GST_FLOW_OK;
+}
+
+static void elementAdded(GstBin *, GstBin *, GstElement *el, gpointer self)
+{
+    // Which decoder runs (droidvdec = hardware) goes to the log once
+    GstElementFactory *f = gst_element_get_factory(el);
+    if (!f) return;
+    const gchar *klass = gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS);
+    if (klass && g_strrstr(klass, "Decoder") && g_strrstr(klass, "Video"))
+        QMetaObject::invokeMethod(static_cast<VideoPlayer *>(self), "log", Qt::QueuedConnection,
+                                  Q_ARG(QString, QStringLiteral("Video: Decoder %1").arg(QString::fromUtf8(GST_OBJECT_NAME(f)))));
+}
+
+VideoPlayer::VideoPlayer(QObject *parent) : QObject(parent)
+{
+    m_delayMs = QSettings().value(QStringLiteral("video/delayMs"), 250).toInt();
+    m_busTimer.setInterval(200);
+    connect(&m_busTimer, &QTimer::timeout, this, &VideoPlayer::pollBus);
+}
+
+VideoPlayer::~VideoPlayer() { stop(); }
+
+void VideoPlayer::play(const QString &url, const QString &title)
+{
+    stop();
+    if (!gst_is_initialized()) gst_init(nullptr, nullptr);
+    m_title = title;
+    m_pipe = gst_element_factory_make("playbin", "sailauto-video");
+    GError *err = nullptr;
+    // Picture: any size in, 640x360 BGRx out (borders keep the shape)
+    GstElement *vbin = gst_parse_bin_from_description(
+        "videoconvert ! videoscale add-borders=true ! video/x-raw,format=BGRx,width=640,height=360,pixel-aspect-ratio=1/1 "
+        "! appsink name=vsink max-buffers=2 drop=true sync=true", TRUE, &err);
+    if (!m_pipe || !vbin) {
+        emit error(QStringLiteral("GStreamer: %1").arg(err ? QString::fromUtf8(err->message) : QStringLiteral("playbin fehlt")));
+        if (err) g_error_free(err);
+        if (m_pipe) { gst_object_unref(m_pipe); m_pipe = nullptr; }
+        return;
+    }
+    m_sink = gst_bin_get_by_name(GST_BIN(vbin), "vsink");
+    GstAppSinkCallbacks cb = {};
+    cb.new_sample = newSample;
+    gst_app_sink_set_callbacks(GST_APP_SINK(m_sink), &cb, this, nullptr);
+    g_object_set(m_sink, "ts-offset", gint64(m_delayMs) * GST_MSECOND, nullptr);
+    g_object_set(m_pipe, "video-sink", vbin, nullptr);
+    g_object_set(m_pipe, "uri", url.toUtf8().constData(), nullptr);
+    g_signal_connect(m_pipe, "deep-element-added", G_CALLBACK(elementAdded), this);
+    m_decoderLogged = false;
+    m_durationMs = 0;
+    gst_element_set_state(m_pipe, GST_STATE_PLAYING);
+    m_playing = true;
+    m_busTimer.start();
+    emit log(QStringLiteral("Video: Start (Bild %1 ms später)").arg(m_delayMs));
+    emit stateChanged();
+}
+
+void VideoPlayer::onSample(GstAppSink *sink)
+{
+    GstSample *s = gst_app_sink_pull_sample(sink);
+    if (!s) return;
+    GstBuffer *b = gst_sample_get_buffer(s);
+    GstMapInfo map;
+    if (b && gst_buffer_map(b, &map, GST_MAP_READ)) {
+        if (map.size >= size_t(kW * kH * 4)) {
+            QImage img(map.data, kW, kH, kW * 4, QImage::Format_RGB32);
+            QMutexLocker l(&m_lock);
+            m_frame = img.copy();
+            ++m_serial;
+        }
+        gst_buffer_unmap(b, &map);
+    }
+    gst_sample_unref(s);
+}
+
+QImage VideoPlayer::frame() const
+{
+    QMutexLocker l(&m_lock);
+    return m_frame;
+}
+
+void VideoPlayer::pause()
+{
+    if (!m_pipe) return;
+    gst_element_set_state(m_pipe, GST_STATE_PAUSED);
+    m_playing = false;
+    emit stateChanged();
+}
+
+void VideoPlayer::resume()
+{
+    if (!m_pipe) return;
+    gst_element_set_state(m_pipe, GST_STATE_PLAYING);
+    m_playing = true;
+    emit stateChanged();
+}
+
+void VideoPlayer::seekBy(int seconds)
+{
+    if (m_pipe) seekTo(positionMs() + seconds * 1000);
+}
+
+void VideoPlayer::seekTo(qint64 ms)
+{
+    if (!m_pipe) return;
+    qint64 to = qMax<qint64>(0, ms);
+    if (m_durationMs > 0) to = qMin(to, m_durationMs - 1000);
+    gst_element_seek_simple(m_pipe, GST_FORMAT_TIME, GstSeekFlags(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), to * GST_MSECOND);
+}
+
+qint64 VideoPlayer::positionMs() const
+{
+    gint64 pos = 0;
+    if (m_pipe && gst_element_query_position(m_pipe, GST_FORMAT_TIME, &pos)) return pos / GST_MSECOND;
+    return 0;
+}
+
+void VideoPlayer::setDelayMs(int ms)
+{
+    m_delayMs = qBound(0, ms, 1500);
+    QSettings().setValue(QStringLiteral("video/delayMs"), m_delayMs);
+    if (m_sink) g_object_set(m_sink, "ts-offset", gint64(m_delayMs) * GST_MSECOND, nullptr);
+}
+
+void VideoPlayer::stop()
+{
+    m_busTimer.stop();
+    if (m_pipe) {
+        gst_element_set_state(m_pipe, GST_STATE_NULL);
+        if (m_sink) gst_object_unref(m_sink);
+        gst_object_unref(m_pipe);
+    }
+    m_pipe = nullptr;
+    m_sink = nullptr;
+    const bool was = m_playing;
+    m_playing = false;
+    m_buffering = false;
+    {
+        QMutexLocker l(&m_lock);
+        m_frame = QImage();
+    }
+    if (was) emit stateChanged();
+}
+
+void VideoPlayer::pollBus()
+{
+    if (!m_pipe) return;
+    GstBus *bus = gst_element_get_bus(m_pipe);
+    while (GstMessage *msg = gst_bus_pop(bus)) {
+        switch (GST_MESSAGE_TYPE(msg)) {
+        case GST_MESSAGE_EOS:
+            gst_message_unref(msg);
+            gst_object_unref(bus);
+            emit log(QStringLiteral("Video: Ende"));
+            stop();
+            emit finished();
+            return;
+        case GST_MESSAGE_ERROR: {
+            GError *err = nullptr;
+            gst_message_parse_error(msg, &err, nullptr);
+            const QString text = err ? QString::fromUtf8(err->message) : QStringLiteral("unbekannt");
+            if (err) g_error_free(err);
+            gst_message_unref(msg);
+            gst_object_unref(bus);
+            emit log(QStringLiteral("Video: Fehler (%1)").arg(text));
+            stop();
+            emit error(text);
+            return;
+        }
+        case GST_MESSAGE_BUFFERING: {
+            gint pct = 100;
+            gst_message_parse_buffering(msg, &pct);
+            const bool b = pct < 100;
+            if (b != m_buffering) {
+                m_buffering = b;
+                // network streams: wait while the buffer fills
+                if (m_playing) gst_element_set_state(m_pipe, b ? GST_STATE_PAUSED : GST_STATE_PLAYING);
+                emit stateChanged();
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        gst_message_unref(msg);
+    }
+    gst_object_unref(bus);
+    gint64 dur = 0;
+    if (m_durationMs <= 0 && gst_element_query_duration(m_pipe, GST_FORMAT_TIME, &dur) && dur > 0) m_durationMs = dur / GST_MSECOND;
+}
