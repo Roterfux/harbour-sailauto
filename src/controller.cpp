@@ -2484,6 +2484,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
         if (g == 101) showTripSummary(QStringLiteral("geparkt"));
     });
     connect(m_session, &aap::Session::audioFocusChanged, &m_audioTest, &AudioTest::onFocus);
+    connect(m_session, &aap::Session::audioFocusChanged, &m_beeper, &AudioTest::onFocus);
     connect(m_session, &aap::Session::audioFocusChanged, this, [this](int st) {
         if (m_carAudioOn && (st == 3 || st == 5))
             stopCarAudio(QStringLiteral("Auto nimmt Audio-Fokus weg"), st == 3);
@@ -2595,11 +2596,14 @@ void Controller::tick()
 {
     if (!m_session || !m_encoder.running()) return;
     flush();
-    { // speed cameras: every second
+    { // speed cameras and "too fast": every second
         static QElapsedTimer camTick;
         if (!camTick.isValid() || camTick.elapsed() > 1000) {
             camTick.start();
             updateSpeedCams();
+            double lat = 0, lon = 0, b = 0, sp = 0;
+            m_map.estimate(&lat, &lon, &b, &sp);
+            checkOverspeed(lat == 0 && lon == 0 ? -1 : sp * 3.6);
         }
     }
     { // petrol stations on the map: checked every 5 s (it throttles itself)
@@ -2673,6 +2677,7 @@ void Controller::onSessionClosed(const QString &reason)
     if (!m_session) return;
     m_exlap.detach();
     m_audioTest.stop();
+    m_beeper.stop();
     stopRouter();
     m_mpris.stop();
     m_phoneStatus.stop();
@@ -3188,6 +3193,9 @@ void Controller::updateSpeedCams()
         const QString body = ahead->maxspeed > 0 ? QStringLiteral("Tempo %1%2").arg(ahead->maxspeed).arg(over ? QStringLiteral(" – zu schnell!") : QString())
                                                  : QStringLiteral("Tempo nicht bekannt");
         m_screen.showNotification(QStringLiteral("Blitzer"), title, body, QStringLiteral("none"));
+        if (over) warnBeep(3, 1200);
+        else warnBeep(2, 988);
+        m_overArmed = false; // this beep covers "too fast" too
         appendLog(QStringLiteral("Blitzer: Warnung (%1 m%2)").arg(m50).arg(over ? QStringLiteral(", zu schnell") : QString()));
     }
     for (MapView::CamMark &m : marks) {
@@ -3196,6 +3204,45 @@ void Controller::updateSpeedCams()
     }
     m_map.setCamMarks(marks);
     m_camShown = true;
+}
+
+// Short beeps on the car's guidance channel: the car lowers the radio, the
+// music from the phone goes on (focus goes back to it afterwards).
+void Controller::warnBeep(int count, double hz)
+{
+    if (!m_session || m_audioTest.running() || m_beeper.running() || callBlocksAudio()) return;
+    QString err;
+    if (!m_beeper.beep(m_session, count, hz, m_carAudioOn ? 1 /*GAIN: media back*/ : 0, &err))
+        appendLog(QStringLiteral("Piepton nicht möglich: ") + err);
+}
+
+// Over the speed limit (OSM / route) by more than "limit/beep" km/h for 2 s:
+// two high beeps. Again only after being at or under the limit, or a new limit.
+void Controller::checkOverspeed(double kmh)
+{
+    const int tol = QSettings().value(QStringLiteral("limit/beep"), 5).toInt(); // 0 = off
+    const int limit = m_speedLimit.limit();
+    if (limit != m_overLimit) { // new limit: new chance
+        m_overLimit = limit;
+        m_overArmed = true;
+        m_overClock.invalidate();
+    }
+    if (tol <= 0 || limit <= 0 || kmh < 0) return;
+    if (kmh <= limit) {
+        m_overArmed = true;
+        m_overClock.invalidate();
+        return;
+    }
+    if (kmh <= limit + tol) {
+        m_overClock.invalidate();
+        return;
+    }
+    if (!m_overClock.isValid()) m_overClock.start();
+    if (m_overArmed && m_overClock.elapsed() >= 2000) {
+        m_overArmed = false;
+        appendLog(QStringLiteral("Tempo: %1 statt %2 km/h, Piepton").arg(qRound(kmh)).arg(limit));
+        warnBeep(2, 1320);
+    }
 }
 
 // Low fuel (ExLAP): once per drive a banner with the cheapest station around
@@ -3247,6 +3294,9 @@ void Controller::refreshCarSettings()
     add(QStringLiteral("fuel/warnKm"), QStringLiteral("Tankwarnung"), QStringLiteral("alert"),
         {QStringLiteral("Aus"), QStringLiteral("50 km"), QStringLiteral("80 km"), QStringLiteral("120 km")}, {0, 50, 80, 120},
         st.value(QStringLiteral("fuel/warnKm"), 80).toInt());
+    add(QStringLiteral("limit/beep"), QStringLiteral("Piepton zu schnell"), QStringLiteral("speed"),
+        {QStringLiteral("Aus"), QStringLiteral("ab +3 km/h"), QStringLiteral("ab +5 km/h"), QStringLiteral("ab +10 km/h")}, {0, 3, 5, 10},
+        st.value(QStringLiteral("limit/beep"), 5).toInt());
     add(QStringLiteral("cams/mode"), QStringLiteral("Blitzer"), QStringLiteral("alert"),
         {QStringLiteral("Aus"), QStringLiteral("Auf Karte"), QStringLiteral("Karte + Warnung")}, {0, 1, 2},
         st.value(QStringLiteral("cams/mode"), 0).toInt());

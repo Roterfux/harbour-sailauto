@@ -18,10 +18,14 @@ class AudioTest : public QObject
 {
     Q_OBJECT
 public:
-    enum Kind { Media, Guidance };
+    enum Kind { Media, Guidance, Beeps };
     explicit AudioTest(QObject *parent = nullptr);
 
     bool start(aap::Session *session, Kind kind, QString *error);
+    // Warning beeps on the guidance channel (the car lowers the radio). After
+    // them the focus goes back to restoreFocus (1 = media keeps playing), else
+    // released.
+    bool beep(aap::Session *session, int count, double hz, int restoreFocus, QString *error);
     void stop();
     bool running() const { return m_channel >= 0; }
     void onFocus(int state);
@@ -41,6 +45,8 @@ private:
     qint64 m_framesSent = 0;
     qint64 m_maxFrames = 0;
     int m_blocked = 0;
+    int m_beeps = 3, m_restoreFocus = 0;
+    double m_hz = 880;
     QElapsedTimer m_clock;
     QTimer m_timer;
 };

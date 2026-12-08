@@ -240,6 +240,12 @@ private:
     H264Encoder m_encoder;
     QTimer m_frameTimer;
     AudioTest m_audioTest;
+    AudioTest m_beeper;            // warning beeps (speed camera, too fast), music keeps going
+    void warnBeep(int count, double hz);
+    QElapsedTimer m_overClock;     // over the limit since
+    bool m_overArmed = true;       // beep again only after being under the limit
+    int m_overLimit = 0;
+    void checkOverspeed(double kmh);
     // Phone sound -> car media channel
     AudioRouter m_router;
     MprisClient m_mpris;

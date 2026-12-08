@@ -194,6 +194,15 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.49.0 – Piepton bei Blitzer und zu schnell**: Kurze Töne über den
+Ansage-Kanal des Autos (das Radio wird kurz leiser, Musik vom Telefon läuft
+weiter). Blitzer-Warnung: zwei Töne, bei zu hohem Tempo drei hohe. Zu
+schnell (Tempolimit aus OSM/Route): zwei hohe Töne, wenn man 2 s lang mehr
+als die Toleranz drüber ist; wieder erst, nachdem man einmal am oder unter
+dem Limit war oder ein neues Limit gilt. Im Auto unter Info → Einstellungen
+„Piepton zu schnell“: Aus, ab +3 / +5 (Standard) / +10 km/h. Während eines
+Anrufs piept nichts.
+
 **0.48.0 – Blitzer**: Feste Blitzer aus OpenStreetMap (Overpass) als
 graue Stecknadel mit Kamera und, wenn eingetragen, Tempo-Schild auf der
 Karte. Mit Warnung kommt etwa 20 s vorher (mindestens 300 m, höchstens
