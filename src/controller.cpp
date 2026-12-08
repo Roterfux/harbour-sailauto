@@ -258,6 +258,28 @@ Controller::Controller(QObject *parent) : QObject(parent)
     });
     connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
+    connect(&m_exlap, &Exlap::changed, this, &Controller::updateFuelMap);
+    connect(&m_fuelMap, &FuelPrices::found, this, [this](const QVector<FuelStation> &st, const QString &err) {
+        if (!m_fuelMapOn) return;
+        if (!err.isEmpty()) {
+            appendLog(QStringLiteral("Tanken (Karte): ") + err);
+            return;
+        }
+        // sorted cheapest first: that one green; closed ones left out
+        QVector<MapView::FuelMark> marks;
+        for (const FuelStation &f : st) {
+            if (!f.open || (f.lat == 0 && f.lon == 0)) continue;
+            MapView::FuelMark m;
+            m.lat = f.lat;
+            m.lon = f.lon;
+            m.price = f.price;
+            m.cheapest = marks.isEmpty() && f.price > 0;
+            marks.append(m);
+            if (marks.size() >= 10) break;
+        }
+        m_map.setFuelMarks(marks);
+        appendLog(QStringLiteral("Tanken: %1 Tankstellen auf der Karte").arg(marks.size()));
+    });
     connect(&m_exlap, &Exlap::changed, this, &Controller::refreshCarInfo);
     connect(&m_fuel, &FuelPrices::found, this, [this](const QVector<FuelStation> &st, const QString &err) {
         const QString type = QSettings().value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString();
@@ -2572,6 +2594,13 @@ void Controller::tick()
 {
     if (!m_session || !m_encoder.running()) return;
     flush();
+    { // petrol stations on the map: checked every 5 s (it throttles itself)
+        static QElapsedTimer fuelTick;
+        if (!fuelTick.isValid() || fuelTick.elapsed() > 5000) {
+            fuelTick.start();
+            updateFuelMap();
+        }
+    }
     if (m_video.active()) { // newest video picture + time into the car screen
         if (m_video.frameSerial() != m_videoSerial) {
             m_videoSerial = m_video.frameSerial();
@@ -3068,6 +3097,37 @@ void Controller::searchFuel(bool forBanner)
     m_fuel.search(lat, lon, QSettings().value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString());
 }
 
+// Range below "fuel/mapKm" (100 km): petrol stations on the map, new around
+// every 5 km or 10 minutes; off again after refuelling.
+void Controller::updateFuelMap()
+{
+    const int limitKm = QSettings().value(QStringLiteral("fuel/mapKm"), 100).toInt();
+    const double km = m_exlap.rangeKm(), pct = m_exlap.tankPercent();
+    bool low = limitKm > 0 && (m_exlap.fuelWarning() || (km >= 0 ? km < limitKm : (pct >= 0 && pct < 15)));
+    if (m_fuelMapOn && !low && km >= 0 && km < limitKm + 15 && limitKm > 0) low = true; // no flicker at the limit
+    if (!low || !m_session) {
+        if (m_fuelMapOn) {
+            m_fuelMapOn = false;
+            m_map.setFuelMarks({});
+            appendLog(QStringLiteral("Tanken: Tankstellen von der Karte genommen"));
+        }
+        return;
+    }
+    double lat = 0, lon = 0;
+    if (!currentPosition(&lat, &lon)) return;
+    const double movedKm = std::hypot((lat - m_fuelMapLat) * 111.0, (lon - m_fuelMapLon) * 111.0 * std::cos(lat * M_PI / 180.0));
+    if (m_fuelMapOn && movedKm < 5 && m_fuelMapClock.isValid() && m_fuelMapClock.elapsed() < 600000) return;
+    if (m_fuelMapClock.isValid() && m_fuelMapClock.elapsed() < 20000) return; // at most every 20 s
+    if (!m_fuelMapOn)
+        appendLog(km >= 0 ? QStringLiteral("Tanken: Reichweite %1 km, Tankstellen auf die Karte").arg(qRound(km))
+                          : QStringLiteral("Tanken: Tank %1 %, Tankstellen auf die Karte").arg(qRound(pct)));
+    m_fuelMapOn = true;
+    m_fuelMapLat = lat;
+    m_fuelMapLon = lon;
+    m_fuelMapClock.start();
+    m_fuelMap.search(lat, lon, QSettings().value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString());
+}
+
 // Low fuel (ExLAP): once per drive a banner with the cheapest station around
 void Controller::checkFuel()
 {
@@ -3117,6 +3177,9 @@ void Controller::refreshCarSettings()
     add(QStringLiteral("fuel/warnKm"), QStringLiteral("Tankwarnung"), QStringLiteral("alert"),
         {QStringLiteral("Aus"), QStringLiteral("50 km"), QStringLiteral("80 km"), QStringLiteral("120 km")}, {0, 50, 80, 120},
         st.value(QStringLiteral("fuel/warnKm"), 80).toInt());
+    add(QStringLiteral("fuel/mapKm"), QStringLiteral("Tankstellen auf Karte"), QStringLiteral("map"),
+        {QStringLiteral("Aus"), QStringLiteral("unter 50 km"), QStringLiteral("unter 100 km"), QStringLiteral("unter 150 km")}, {0, 50, 100, 150},
+        st.value(QStringLiteral("fuel/mapKm"), 100).toInt());
     add(QStringLiteral("trips/summary"), QStringLiteral("Fahrt-Rückblick"), QStringLiteral("history"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("trips/summary"), true).toBool());
     add(QStringLiteral("ui/handControls"), QStringLiteral("Tasten bei Annäherung"), QStringLiteral("eye"),

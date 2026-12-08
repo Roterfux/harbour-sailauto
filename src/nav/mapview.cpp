@@ -1,4 +1,5 @@
 #include "mapview.h"
+#include "../ui/mdi.h"
 
 #include "../net/services.h"
 
@@ -8,6 +9,7 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QFile>
+#include <QLocale>
 #include <QSettings>
 #include <QPainterPath>
 #include <QUrlQuery>
@@ -552,10 +554,16 @@ void MapView::updateFix(double lat, double lon, double bearing, double speed)
 
 double MapView::targetZoom() const
 {
-    // Continuous zoom by speed: slow = close, fast = far (17.4 standing, 16.5
-    // at 50 km/h, 15.6 at 100, 15 at 130), shifted by the view range setting
+    // Continuous zoom by speed: slow = close, fast = far, shifted by the view
+    // range setting. Up to 80 km/h gently (17.6 standing, 16.9 at 50, 16.5 at
+    // 80); above that (Autobahn, Schnellstraße) clearly further out, so the
+    // next exit / bend shows earlier: 15.9 at 100, 15.0 at 130, 14.5 from
+    // about 146 km/h. A jam on the Autobahn stays close (slow).
+    // 14 is the level the tiles carry (also those kept along the route).
     const double kmh = speedNow() * 3.6;
-    return qBound(15.2, 17.6 - kmh * 0.014, 17.6) - m_range; // 16.9 at 50, 16.2 at 100 km/h
+    double z = 17.6 - qMin(kmh, 80.0) * 0.014;
+    if (kmh > 80) z -= (kmh - 80) * 0.03;
+    return qMax(13.0, qBound(14.5, z, 17.6) - m_range);
 }
 
 void MapView::updateZoom(bool force)
@@ -1158,6 +1166,7 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
                                           << QRectF(w * 0.6, h - h * 0.07, w * 0.4, h * 0.07)); // attribution
     else
         drawPlaceNames(p, t * rot * proj, cz, w, h, horizon);
+    drawFuel(p, t * rot * proj, cz, h, horizon);
     drawDestination(p, t * rot * proj, cz, h, horizon);
     drawMapStatus(p, w, h);
     drawSpeed(p, w, h);
@@ -1279,6 +1288,58 @@ void MapView::drawDestination(QPainter &p, const QTransform &canvasToScreen, int
     for (int i = 0; i < nx; ++i)
         for (int j = 0; j < ny; ++j)
             if ((i + j) % 2 == 0) p.drawRect(QRectF(flag.left() + i * fw / nx, flag.top() + j * fh / ny, fw / nx, fh / ny));
+    p.restore();
+}
+
+void MapView::drawFuel(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon)
+{
+    // Upright pins with a pump and the price; far ones first, near ones on top
+    if (m_fuelMarks.isEmpty()) return;
+    const QPointF origin(m_canvasX * kTile, m_canvasY * kTile);
+    struct Pos { QPointF sp; const FuelMark *m; };
+    QVector<Pos> shown;
+    for (const FuelMark &m : m_fuelMarks) {
+        const QPointF sp = canvasToScreen.map(worldPixel(m.lat, m.lon, z) - origin);
+        if (sp.y() < horizon + 4 || sp.y() > h + 40 || sp.x() < -40 || sp.x() > m_viewW + 40) continue;
+        shown.append({sp, &m});
+    }
+    std::sort(shown.begin(), shown.end(), [](const Pos &a, const Pos &b) { return a.sp.y() < b.sp.y(); });
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    QFont f = p.font();
+    f.setBold(true);
+    for (const Pos &ps : shown) {
+        const QPointF sp = ps.sp;
+        const double depth = 0.55 + 0.5 * qBound(0.0, (sp.y() - horizon) / (h - horizon), 1.0);
+        const double s = h / 7.5 * depth;
+        const QColor col = ps.m->cheapest ? QColor(30, 150, 70) : QColor(40, 90, 170);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 70));
+        p.drawEllipse(sp, s * 0.2, s * 0.07);
+        QPainterPath pin;
+        const QPointF head(sp.x(), sp.y() - s * 0.68);
+        const double r = s * 0.3;
+        pin.moveTo(sp);
+        pin.cubicTo(QPointF(sp.x() - r * 0.4, sp.y() - s * 0.25), QPointF(head.x() - r, head.y() + r * 0.6), QPointF(head.x() - r, head.y()));
+        pin.arcTo(QRectF(head.x() - r, head.y() - r, 2 * r, 2 * r), 180, -180);
+        pin.cubicTo(QPointF(head.x() + r, head.y() + r * 0.6), QPointF(sp.x() + r * 0.4, sp.y() - s * 0.25), sp);
+        p.setPen(QPen(Qt::white, qMax(1.5, s / 22)));
+        p.setBrush(col);
+        p.drawPath(pin);
+        drawMdiIcon(p, QRectF(head.x() - r * 0.7, head.y() - r * 0.7, r * 1.4, r * 1.4), QStringLiteral("fuel"), Qt::white);
+        if (ps.m->price > 0) { // price tag right of the head
+            f.setPixelSize(qMax(13, int(s * 0.26)));
+            p.setFont(f);
+            const QString t = QLocale(QLocale::German).toString(ps.m->price, 'f', 3);
+            const QFontMetricsF fm(f);
+            const QRectF tag(head.x() + r * 0.85, head.y() - fm.height() * 0.6, fm.width(t) + 10, fm.height() * 1.2);
+            p.setPen(Qt::NoPen);
+            p.setBrush(col);
+            p.drawRoundedRect(tag, tag.height() / 2, tag.height() / 2);
+            p.setPen(Qt::white);
+            p.drawText(tag, Qt::AlignCenter, t);
+        }
+    }
     p.restore();
 }
 

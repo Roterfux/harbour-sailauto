@@ -316,6 +316,11 @@ private:
     TripLog m_tripLog;
     Exlap m_exlap;
     FuelPrices m_fuel;
+    FuelPrices m_fuelMap;          // stations on the map while the range is low (own requests: the list stays)
+    QElapsedTimer m_fuelMapClock;
+    double m_fuelMapLat = 0, m_fuelMapLon = 0;
+    bool m_fuelMapOn = false;
+    void updateFuelMap();
     // Notifications read aloud (Speech Note)
     Speaker m_speaker;
     // Notification history for the car ("Nachrichten"): only in memory, newest first

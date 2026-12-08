@@ -194,6 +194,19 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.47.0 – Karte: weiter weg bei Tempo, Tankstellen bei wenig Sprit**:
+Die Karte zoomt bis 80 km/h wie bisher, darüber deutlich weiter heraus
+(Autobahn, Schnellstraße), damit Ausfahrt und Kurve früher zu sehen sind;
+etwa doppelt so viel Umgebung bei 130 km/h. Im Stau auf der Autobahn bleibt
+sie nah, es zählt die Geschwindigkeit. „Sicht“ in den Einstellungen
+verschiebt das weiter wie gewohnt.
+Unter 100 km Reichweite (oder Tankwarnung, ohne Reichweite unter 15 %
+Tank) stehen die Tankstellen der Umgebung als Stecknadel mit Preis auf der
+Karte, die günstigste grün; geschlossene fehlen. Neu geholt alle 5 km bzw.
+10 Minuten, nach dem Tanken verschwinden sie. Im Auto unter Info →
+Einstellungen „Tankstellen auf Karte“: Aus, unter 50 / 100 / 150 km.
+Preise kommen von E-Control, also nur in Österreich.
+
 **0.46.0 – Video: yt-dlp als zweiter Weg**: Antwortet Piped nicht (oder
 von YouTube gesperrt), holt yt-dlp auf dem Telefon die Video-Adresse; ebenso
 Suche und YouTube-Playlists. App → Dienste → Video → „Weg zu YouTube“:

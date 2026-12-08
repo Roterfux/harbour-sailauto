@@ -54,6 +54,9 @@ public:
     struct Mark { QVector<QPointF> line; QColor color; };
     void setTraffic(const QVector<Mark> &marks) { m_traffic = marks; }
     void setSpeedLimit(int kmh) { m_speedLimit = kmh; } // 0 = unknown
+    // Petrol stations shown on the map (low range); the cheapest one green
+    struct FuelMark { double lat = 0, lon = 0, price = 0; bool cheapest = false; };
+    void setFuelMarks(const QVector<FuelMark> &marks) { m_fuelMarks = marks; }
     // Load the map along the route ahead of time and keep it on the phone
     void prefetchRoute(const QVector<QPointF> &latlon);
     void setPrefetch(bool on) { m_prefetchOn = on; }
@@ -159,6 +162,8 @@ private:
     int m_canvasGen = 0;         // results of an abandoned (stuck) drawing are dropped
     QElapsedTimer m_canvasBusyClock, m_missingSince, m_missingLogClock;
     void drawMapStatus(QPainter &p, double w, double h);
+    void drawFuel(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon);
+    QVector<FuelMark> m_fuelMarks;
 
     QVector<QPointF> m_route;
     QVector<QRectF> m_covered;
