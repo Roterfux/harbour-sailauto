@@ -1167,6 +1167,7 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     else
         drawPlaceNames(p, t * rot * proj, cz, w, h, horizon);
     drawFuel(p, t * rot * proj, cz, h, horizon);
+    drawCams(p, t * rot * proj, cz, h, horizon);
     drawDestination(p, t * rot * proj, cz, h, horizon);
     drawMapStatus(p, w, h);
     drawSpeed(p, w, h);
@@ -1291,6 +1292,26 @@ void MapView::drawDestination(QPainter &p, const QTransform &canvasToScreen, int
     p.restore();
 }
 
+// Upright map pin (point at sp, height s); returns the head centre, radius in *r
+static QPointF drawPin(QPainter &p, const QPointF &sp, double s, const QColor &col, double *r)
+{
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 70));
+    p.drawEllipse(sp, s * 0.2, s * 0.07);
+    QPainterPath pin;
+    const QPointF head(sp.x(), sp.y() - s * 0.68);
+    *r = s * 0.3;
+    const double rr = *r;
+    pin.moveTo(sp);
+    pin.cubicTo(QPointF(sp.x() - rr * 0.4, sp.y() - s * 0.25), QPointF(head.x() - rr, head.y() + rr * 0.6), QPointF(head.x() - rr, head.y()));
+    pin.arcTo(QRectF(head.x() - rr, head.y() - rr, 2 * rr, 2 * rr), 180, -180);
+    pin.cubicTo(QPointF(head.x() + rr, head.y() + rr * 0.6), QPointF(sp.x() + rr * 0.4, sp.y() - s * 0.25), sp);
+    p.setPen(QPen(Qt::white, qMax(1.5, s / 22)));
+    p.setBrush(col);
+    p.drawPath(pin);
+    return head;
+}
+
 void MapView::drawFuel(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon)
 {
     // Upright pins with a pump and the price; far ones first, near ones on top
@@ -1313,19 +1334,8 @@ void MapView::drawFuel(QPainter &p, const QTransform &canvasToScreen, int z, dou
         const double depth = 0.55 + 0.5 * qBound(0.0, (sp.y() - horizon) / (h - horizon), 1.0);
         const double s = h / 7.5 * depth;
         const QColor col = ps.m->cheapest ? QColor(30, 150, 70) : QColor(40, 90, 170);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0, 0, 0, 70));
-        p.drawEllipse(sp, s * 0.2, s * 0.07);
-        QPainterPath pin;
-        const QPointF head(sp.x(), sp.y() - s * 0.68);
-        const double r = s * 0.3;
-        pin.moveTo(sp);
-        pin.cubicTo(QPointF(sp.x() - r * 0.4, sp.y() - s * 0.25), QPointF(head.x() - r, head.y() + r * 0.6), QPointF(head.x() - r, head.y()));
-        pin.arcTo(QRectF(head.x() - r, head.y() - r, 2 * r, 2 * r), 180, -180);
-        pin.cubicTo(QPointF(head.x() + r, head.y() + r * 0.6), QPointF(sp.x() + r * 0.4, sp.y() - s * 0.25), sp);
-        p.setPen(QPen(Qt::white, qMax(1.5, s / 22)));
-        p.setBrush(col);
-        p.drawPath(pin);
+        double r = 0;
+        const QPointF head = drawPin(p, sp, s, col, &r);
         drawMdiIcon(p, QRectF(head.x() - r * 0.7, head.y() - r * 0.7, r * 1.4, r * 1.4), QStringLiteral("fuel"), Qt::white);
         if (ps.m->price > 0) { // price tag right of the head
             f.setPixelSize(qMax(13, int(s * 0.26)));
@@ -1338,6 +1348,50 @@ void MapView::drawFuel(QPainter &p, const QTransform &canvasToScreen, int z, dou
             p.drawRoundedRect(tag, tag.height() / 2, tag.height() / 2);
             p.setPen(Qt::white);
             p.drawText(tag, Qt::AlignCenter, t);
+        }
+    }
+    p.restore();
+}
+
+void MapView::drawCams(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon)
+{
+    if (m_camMarks.isEmpty()) return;
+    const QPointF origin(m_canvasX * kTile, m_canvasY * kTile);
+    struct Pos { QPointF sp; const CamMark *m; };
+    QVector<Pos> shown;
+    for (const CamMark &m : m_camMarks) {
+        const QPointF sp = canvasToScreen.map(worldPixel(m.lat, m.lon, z) - origin);
+        if (sp.y() < horizon + 4 || sp.y() > h + 40 || sp.x() < -40 || sp.x() > m_viewW + 40) continue;
+        shown.append({sp, &m});
+    }
+    std::sort(shown.begin(), shown.end(), [](const Pos &a, const Pos &b) { return a.sp.y() < b.sp.y(); });
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    QFont f = p.font();
+    f.setBold(true);
+    for (const Pos &ps : shown) {
+        const double depth = 0.55 + 0.5 * qBound(0.0, (ps.sp.y() - horizon) / (h - horizon), 1.0);
+        const double s = h / 7.5 * depth * (ps.m->alert ? 1.25 : 1.0);
+        double r = 0;
+        const QPointF head = drawPin(p, ps.sp, s, ps.m->alert ? QColor(210, 30, 30) : QColor(70, 74, 86), &r);
+        // camera: body, lens, flash
+        const QRectF body(head.x() - r * 0.62, head.y() - r * 0.36, r * 1.24, r * 0.8);
+        p.setPen(Qt::NoPen);
+        p.setBrush(Qt::white);
+        p.drawRoundedRect(body, r * 0.12, r * 0.12);
+        p.drawRect(QRectF(body.left() + r * 0.12, body.top() - r * 0.18, r * 0.34, r * 0.2));
+        p.setBrush(ps.m->alert ? QColor(210, 30, 30) : QColor(70, 74, 86));
+        p.drawEllipse(QPointF(body.center().x() + r * 0.08, body.center().y()), r * 0.24, r * 0.24);
+        if (ps.m->maxspeed > 0) { // limit sign left of the head
+            const double d = r * 1.3;
+            const QRectF sign(head.x() - r - d * 0.95, head.y() - d / 2, d, d);
+            p.setBrush(Qt::white);
+            p.setPen(QPen(QColor(210, 30, 30), qMax(2.0, d * 0.12)));
+            p.drawEllipse(sign);
+            f.setPixelSize(qMax(10, int(d * (ps.m->maxspeed >= 100 ? 0.36 : 0.46))));
+            p.setFont(f);
+            p.setPen(QColor(20, 20, 20));
+            p.drawText(sign, Qt::AlignCenter, QString::number(ps.m->maxspeed));
         }
     }
     p.restore();

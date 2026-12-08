@@ -58,6 +58,7 @@ HEADERS += \
     src/trips/triplog.h \
     src/car/exlap.h \
     src/nav/fuelprices.h \
+    src/nav/speedcams.h \
     src/phone/speaker.h \
     src/phone/smssender.h \
     src/media/piped.h \
@@ -102,6 +103,7 @@ SOURCES += \
     src/trips/triplog.cpp \
     src/car/exlap.cpp \
     src/nav/fuelprices.cpp \
+    src/nav/speedcams.cpp \
     src/phone/speaker.cpp \
     src/phone/smssender.cpp \
     src/media/piped.cpp \

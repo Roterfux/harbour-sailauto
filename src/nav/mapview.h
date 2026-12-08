@@ -57,6 +57,9 @@ public:
     // Petrol stations shown on the map (low range); the cheapest one green
     struct FuelMark { double lat = 0, lon = 0, price = 0; bool cheapest = false; };
     void setFuelMarks(const QVector<FuelMark> &marks) { m_fuelMarks = marks; }
+    // Speed cameras; "alert": the one warned about (red, bigger)
+    struct CamMark { double lat = 0, lon = 0; int maxspeed = 0; bool alert = false; };
+    void setCamMarks(const QVector<CamMark> &marks) { m_camMarks = marks; }
     // Load the map along the route ahead of time and keep it on the phone
     void prefetchRoute(const QVector<QPointF> &latlon);
     void setPrefetch(bool on) { m_prefetchOn = on; }
@@ -164,6 +167,8 @@ private:
     void drawMapStatus(QPainter &p, double w, double h);
     void drawFuel(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon);
     QVector<FuelMark> m_fuelMarks;
+    void drawCams(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon);
+    QVector<CamMark> m_camMarks;
 
     QVector<QPointF> m_route;
     QVector<QRectF> m_covered;

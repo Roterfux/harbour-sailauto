@@ -32,6 +32,7 @@
 #include "media/piped.h"
 #include "media/videoplayer.h"
 #include "media/ytdlp.h"
+#include "nav/speedcams.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -321,6 +322,12 @@ private:
     double m_fuelMapLat = 0, m_fuelMapLon = 0;
     bool m_fuelMapOn = false;
     void updateFuelMap();
+    // Speed cameras (OSM): QSettings cams/mode 0 off, 1 on the map, 2 map + warning
+    SpeedCams m_cams;
+    QSet<qint64> m_camWarned;
+    qint64 m_camAlert = 0;
+    bool m_camShown = false;
+    void updateSpeedCams();
     // Notifications read aloud (Speech Note)
     Speaker m_speaker;
     // Notification history for the car ("Nachrichten"): only in memory, newest first

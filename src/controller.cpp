@@ -259,6 +259,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
     connect(&m_exlap, &Exlap::changed, this, &Controller::updateFuelMap);
+    connect(&m_cams, &SpeedCams::log, this, &Controller::appendLog);
     connect(&m_fuelMap, &FuelPrices::found, this, [this](const QVector<FuelStation> &st, const QString &err) {
         if (!m_fuelMapOn) return;
         if (!err.isEmpty()) {
@@ -2594,6 +2595,13 @@ void Controller::tick()
 {
     if (!m_session || !m_encoder.running()) return;
     flush();
+    { // speed cameras: every second
+        static QElapsedTimer camTick;
+        if (!camTick.isValid() || camTick.elapsed() > 1000) {
+            camTick.start();
+            updateSpeedCams();
+        }
+    }
     { // petrol stations on the map: checked every 5 s (it throttles itself)
         static QElapsedTimer fuelTick;
         if (!fuelTick.isValid() || fuelTick.elapsed() > 5000) {
@@ -3128,6 +3136,68 @@ void Controller::updateFuelMap()
     m_fuelMap.search(lat, lon, QSettings().value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString());
 }
 
+// Speed cameras from OSM on the map; with mode 2 a banner about 20 s before
+// one ahead (at least 300 m), once per camera until 2 km away again.
+void Controller::updateSpeedCams()
+{
+    const int mode = QSettings().value(QStringLiteral("cams/mode"), 0).toInt();
+    if (mode <= 0) {
+        if (m_camShown) {
+            m_camShown = false;
+            m_camAlert = 0;
+            m_map.setCamMarks({});
+        }
+        return;
+    }
+    double lat = 0, lon = 0, bearing = 0, speed = 0;
+    m_map.estimate(&lat, &lon, &bearing, &speed); // the return value is not "have a fix"
+    if (lat == 0 && lon == 0) return;
+    m_cams.update(lat, lon);
+    const double kmh = speed * 3.6;
+    const double warnM = qBound(300.0, speed * 20.0, 1000.0);
+    const double cosLat = std::cos(lat * M_PI / 180.0);
+    QVector<MapView::CamMark> marks;
+    const SpeedCam *ahead = nullptr;
+    double aheadM = 0;
+    bool alertStill = false;
+    for (const SpeedCam &c : m_cams.cams()) {
+        const double dx = (c.lon - lon) * 111320.0 * cosLat, dy = (c.lat - lat) * 110540.0;
+        const double d = std::hypot(dx, dy);
+        if (d > 25000) continue;
+        const double bt = std::atan2(dx, dy) * 180.0 / M_PI; // 0 = north
+        const double diff = std::fabs(std::remainder(bt - bearing, 360.0));
+        if (d > 2000) m_camWarned.remove(c.id);
+        if (c.id == m_camAlert && d < warnM * 1.5 && diff < 100) alertStill = true;
+        if (mode >= 2 && kmh > 15 && d < warnM && diff < 35 && !m_camWarned.contains(c.id) && (!ahead || d < aheadM)) {
+            ahead = &c;
+            aheadM = d;
+        }
+        MapView::CamMark m;
+        m.lat = c.lat;
+        m.lon = c.lon;
+        m.maxspeed = c.maxspeed;
+        marks.append(m);
+    }
+    if (!alertStill) m_camAlert = 0;
+    if (ahead) {
+        m_camWarned.insert(ahead->id);
+        m_camAlert = ahead->id;
+        const int m50 = qMax(50, int(aheadM / 50) * 50);
+        const bool over = ahead->maxspeed > 0 && kmh > ahead->maxspeed + 3;
+        const QString title = (ahead->average ? QStringLiteral("Abschnittskontrolle in %1 m") : QStringLiteral("Blitzer in %1 m")).arg(m50);
+        const QString body = ahead->maxspeed > 0 ? QStringLiteral("Tempo %1%2").arg(ahead->maxspeed).arg(over ? QStringLiteral(" – zu schnell!") : QString())
+                                                 : QStringLiteral("Tempo nicht bekannt");
+        m_screen.showNotification(QStringLiteral("Blitzer"), title, body, QStringLiteral("none"));
+        appendLog(QStringLiteral("Blitzer: Warnung (%1 m%2)").arg(m50).arg(over ? QStringLiteral(", zu schnell") : QString()));
+    }
+    for (MapView::CamMark &m : marks) {
+        for (const SpeedCam &c : m_cams.cams())
+            if (c.id == m_camAlert && c.lat == m.lat && c.lon == m.lon) m.alert = true;
+    }
+    m_map.setCamMarks(marks);
+    m_camShown = true;
+}
+
 // Low fuel (ExLAP): once per drive a banner with the cheapest station around
 void Controller::checkFuel()
 {
@@ -3177,6 +3247,9 @@ void Controller::refreshCarSettings()
     add(QStringLiteral("fuel/warnKm"), QStringLiteral("Tankwarnung"), QStringLiteral("alert"),
         {QStringLiteral("Aus"), QStringLiteral("50 km"), QStringLiteral("80 km"), QStringLiteral("120 km")}, {0, 50, 80, 120},
         st.value(QStringLiteral("fuel/warnKm"), 80).toInt());
+    add(QStringLiteral("cams/mode"), QStringLiteral("Blitzer"), QStringLiteral("alert"),
+        {QStringLiteral("Aus"), QStringLiteral("Auf Karte"), QStringLiteral("Karte + Warnung")}, {0, 1, 2},
+        st.value(QStringLiteral("cams/mode"), 0).toInt());
     add(QStringLiteral("fuel/mapKm"), QStringLiteral("Tankstellen auf Karte"), QStringLiteral("map"),
         {QStringLiteral("Aus"), QStringLiteral("unter 50 km"), QStringLiteral("unter 100 km"), QStringLiteral("unter 150 km")}, {0, 50, 100, 150},
         st.value(QStringLiteral("fuel/mapKm"), 100).toInt());

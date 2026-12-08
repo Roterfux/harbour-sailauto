@@ -194,6 +194,20 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.48.0 – Blitzer**: Feste Blitzer aus OpenStreetMap (Overpass) als
+graue Stecknadel mit Kamera und, wenn eingetragen, Tempo-Schild auf der
+Karte. Mit Warnung kommt etwa 20 s vorher (mindestens 300 m, höchstens
+1 km) ein Hinweis „Blitzer in 250 m – Tempo 30“, bei zu hohem Tempo mit
+„zu schnell!“, die Nadel wird rot. Abschnittskontrollen heißen so. Pro
+Blitzer einmal, wieder erst nach 2 km Abstand. Im Auto unter Info →
+Einstellungen „Blitzer“: Aus (Standard), Auf Karte, Karte + Warnung. Der
+Server steht unter Dienste („Blitzer (OpenStreetMap)“). Nur was in OSM
+eingetragen ist; mobile Kontrollen fehlen.
+**Recht:** In Deutschland und der Schweiz ist die Nutzung von
+Blitzer-Warnungen beim Fahren verboten (auch per App), in anderen Ländern
+teils ebenso. Einschalten nur, wo es erlaubt ist – die Verantwortung liegt
+beim Fahrer.
+
 **0.47.0 – Karte: weiter weg bei Tempo, Tankstellen bei wenig Sprit**:
 Die Karte zoomt bis 80 km/h wie bisher, darüber deutlich weiter heraus
 (Autobahn, Schnellstraße), damit Ausfahrt und Kurve früher zu sehen sind;
