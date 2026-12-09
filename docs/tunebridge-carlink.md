@@ -1,5 +1,15 @@
 # TuneBridge ↔ SailAuto: Steuerung aus dem Auto
 
+> **English summary for the TuneBridge developer:** SailAuto (Android Auto
+> bridge for Sailfish) wants to remote-control TuneBridge from the car instead
+> of re-implementing it. Needed in TuneBridge: set
+> `supportedUriSchemes: ["tunebridge"]` on the Amber `MprisPlayer` and handle
+> `OpenUri` for four URIs (`list`, `search`, `play`, `fetch`, table below).
+> `search` writes its result to `~/.local/share/harbour-tunebridge/car-search.json`
+> (same track format as `favourites.json`, incl. `cover`). Playback, queue,
+> Spotify matching and covers (`mpris:artUrl`) stay entirely in TuneBridge.
+> About 60 lines of QML/JS; nothing else changes.
+
 SailAuto (Android-Auto-Brücke) zeigt im Auto TuneBridges Listen und eine Suche.
 Ohne diese Erweiterung spielt SailAuto die Songs selbst ab (nur gespeicherte oder
 mit YouTube-Treffer, Suche nur offline). Mit ihr spielt **TuneBridge selbst**
@@ -31,6 +41,10 @@ Amber.Mpris kann das schon.
 
    Unbekanntes einfach ignorieren.
 
+   Cover: Beim Abspielen wie bisher `mpris:artUrl` in den MPRIS-Metadaten
+   setzen (macht TuneBridge schon) – das Auto zeigt es. In `car-search.json`
+   bitte `cover` je Song füllen, sonst bleibt die Trefferliste ohne Bild.
+
 3. `car-search.json` (in `~/.local/share/harbour-tunebridge/`, atomar wie
    `_write`):
 
@@ -45,12 +59,23 @@ Amber.Mpris kann das schon.
 
 ## Testen am Telefon
 
+TuneBridge meldet sich je nach Version als `org.mpris.MediaPlayer2.tunebridge`
+oder mit Anhang (z. B. `org.mpris.MediaPlayer2.tunebridge.instance994`).
+SailAuto findet beides. Für die Tests den echten Namen holen:
+
 ```bash
-dbus-send --session --print-reply --dest=org.mpris.MediaPlayer2.tunebridge /org/mpris/MediaPlayer2 org.freedesktop.DBus.Properties.Get string:org.mpris.MediaPlayer2 string:SupportedUriSchemes
+TB=$(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames | grep -o 'org.mpris.MediaPlayer2.tunebridge[^"]*' | head -1); echo $TB
+```
+
+Muss `"tunebridge"` enthalten (sonst fehlt die Erweiterung, wie bei
+TuneBridge-Versionen bis heute):
+
+```bash
+dbus-send --session --print-reply --dest=$TB /org/mpris/MediaPlayer2 org.freedesktop.DBus.Properties.Get string:org.mpris.MediaPlayer2 string:SupportedUriSchemes
 ```
 
 ```bash
-dbus-send --session --print-reply --dest=org.mpris.MediaPlayer2.tunebridge /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.OpenUri string:"tunebridge:search?q=queen"
+dbus-send --session --print-reply --dest=$TB /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.OpenUri string:"tunebridge:search?q=queen"
 ```
 
 ```bash
@@ -58,7 +83,7 @@ cat ~/.local/share/harbour-tunebridge/car-search.json
 ```
 
 ```bash
-dbus-send --session --print-reply --dest=org.mpris.MediaPlayer2.tunebridge /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.OpenUri string:"tunebridge:play?source=search&start=0"
+dbus-send --session --print-reply --dest=$TB /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.OpenUri string:"tunebridge:play?source=search&start=0"
 ```
 
 ## SailAuto-Seite (fertig ab 0.23.0)
@@ -66,5 +91,9 @@ dbus-send --session --print-reply --dest=org.mpris.MediaPlayer2.tunebridge /org/
 - Liste im Auto antippen → `tunebridge:list?...&start=N`, „Abspielen“ → `start=0`.
 - „TuneBridge: Suchen“ → Tastatur (nur im Stand) → `tunebridge:search?q=` →
   Ergebnisse aus `car-search.json` → Antippen → `tunebridge:play?source=search&start=N`.
-- Läuft TuneBridge nicht oder fehlt die Erweiterung: wie bisher (eigener Player,
-  Offline-Suche).
+- Läuft TuneBridge nicht, startet SailAuto es (ab 0.50) und wartet auf die
+  Erweiterung.
+- Fehlt die Erweiterung: Notlösung in SailAuto (eigener Player mit yt-dlp,
+  Online-Suche über yt-dlp ab 0.51). Diese Notlösung baut TuneBridge teilweise
+  nach (Cover, Spotify-Zuordnung fehlen dort) und soll wegfallen, sobald
+  TuneBridge die Erweiterung hat – dann ist SailAuto nur noch Fernbedienung.
