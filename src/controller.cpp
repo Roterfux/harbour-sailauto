@@ -2,6 +2,7 @@
 
 #include "net/services.h"
 #include "ui/mdi.h"
+#include <memory>
 #include <QPainter>
 
 #include <cstring>
@@ -260,6 +261,35 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
     connect(&m_exlap, &Exlap::changed, this, &Controller::updateFuelMap);
     connect(&m_cams, &SpeedCams::log, this, &Controller::appendLog);
+    connect(&m_carWatch, &CarWatch::log, this, &Controller::appendLog);
+    connect(&m_carWatch, &CarWatch::alert, this, [this](const QString &head, const QString &text, int beeps) {
+        m_screen.showNotification(QStringLiteral("Auto"), head, text, QStringLiteral("none"));
+        if (beeps > 0) warnBeep(beeps, 880);
+    });
+    connect(&m_fuelLog, &FuelLog::log, this, &Controller::appendLog);
+    connect(&m_exlap, &Exlap::changed, this, [this]() {
+        m_fuelLog.carData(m_exlap.tankPercent(), m_exlap.odometerKm(), m_lastKmh >= 0 ? m_lastKmh : m_exlap.speedKmh());
+    });
+    // Refuelled: the price of the station the car stands at (else the last one)
+    connect(&m_fuelLog, &FuelLog::refuelled, this, [this](double litres, double odo) {
+        const QSettings st;
+        const double fallback = st.value(QStringLiteral("fuel/lastPrice"), 1.60).toDouble();
+        double lat = 0, lon = 0;
+        if (!currentPosition(&lat, &lon) || !Services::allowOnline(Services::Fuel)) {
+            fuelLogged(litres, odo, fallback, QString());
+            return;
+        }
+        auto conn = std::make_shared<QMetaObject::Connection>();
+        *conn = connect(&m_fuelLogPrices, &FuelPrices::found, this, [this, conn, litres, odo, fallback](const QVector<FuelStation> &sts, const QString &) {
+            disconnect(*conn);
+            const FuelStation *best = nullptr;
+            for (const FuelStation &f : sts)
+                if (f.price > 0 && f.distanceKm >= 0 && f.distanceKm <= 0.4 && (!best || f.distanceKm < best->distanceKm)) best = &f;
+            if (best) fuelLogged(litres, odo, best->price, best->name);
+            else fuelLogged(litres, odo, fallback, QString());
+        });
+        m_fuelLogPrices.search(lat, lon, st.value(QStringLiteral("fuel/type"), QStringLiteral("DIE")).toString());
+    });
     connect(&m_fuelMap, &FuelPrices::found, this, [this](const QVector<FuelStation> &st, const QString &err) {
         if (!m_fuelMapOn) return;
         if (!err.isEmpty()) {
@@ -2433,6 +2463,9 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     // VW group cars: their own data channel (ExLAP: fuel, range, temperatures)
     m_session->setVendorWanted(linkOn("exlap"));
     m_exlap.attach(m_session);
+    m_carWatch.attach();
+    m_fuelLog.attach();
+    m_lastKmh = -1;
     m_fuelWarned = false;
     m_summaryShown = false;
     connect(m_session, &aap::Session::stateChanged, this, &Controller::onSessionState);
@@ -2507,7 +2540,10 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
                                                   : g == 100 ? QStringLiteral("D") : g == 0 ? QStringLiteral("N")
                                                   : QString::number(g)));
         updateParked();
-        if (g == 101) showTripSummary(QStringLiteral("geparkt"));
+        if (g == 101) {
+            showTripSummary(QStringLiteral("geparkt"));
+            m_carWatch.parked(m_exlap.values());
+        }
     });
     connect(m_session, &aap::Session::audioFocusChanged, &m_audioTest, &AudioTest::onFocus);
     connect(m_session, &aap::Session::audioFocusChanged, &m_beeper, &AudioTest::onFocus);
@@ -2629,7 +2665,10 @@ void Controller::tick()
             updateSpeedCams();
             double lat = 0, lon = 0, b = 0, sp = 0;
             m_map.estimate(&lat, &lon, &b, &sp);
-            checkOverspeed(lat == 0 && lon == 0 ? -1 : sp * 3.6);
+            const bool fix = lat != 0 || lon != 0;
+            checkOverspeed(fix ? sp * 3.6 : -1);
+            m_lastKmh = fix ? sp * 3.6 : m_exlap.speedKmh();
+            m_carWatch.update(m_exlap.values(), m_exlap.outsideTemp(), m_lastKmh, lat, lon, fix ? b : -1);
         }
     }
     { // petrol stations on the map: checked every 5 s (it throttles itself)
@@ -2702,6 +2741,8 @@ void Controller::onSessionClosed(const QString &reason)
 {
     if (!m_session) return;
     m_exlap.detach();
+    m_carWatch.detach();
+    m_fuelLog.detach();
     m_audioTest.stop();
     m_beeper.stop();
     stopRouter();
@@ -3234,6 +3275,20 @@ void Controller::updateSpeedCams()
 
 // Short beeps on the car's guidance channel: the car lowers the radio, the
 // music from the phone goes on (focus goes back to it afterwards).
+void Controller::fuelLogged(double litres, double odo, double price, const QString &station)
+{
+    m_fuelLog.add(litres, odo > 0 ? odo : m_exlap.odometerKm(), price, station);
+    if (!station.isEmpty()) QSettings().setValue(QStringLiteral("fuel/lastPrice"), price);
+    const QLocale de(QLocale::German);
+    // the log gets no place names
+    appendLog(QStringLiteral("Tankbuch: %1 l zu %2 €/l%3").arg(de.toString(litres, 'f', 1)).arg(de.toString(price, 'f', 3))
+                  .arg(station.isEmpty() ? QStringLiteral(" (letzter bekannter Preis)") : QString()));
+    m_screen.showNotification(QStringLiteral("Tankbuch"), QStringLiteral("Getankt: ca. %1 l").arg(de.toString(litres, 'f', 0)),
+                              QStringLiteral("%1%2 €/l · ca. %3 €").arg(station.isEmpty() ? QString() : station + QStringLiteral(" · "))
+                                  .arg(de.toString(price, 'f', 3)).arg(de.toString(litres * price, 'f', 2)),
+                              QStringLiteral("none"));
+}
+
 void Controller::warnBeep(int count, double hz)
 {
     if (!m_session || m_audioTest.running() || m_beeper.running() || callBlocksAudio()) return;
@@ -3329,6 +3384,13 @@ void Controller::refreshCarSettings()
     add(QStringLiteral("fuel/mapKm"), QStringLiteral("Tankstellen auf Karte"), QStringLiteral("map"),
         {QStringLiteral("Aus"), QStringLiteral("unter 50 km"), QStringLiteral("unter 100 km"), QStringLiteral("unter 150 km")}, {0, 50, 100, 150},
         st.value(QStringLiteral("fuel/mapKm"), 100).toInt());
+    add(QStringLiteral("warn/ice"), QStringLiteral("Glättewarnung"), QStringLiteral("alert"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("warn/ice"), true).toBool());
+    add(QStringLiteral("warn/pauseMin"), QStringLiteral("Pause-Erinnerung"), QStringLiteral("alert"),
+        {QStringLiteral("Aus"), QStringLiteral("nach 1,5 h"), QStringLiteral("nach 2 h"), QStringLiteral("nach 3 h")}, {0, 90, 120, 180},
+        st.value(QStringLiteral("warn/pauseMin"), 120).toInt());
+    add(QStringLiteral("warn/carCheck"), QStringLiteral("Auto-Check (Türen, Reifen, Service)"), QStringLiteral("car"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("warn/carCheck"), true).toBool());
     add(QStringLiteral("trips/summary"), QStringLiteral("Fahrt-Rückblick"), QStringLiteral("history"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("trips/summary"), true).toBool());
     add(QStringLiteral("ui/handControls"), QStringLiteral("Tasten bei Annäherung"), QStringLiteral("eye"),

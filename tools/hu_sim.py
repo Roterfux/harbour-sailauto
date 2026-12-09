@@ -407,6 +407,10 @@ class HeadUnit:
         import threading
         self.ex_sessions = {}   # sid -> {"user":..., "nonce":...}
         self.ex_subs = []
+        sets = []
+        for a in self.args.exlap_set: # "URL=XML" or "@file" with such lines
+            sets += [l for l in open(a[1:]).read().splitlines() if "=" in l] if a.startswith("@") else [a]
+        self.ex_set = dict(a.split("=", 1) for a in sets)
         self.ex_frames = 0
         self.ex_auth_ok = 0
         def loop():
@@ -419,7 +423,9 @@ class HeadUnit:
                     self.exlap_send("<Status><Alive/></Status>")
                 el = time.time() - t0
                 for sid, url in list(self.ex_subs):
-                    if url == "totalRange":
+                    if url in self.ex_set:
+                        body = self.ex_set[url]
+                    elif url == "totalRange":
                         body = '<Abs name="range" val="%d"/><Txt name="unit" val="km"/>' % max(0, 95 - int(el * 2))
                     elif url == "tankLevelPrimary":
                         body = '\n  <Enm name="state" val="valid"/>\n  <Rel name="level" val="%s"/>\n' % (".96" if self.args.exlap_touran else "%.2f" % max(0.0, 0.12 - el / 500))
@@ -509,6 +515,8 @@ class HeadUnit:
                 extra = '<Match url="Media_Pause" type="function"/>'
             elif self.args.exlap_touran and st.get("user") == "RSE_L-CA2000":
                 urls = ["vehicleSpeed"]
+            if st.get("user") == "RSE_3-DE1400":
+                urls = list(urls) + [u for u in self.ex_set if u not in urls]
             rsp("<UrlList>\n  " + "\n  ".join('<Match url="%s"/>' % u for u in urls) + extra + "\n</UrlList>")
         elif body.startswith("<Subscribe"):
             url = re.search(r'url="([^"]+)"', body).group(1)
@@ -565,6 +573,8 @@ def main():
                          "connections that do not answer Init within 5 s (like a MIB2 Standard)")
     ap.add_argument("--exlap", choices=["raw", "prefixed", "silent"],
                     help="offer a VW ExLAP vendor channel with a fake ExLAP server (silent: no beacons)")
+    ap.add_argument("--exlap-set", action="append", default=[],
+                    help='ExLAP value: URL=XML, e.g. outsideTemperature=\'<Abs name="temperature" val="1.5"/>\' (repeatable), or @FILE with one per line')
     ap.add_argument("--gear-at", action="append", default=[],
                     help="send gear G at S seconds after focus: S:G (101 = P, 100 = D), repeatable")
     ap.add_argument("--night-at", action="append", default=[],

@@ -13,6 +13,8 @@ Page {
     property var samples: []
     property var info: []
     property var values: []
+    property var fuelLog: []
+    property var fuelSum: ({})
     property var fun: ({})
     function n(v, d) { return Number(v || 0).toLocaleString(Qt.locale(), "f", d === undefined ? 0 : d) }
 
@@ -39,6 +41,8 @@ Page {
         tempChart.times = tempT; tempChart.values = temp
         longChart.times = consT; longChart.values = cons
         page.fun = controller.funStats()
+        page.fuelLog = controller.fuelLogEntries()
+        page.fuelSum = controller.fuelLogSummary()
         heat.requestPaint()
         page.info = controller.infoRows()
         page.values = controller.carValues()
@@ -167,6 +171,59 @@ Page {
             Repeater {
                 model: page.fun.records || []
                 delegate: DetailItem { label: modelData.title + " (" + modelData.when + ")"; value: modelData.value + "\n" + modelData.route }
+            }
+
+            IconSection { text: qsTr("Tankbuch"); icon: "fuel" }
+            Label {
+                visible: page.fuelLog.length === 0
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryHighlightColor
+                text: qsTr("Füllt sich von selbst: SailAuto erkennt das Tanken am Tankstand des Autos (ExLAP), den Preis von der Tankstelle.")
+            }
+            DetailItem {
+                visible: page.fuelLog.length > 0
+                label: qsTr("Dieser Monat")
+                value: page.n(page.fuelSum.monthLitres || 0, 0) + " l · " + page.n(page.fuelSum.monthCost || 0, 2) + " €"
+            }
+            DetailItem {
+                visible: page.fuelLog.length > 0
+                label: qsTr("Dieses Jahr")
+                value: page.n(page.fuelSum.yearLitres || 0, 0) + " l · " + page.n(page.fuelSum.yearCost || 0, 2) + " €"
+            }
+            Repeater {
+                model: page.fuelLog.slice(0, 20)
+                delegate: ListItem {
+                    contentHeight: fuelCol.height + Theme.paddingMedium
+                    menu: ContextMenu {
+                        MenuItem {
+                            text: qsTr("Löschen")
+                            onClicked: { controller.removeFuelEntry(modelData.t); page.reload() }
+                        }
+                    }
+                    Column {
+                        id: fuelCol
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * Theme.horizontalPageMargin
+                        anchors.verticalCenter: parent.verticalCenter
+                        Label {
+                            width: parent.width
+                            truncationMode: TruncationMode.Fade
+                            text: page.n(modelData.litres, 1) + " l · " + page.n(modelData.cost, 2) + " €"
+                                  + (modelData.cons ? " · " + page.n(modelData.cons, 1) + " l/100 km" : "")
+                        }
+                        Label {
+                            width: parent.width
+                            truncationMode: TruncationMode.Fade
+                            font.pixelSize: Theme.fontSizeExtraSmall
+                            color: Theme.secondaryColor
+                            text: modelData.date + " · " + page.n(modelData.price, 3) + " €/l"
+                                  + (modelData.station ? " · " + modelData.station : "")
+                        }
+                    }
+                }
             }
 
             IconSection { text: qsTr("Vorschau und Spaß"); icon: "info" }

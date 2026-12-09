@@ -59,6 +59,8 @@ HEADERS += \
     src/car/exlap.h \
     src/nav/fuelprices.h \
     src/nav/speedcams.h \
+    src/car/carwatch.h \
+    src/trips/fuellog.h \
     src/phone/speaker.h \
     src/phone/smssender.h \
     src/media/piped.h \
@@ -104,6 +106,8 @@ SOURCES += \
     src/car/exlap.cpp \
     src/nav/fuelprices.cpp \
     src/nav/speedcams.cpp \
+    src/car/carwatch.cpp \
+    src/trips/fuellog.cpp \
     src/phone/speaker.cpp \
     src/phone/smssender.cpp \
     src/media/piped.cpp \

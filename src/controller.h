@@ -29,6 +29,8 @@
 #include "trips/triplog.h"
 #include "car/exlap.h"
 #include "nav/fuelprices.h"
+#include "car/carwatch.h"
+#include "trips/fuellog.h"
 #include "phone/speaker.h"
 #include "phone/smssender.h"
 #include "media/piped.h"
@@ -111,6 +113,10 @@ public:
     Q_INVOKABLE QVariantList carValues() const;   // all current car values (ExLAP)
     Q_INVOKABLE QVariantList infoRows() const;    // as on the car's Info page
     Q_INVOKABLE QVariantMap funStats() const;
+    // Tankbuch (refuels found from the tank level)
+    Q_INVOKABLE QVariantList fuelLogEntries() const { return m_fuelLog.entries(); }
+    Q_INVOKABLE QVariantMap fuelLogSummary() const { return m_fuelLog.summary(); }
+    Q_INVOKABLE bool removeFuelEntry(double t) { return m_fuelLog.remove(qint64(t)); }
     // Favourite destinations {name, address, lat, lon}
     Q_INVOKABLE QVariantList favorites() const;
     Q_INVOKABLE void addFavorite(const QString &name, const QString &address);
@@ -244,6 +250,7 @@ private:
     AudioTest m_audioTest;
     AudioTest m_beeper;            // warning beeps (speed camera, too fast), music keeps going
     void warnBeep(int count, double hz);
+    void fuelLogged(double litres, double odo, double price, const QString &station);
     QElapsedTimer m_overClock;     // over the limit since
     bool m_overArmed = true;       // beep again only after being under the limit
     int m_overLimit = 0;
@@ -332,6 +339,10 @@ private:
     void updateFuelMap();
     // Speed cameras (OSM): QSettings cams/mode 0 off, 1 on the map, 2 map + warning
     SpeedCams m_cams;
+    CarWatch m_carWatch;            // ice, break, doors / tyres / service
+    FuelLog m_fuelLog;              // Tankbuch
+    FuelPrices m_fuelLogPrices;     // price at the station after a refuel
+    double m_lastKmh = -1;
     QSet<qint64> m_camWarned;
     qint64 m_camAlert = 0;
     bool m_camShown = false;

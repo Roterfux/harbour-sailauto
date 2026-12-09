@@ -194,6 +194,28 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.53.0 – Glättewarnung, Pause, Auto-Check, Tankbuch** (alles in den
+Auto-Einstellungen abschaltbar, Daten vom Auto über ExLAP):
+- **Glättewarnung**: Außentemperatur ≤ 3 °C → Hinweis „Glättegefahr“ und ein
+  Ton, einmal; wieder erst, wenn es zwischendurch über 5 °C hatte.
+- **Pause-Erinnerung** (Standard nach 2 h, auch 1,5 h / 3 h / aus): Fahrzeit
+  zählt über Verbindungen hinweg, ein Halt ab 15 min gilt als Pause. Dann
+  Hinweis mit zwei Tönen und dem nächsten Rastplatz / der nächsten Raststätte
+  in Fahrtrichtung (OpenStreetMap, Dienst „Rastplätze“), alle 30 min wieder.
+- **Auto-Check**: Tür, Motorhaube oder Kofferraum offen beim Fahren und
+  Reifendruck-Warnung → sofort Hinweis mit Ton. Bei „P“: Park-Check mit
+  Reifen, offenen Teilen und fälligem Ölservice / Inspektion (≤ 1000 km oder
+  ≤ 30 Tage, einmal am Tag). Fenster und Licht meldet ExLAP nicht.
+- **Tankbuch**: Steigt der Tankstand im Stand um 8 % oder mehr (auch über eine
+  Trennung hinweg), war Tanken. Liter = Anstieg × Tankgröße, Preis von der
+  Tankstelle am Standort (≤ 400 m, E-Control), sonst der letzte Preis. Hinweis
+  im Auto, in der App unter Statistik → „Tankbuch“ (Monat, Jahr, Liste,
+  Verbrauch von Tanken zu Tanken; lange drücken = löschen). Das Protokoll
+  enthält keine Tankstellennamen.
+
+Simulator: `tools/hu_sim.py --exlap raw --exlap-set URL=XML` (oder
+`--exlap-set @datei`) schickt eigene ExLAP-Werte.
+
 **0.52.0 – TuneBridge nur noch ferngesteuert**: SailAuto baut TuneBridge
 nicht mehr nach. Eigenes Abspielen von TuneBridge-Songs (yt-dlp, gespeicherte
 Dateien), Offline-Suche und die yt-dlp-Suche aus 0.51 sind raus. TuneBridge
