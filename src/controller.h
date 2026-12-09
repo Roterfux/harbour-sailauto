@@ -400,6 +400,13 @@ private:
     qint64 m_tbWaitSince = 0;
     bool m_tbLoadOffered = false;
     QString m_tbSearchQuery;
+    // Search in TuneBridge: online through TuneBridge itself (started if it
+    // is not running), else only in the songs it already has
+    void tuneBridgeSearch(const QString &text);
+    void tuneBridgeOnlineSearch(const QString &svc, const QString &text);
+    void tuneBridgeOfflineSearch(const QString &text, const QString &why);
+    QTimer *m_tbStartPoll = nullptr;
+    QElapsedTimer m_tbStartClock;
     qint64 m_tbSearchSince = 0;
     struct BrowseItem { QString kind, value, title, sub; };
     QVector<BrowseItem> m_items;                 // shown list

@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.50.0 – TuneBridge-Suche findet neue Songs**: „TuneBridge: Suchen“
+sucht jetzt online über TuneBridge. Läuft TuneBridge nicht, startet SailAuto
+es und wartet bis 15 s auf seine Auto-Schnittstelle. Nur wenn das nicht geht
+(TuneBridge fehlt oder Version ohne Auto-Suche), wird in den geladenen Songs
+gesucht – dann mit Hinweis „Nur geladene Songs“ und Grund. Das Protokoll
+nennt den Weg, aber keine Suchwörter.
+
 **0.49.0 – Piepton bei Blitzer und zu schnell**: Kurze Töne über den
 Ansage-Kanal des Autos (das Radio wird kurz leiser, Musik vom Telefon läuft
 weiter). Blitzer-Warnung: zwei Töne, bei zu hohem Tempo drei hohe. Zu
