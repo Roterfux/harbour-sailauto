@@ -397,23 +397,6 @@ Controller::Controller(QObject *parent) : QObject(parent)
         showItems({{QStringLiteral("none"), QString(), QStringLiteral("Suche läuft"), QString()}}, true);
         m_own.searchStations(t);
     });
-    connect(&m_own, &OwnPlayer::needUrl, &m_tb, &TuneBridgeSource::resolve);
-    connect(&m_tb, &TuneBridgeSource::urlReady, &m_own, &OwnPlayer::resolved);
-    connect(&m_tb, &TuneBridgeSource::log, this, &Controller::appendLog);
-    connect(&m_tb, &TuneBridgeSource::searchReady, this, [this](const QVector<TuneBridgeSource::Track> &res, const QString &err) {
-        if (!m_tbOwnSearching) return;
-        m_tbOwnSearching = false;
-        if (!m_items.isEmpty()) m_items.clear(); // replace "Suche online"
-        if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
-        if (res.isEmpty() && !err.isEmpty()) {
-            appendLog(QStringLiteral("TuneBridge: eigene Online-Suche fehlgeschlagen (%1)").arg(err));
-            tuneBridgeOfflineSearch(m_tbSearchQuery, QStringLiteral("Online-Suche ging nicht (%1): nur geladene Songs").arg(err));
-            return;
-        }
-        m_tbUriBase.clear();
-        appendLog(QStringLiteral("TuneBridge: Online-Suche über yt-dlp: %1 Songs").arg(res.size()));
-        showTuneBridgeSongs(res, QStringLiteral("Suche: ") + m_tbSearchQuery, QStringLiteral("Nichts gefunden"));
-    });
     connect(&m_own, &OwnPlayer::log, this, &Controller::appendLog);
     connect(&m_appSources, &AppSources::log, this, &Controller::appendLog);
     connect(&m_tripLog, &TripLog::log, this, &Controller::appendLog);
@@ -1705,28 +1688,27 @@ void Controller::showItems(const QVector<BrowseItem> &items, bool push)
     m_screen.setMusicList(list);
 }
 
-void Controller::tuneBridgeSearch(const QString &t)
+void Controller::withTuneBridge(std::function<void(const QString &svc)> fn)
 {
     const QString svc = tuneBridgeControl();
     if (!svc.isEmpty()) {
-        tuneBridgeOnlineSearch(svc, t);
+        fn(svc);
         return;
     }
     if (!m_mpris.serviceFor(QStringLiteral("harbour-tunebridge")).isEmpty()) {
-        // running, but without the car interface: search online ourselves
-        tuneBridgeOwnSearch(t, QStringLiteral("TuneBridge ohne Auto-Erweiterung"));
+        tuneBridgeMissing(QStringLiteral("läuft ohne Auto-Erweiterung"));
         return;
     }
     // Not running: start it and wait for its car interface (up to 15 s)
     QString err;
     if (m_apps.launch(QStringLiteral("harbour-tunebridge"), &err) == AppCatalog::Failed) {
         appendLog(QStringLiteral("TuneBridge: Start nicht möglich (%1)").arg(err));
-        tuneBridgeOwnSearch(t, QStringLiteral("TuneBridge startet nicht"));
+        m_screen.showNotification(QStringLiteral("TuneBridge"), QStringLiteral("Startet nicht"), err, QStringLiteral("none"));
         return;
     }
-    appendLog(QStringLiteral("TuneBridge: gestartet für die Suche"));
-    showItems({{QStringLiteral("none"), QString(), QStringLiteral("TuneBridge startet …"), t}}, true);
-    m_tbSearchQuery = t;
+    appendLog(QStringLiteral("TuneBridge: gestartet"));
+    showItems({{QStringLiteral("none"), QString(), QStringLiteral("TuneBridge startet …"), QString()}}, true);
+    m_tbPending = fn;
     m_tbSeenAt = 0;
     m_tbStartClock.start();
     if (!m_tbStartPoll) {
@@ -1738,22 +1720,35 @@ void Controller::tuneBridgeSearch(const QString &t)
             if (s.isEmpty() && !m_tbSeenAt && !m_mpris.serviceFor(QStringLiteral("harbour-tunebridge")).isEmpty())
                 m_tbSeenAt = m_tbStartClock.elapsed();
             const bool noExt = m_tbSeenAt && m_tbStartClock.elapsed() - m_tbSeenAt > 4000;
-            if (!s.isEmpty() || noExt || m_tbStartClock.elapsed() > 15000) {
-                m_tbStartPoll->stop();
-                if (!m_items.isEmpty()) m_items.clear(); // replace "TuneBridge startet"
-                if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
-                if (!s.isEmpty()) {
-                    QTimer::singleShot(1500, this, [this, s]() { tuneBridgeOnlineSearch(s, m_tbSearchQuery); }); // let it settle
-                } else {
-                    appendLog(noExt ? QStringLiteral("TuneBridge: läuft, aber ohne Auto-Erweiterung (kein \"tunebridge\" in SupportedUriSchemes)")
-                                    : QStringLiteral("TuneBridge: nach 15 s keine Auto-Schnittstelle"));
-                    tuneBridgeOwnSearch(m_tbSearchQuery, noExt ? QStringLiteral("TuneBridge ohne Auto-Erweiterung")
-                                                               : QStringLiteral("TuneBridge antwortet nicht"));
-                }
+            if (s.isEmpty() && !noExt && m_tbStartClock.elapsed() <= 15000) return;
+            m_tbStartPoll->stop();
+            if (!m_items.isEmpty()) m_items.clear(); // replace "TuneBridge startet"
+            if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
+            const std::function<void(const QString &)> fn = m_tbPending;
+            m_tbPending = nullptr;
+            if (!s.isEmpty() && fn) {
+                QTimer::singleShot(1500, this, [fn, s]() { fn(s); }); // let it settle
+            } else if (s.isEmpty()) {
+                showItems(m_items, false);
+                tuneBridgeMissing(noExt ? QStringLiteral("läuft ohne Auto-Erweiterung") : QStringLiteral("meldet sich nicht"));
             }
         });
     }
     m_tbStartPoll->start();
+}
+
+void Controller::tuneBridgeMissing(const QString &why)
+{
+    appendLog(QStringLiteral("TuneBridge: %1 (kein \"tunebridge\" in SupportedUriSchemes) – Abspielen und Suche gehen erst mit "
+                             "TuneBridge-Version mit Auto-Erweiterung (docs/tunebridge-carlink.md)").arg(why));
+    m_screen.showNotification(QStringLiteral("TuneBridge"), QStringLiteral("Update nötig"),
+                              QStringLiteral("TuneBridge %1. Abspielen und Suche aus dem Auto brauchen die Auto-Erweiterung.").arg(why),
+                              QStringLiteral("none"));
+}
+
+void Controller::tuneBridgeSearch(const QString &t)
+{
+    withTuneBridge([this, t](const QString &svc) { tuneBridgeOnlineSearch(svc, t); });
 }
 
 void Controller::tuneBridgeOnlineSearch(const QString &svc, const QString &t)
@@ -1769,47 +1764,19 @@ void Controller::tuneBridgeOnlineSearch(const QString &svc, const QString &t)
         connect(m_tbSearchPoll, &QTimer::timeout, this, [this]() {
             QVector<TuneBridgeSource::Track> res;
             const bool late = QDateTime::currentMSecsSinceEpoch() - m_tbSearchSince > 20000;
-            if (m_tb.readCarSearch(m_tbSearchQuery, m_tbSearchSince, &res) || late) {
-                m_tbSearchPoll->stop();
-                if (!m_items.isEmpty()) m_items.clear(); // replace "TuneBridge sucht"
-                if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
-                if (late && res.isEmpty()) { // no answer online: at least the songs it has
-                    appendLog(QStringLiteral("TuneBridge: Online-Suche ohne Antwort"));
-                    tuneBridgeOwnSearch(m_tbSearchQuery, QStringLiteral("TuneBridge hat nicht geantwortet"));
-                    return;
-                }
-                m_tbUriBase = QStringLiteral("tunebridge:play?source=search");
-                // the log never gets the search words (it may be shared)
-                appendLog(QStringLiteral("TuneBridge: Online-Suche: %1 Songs").arg(res.size()));
-                showTuneBridgeSongs(res, QStringLiteral("Suche: ") + m_tbSearchQuery, QStringLiteral("Nichts gefunden"));
-            }
+            if (!m_tb.readCarSearch(m_tbSearchQuery, m_tbSearchSince, &res) && !late) return;
+            m_tbSearchPoll->stop();
+            if (!m_items.isEmpty()) m_items.clear(); // replace "TuneBridge sucht"
+            if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
+            m_tbUriBase = QStringLiteral("tunebridge:play?source=search");
+            // the log never gets the search words (it may be shared)
+            if (late && res.isEmpty()) appendLog(QStringLiteral("TuneBridge: Suche ohne Antwort (20 s)"));
+            else appendLog(QStringLiteral("TuneBridge: Suche: %1 Songs").arg(res.size()));
+            showTuneBridgeSongs(res, QStringLiteral("Suche: ") + m_tbSearchQuery,
+                                late ? QStringLiteral("TuneBridge hat nicht geantwortet") : QStringLiteral("Nichts gefunden"));
         });
     }
     m_tbSearchPoll->start();
-}
-
-void Controller::tuneBridgeOwnSearch(const QString &t, const QString &why)
-{
-    m_tbSearchQuery = t;
-    if (!m_tb.canSearchOnline()) {
-        appendLog(QStringLiteral("TuneBridge: %1, kein yt-dlp für die Online-Suche").arg(why));
-        tuneBridgeOfflineSearch(t, why + QStringLiteral(", kein yt-dlp: nur geladene Songs"));
-        return;
-    }
-    appendLog(QStringLiteral("TuneBridge: %1, suche selbst online (yt-dlp)").arg(why));
-    m_tbOwnSearching = true;
-    showItems({{QStringLiteral("none"), QString(), QStringLiteral("Suche online …"), t}}, true);
-    m_tb.searchOnline(t);
-}
-
-void Controller::tuneBridgeOfflineSearch(const QString &t, const QString &why)
-{
-    m_tbUriBase.clear();
-    const QVector<TuneBridgeSource::Track> found = m_tb.search(t);
-    appendLog(QStringLiteral("TuneBridge: Suche in geladenen Songs: %1 Songs").arg(found.size()));
-    if (!why.isEmpty()) m_screen.showNotification(QStringLiteral("TuneBridge"), QStringLiteral("Nur geladene Songs"), why, QStringLiteral("none"));
-    showTuneBridgeSongs(found, QStringLiteral("Suche: ") + t,
-                        QStringLiteral("Nichts gefunden (gesucht wird in Songs, die TuneBridge kennt)"));
 }
 
 QString Controller::tuneBridgeControl() const
@@ -1820,57 +1787,75 @@ QString Controller::tuneBridgeControl() const
 
 void Controller::showTuneBridgeSongs(const QVector<TuneBridgeSource::Track> &tracks, const QString &name, const QString &note)
 {
-    QVector<TuneBridgeSource::Track> ok;
-    int skipped = 0;
-    const bool control = !m_tbUriBase.isEmpty(); // TuneBridge plays: every song works
+    // List for the car; TuneBridge plays by position, so keep all songs in order
+    m_tbQueue.clear();
     for (const TuneBridgeSource::Track &t : tracks) {
-        if (control || m_tb.playable(t)) ok.append(t);
-        else ++skipped;
+        QueueItem q;
+        q.uri = QStringLiteral("tunebridge:");
+        q.title = t.title;
+        q.artist = t.artists;
+        q.seconds = t.seconds;
+        m_tbQueue.append(q);
     }
-    if (control) {
-        // List for the car; TuneBridge plays by position, so keep all songs in order
-        m_tbQueue.clear();
-        for (const TuneBridgeSource::Track &t : ok) {
-            QueueItem q;
-            q.uri = QStringLiteral("tunebridge:");
-            q.title = t.title;
-            q.artist = t.artists;
-            q.seconds = t.seconds;
-            m_tbQueue.append(q);
-        }
-        m_tbListName = name;
-        QVector<BrowseItem> items;
-        items.append({QStringLiteral("tbplayall"), QString(), QStringLiteral("Abspielen"),
-                      ok.isEmpty() ? QStringLiteral("in TuneBridge") : QStringLiteral("%1 Songs, in TuneBridge").arg(ok.size())});
-        for (int k = 0; k < m_tbQueue.size(); ++k) {
-            const QueueItem &q = m_tbQueue[k];
-            QString sub = q.artist;
-            if (q.seconds > 0) sub += QStringLiteral(" · %1:%2").arg(q.seconds / 60).arg(q.seconds % 60, 2, 10, QLatin1Char('0'));
-            items.append({QStringLiteral("tbtrack"), QString::number(k), q.title, sub});
-        }
-        if (ok.isEmpty() && m_tbUriBase.startsWith(QLatin1String("tunebridge:play?source=search")))
-            items = {{QStringLiteral("none"), QString(), note, QString()}};
-        showItems(items, true);
-        return;
-    }
-    m_tbQueue = m_tb.queue(ok);
     m_tbListName = name;
     QVector<BrowseItem> items;
-    if (m_tbQueue.size() > 1)
-        items.append({QStringLiteral("tbplayall"), QString(), QStringLiteral("Alle abspielen"), QStringLiteral("%1 Songs").arg(m_tbQueue.size())});
+    if (!m_tbQueue.isEmpty() || !m_tbUriBase.startsWith(QLatin1String("tunebridge:play?source=search")))
+        items.append({QStringLiteral("tbplayall"), QString(), QStringLiteral("Abspielen"),
+                      m_tbQueue.isEmpty() ? QStringLiteral("in TuneBridge") : QStringLiteral("%1 Songs, in TuneBridge").arg(m_tbQueue.size())});
     for (int k = 0; k < m_tbQueue.size(); ++k) {
         const QueueItem &q = m_tbQueue[k];
-        const int m = q.seconds / 60, sec = q.seconds % 60;
         QString sub = q.artist;
-        if (q.seconds > 0) sub += QStringLiteral(" · %1:%2").arg(m).arg(sec, 2, 10, QLatin1Char('0'));
-        if (!q.uri.startsWith(QLatin1String("ytvid:"))) sub += QStringLiteral(" · auf dem Telefon");
+        if (q.seconds > 0) sub += QStringLiteral(" · %1:%2").arg(q.seconds / 60).arg(q.seconds % 60, 2, 10, QLatin1Char('0'));
         items.append({QStringLiteral("tbtrack"), QString::number(k), q.title, sub});
     }
-    if (skipped)
-        items.append({QStringLiteral("none"), QString(), (skipped == 1 ? QStringLiteral("1 Song nur in TuneBridge") : QStringLiteral("%1 Songs nur in TuneBridge").arg(skipped)),
-                      QStringLiteral("noch ohne YouTube-Treffer")});
-    if (items.isEmpty()) items.append({QStringLiteral("none"), QString(), note, QString()});
+    if (m_tbQueue.isEmpty() && !note.isEmpty()) items.append({QStringLiteral("none"), QString(), note, QString()});
     showItems(items, true);
+}
+
+void Controller::tuneBridgeFetch(const QString &svc, const QString &kind, const QString &id, const QString &title)
+{
+    // TuneBridge loads the list (without playing) and keeps its copy; the
+    // songs show as soon as the copy is there. "Abspielen" works anyway.
+    m_mpris.openUri(svc, QStringLiteral("tunebridge:fetch?kind=%1&id=%2").arg(QString::fromUtf8(QUrl::toPercentEncoding(kind)),
+                                                                             QString::fromUtf8(QUrl::toPercentEncoding(id))));
+    m_tbWaitKind = kind;
+    m_tbWaitId = id;
+    m_tbWaitName = title;
+    m_tbWaitSince = QDateTime::currentMSecsSinceEpoch();
+    m_tbLoadOffered = false;
+    showTuneBridgeSongs({}, title, QString());
+    m_items.append({QStringLiteral("none"), QString(), QStringLiteral("TuneBridge lädt die Liste"), QStringLiteral("Songs erscheinen gleich")});
+    showItems(m_items, false);
+    if (!m_tbListPoll) {
+        m_tbListPoll = new QTimer(this);
+        m_tbListPoll->setInterval(700);
+        connect(m_tbListPoll, &QTimer::timeout, this, [this]() {
+            const bool late = QDateTime::currentMSecsSinceEpoch() - m_tbWaitSince > 25000;
+            // only while that list is still on the car screen
+            const QString base = QStringLiteral("tunebridge:list?kind=%1&id=%2").arg(QString::fromUtf8(QUrl::toPercentEncoding(m_tbWaitKind)),
+                                                                                     QString::fromUtf8(QUrl::toPercentEncoding(m_tbWaitId)));
+            if (late || m_tbUriBase != base || m_screen.currentPage() != 2) { m_tbListPoll->stop(); return; }
+            const QVector<TuneBridgeSource::Track> got = m_tb.tracks(m_tbWaitKind, m_tbWaitId);
+            if (got.isEmpty()) {
+                // TuneBridge without "fetch": offer to load it by playing (it keeps a copy then)
+                if (!m_tbLoadOffered && QDateTime::currentMSecsSinceEpoch() - m_tbWaitSince > 4000) {
+                    m_tbLoadOffered = true;
+                    appendLog(QStringLiteral("TuneBridge: lädt Listen nicht im Hintergrund (tunebridge:fetch fehlt)"));
+                    QVector<BrowseItem> items = m_items;
+                    if (!items.isEmpty() && items.last().kind == QLatin1String("none")) items.removeLast();
+                    items.append({QStringLiteral("tbload"), QString(), QStringLiteral("Liste laden"),
+                                  QStringLiteral("spielt den ersten Song, dann erscheinen alle")});
+                    showItems(items, false);
+                }
+                return;
+            }
+            m_tbListPoll->stop();
+            if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast(); // replace the waiting list
+            showTuneBridgeSongs(got, m_tbWaitName, QString());
+            appendLog(QStringLiteral("TuneBridge: Liste \"%1\" geladen (%2 Songs)").arg(m_tbWaitName).arg(got.size()));
+        });
+    }
+    m_tbListPoll->start();
 }
 
 void Controller::showBrowseRoot()
@@ -2145,59 +2130,15 @@ void Controller::onBrowsePick(int i)
     } else if (b.kind == QLatin1String("tblist")) {
         QString note;
         const QString kind = b.value.section(QLatin1Char('\n'), 0, 0), id = b.value.section(QLatin1Char('\n'), 1);
-        m_tbUriBase = tuneBridgeControl().isEmpty() ? QString()
-                                                    : QStringLiteral("tunebridge:list?kind=%1&id=%2").arg(
-                                                          QString::fromUtf8(QUrl::toPercentEncoding(kind)),
-                                                          QString::fromUtf8(QUrl::toPercentEncoding(id)));
+        m_tbUriBase = QStringLiteral("tunebridge:list?kind=%1&id=%2").arg(QString::fromUtf8(QUrl::toPercentEncoding(kind)),
+                                                                          QString::fromUtf8(QUrl::toPercentEncoding(id)));
         const QVector<TuneBridgeSource::Track> tracks = m_tb.tracks(kind, id, &note);
-        const QString svc = tuneBridgeControl();
-        if (tracks.isEmpty() && !svc.isEmpty() && !id.isEmpty()) {
+        if (tracks.isEmpty() && !id.isEmpty()) {
             // Never opened in TuneBridge: ask it to load the list (without playing)
-            // and show the songs as soon as its copy is there. "Abspielen" works anyway.
-            m_mpris.openUri(svc, QStringLiteral("tunebridge:fetch?kind=%1&id=%2").arg(QString::fromUtf8(QUrl::toPercentEncoding(kind)),
-                                                                                     QString::fromUtf8(QUrl::toPercentEncoding(id))));
-            m_tbWaitKind = kind;
-            m_tbWaitId = id;
-            m_tbWaitName = b.title;
-            m_tbWaitSince = QDateTime::currentMSecsSinceEpoch();
-            m_tbLoadOffered = false;
-            showTuneBridgeSongs(tracks, b.title, QStringLiteral("TuneBridge lädt die Liste"));
-            m_items.append({QStringLiteral("none"), QString(), QStringLiteral("TuneBridge lädt die Liste"), QStringLiteral("Songs erscheinen gleich")});
-            showItems(m_items, false);
-            if (!m_tbListPoll) {
-                m_tbListPoll = new QTimer(this);
-                m_tbListPoll->setInterval(700);
-                connect(m_tbListPoll, &QTimer::timeout, this, [this]() {
-                    const bool late = QDateTime::currentMSecsSinceEpoch() - m_tbWaitSince > 25000;
-                    // only while that list is still on the car screen
-                    const QString base = QStringLiteral("tunebridge:list?kind=%1&id=%2").arg(QString::fromUtf8(QUrl::toPercentEncoding(m_tbWaitKind)),
-                                                                                             QString::fromUtf8(QUrl::toPercentEncoding(m_tbWaitId)));
-                    if (late || m_tbUriBase != base || m_screen.currentPage() != 2) { m_tbListPoll->stop(); return; }
-                    const QVector<TuneBridgeSource::Track> got = m_tb.tracks(m_tbWaitKind, m_tbWaitId);
-                    if (got.isEmpty()) {
-                        // TuneBridge without "fetch": offer to load it by playing (it keeps a copy then)
-                        if (!m_tbLoadOffered && QDateTime::currentMSecsSinceEpoch() - m_tbWaitSince > 4000) {
-                            m_tbLoadOffered = true;
-                            appendLog(QStringLiteral("TuneBridge: lädt Listen nicht im Hintergrund (tunebridge:fetch fehlt)"));
-                            QVector<BrowseItem> items = m_items;
-                            if (!items.isEmpty() && items.last().kind == QLatin1String("none")) items.removeLast();
-                            items.append({QStringLiteral("tbload"), QString(), QStringLiteral("Liste laden"),
-                                          QStringLiteral("spielt den ersten Song, dann erscheinen alle")});
-                            showItems(items, false);
-                        }
-                        return;
-                    }
-                    m_tbListPoll->stop();
-                    if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast(); // replace the waiting list
-                    showTuneBridgeSongs(got, m_tbWaitName, QString());
-                    appendLog(QStringLiteral("TuneBridge: Liste \"%1\" geladen (%2 Songs)").arg(m_tbWaitName).arg(got.size()));
-                });
-            }
-            m_tbListPoll->start();
+            const QString title = b.title;
+            withTuneBridge([this, kind, id, title](const QString &svc) { tuneBridgeFetch(svc, kind, id, title); });
             return;
         }
-        if (tracks.isEmpty() && svc.isEmpty())
-            appendLog(QStringLiteral("TuneBridge: ohne Auto-Steuerung (OpenUri) – Listen erst nach dem Öffnen in TuneBridge"));
         showTuneBridgeSongs(tracks, b.title, note.isEmpty() ? QStringLiteral("Liste ist leer") : note);
     } else if (b.kind == QLatin1String("tbload")) {
         // Opening the list to play makes TuneBridge keep its copy; then the songs show
@@ -2221,19 +2162,14 @@ void Controller::onBrowsePick(int i)
         m_kbForTuneBridge = true;
         m_screen.openMusicKeyboard(QStringLiteral("Titel oder Künstler"));
     } else if (b.kind == QLatin1String("tbtrack") || b.kind == QLatin1String("tbplayall")) {
+        // TuneBridge plays it (its queue, covers, Spotify songs too)
         const int k = b.kind == QLatin1String("tbplayall") ? 0 : b.value.toInt();
-        const QString svc = m_tbUriBase.isEmpty() ? QString() : tuneBridgeControl();
-        if (!svc.isEmpty()) {
-            // TuneBridge plays it (its queue, its progress, Spotify songs too)
+        const QString uri = m_tbUriBase + QStringLiteral("&start=%1").arg(k);
+        withTuneBridge([this, uri](const QString &svc) {
             if (m_own.status() == QLatin1String("Playing")) m_own.pause();
-            m_mpris.openUri(svc, m_tbUriBase + QStringLiteral("&start=%1").arg(k));
-        } else if (k >= 0 && k < m_tbQueue.size()) {
-            if (m_mpris.playing() && !m_mpris.playerName().contains(QStringLiteral("SailAuto"))) m_mpris.pause();
-            m_mpris.setPreferred(QStringLiteral("harbour-sailauto"));
-            m_own.playQueue(m_tbQueue, k, m_tbListName);
-            appendLog(QStringLiteral("TuneBridge: spiele \"%1\" (%2 von %3)").arg(m_tbQueue[k].title).arg(k + 1).arg(m_tbQueue.size()));
-        }
-        m_screen.closeMusicList();
+            m_mpris.openUri(svc, uri);
+            m_screen.closeMusicList();
+        });
     } else if (b.kind == QLatin1String("mprisitem")) {
         const int k = b.value.toInt();
         if (k >= 0 && k < m_browse.size()) m_mpris.activate(m_browse[k]);

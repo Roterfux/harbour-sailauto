@@ -2,6 +2,8 @@
 // Exposed to QML as "controller".
 #pragma once
 
+#include <functional>
+
 #include "aap/session.h"
 #include "aap/trace.h"
 #include "audio/audiotest.h"
@@ -400,13 +402,16 @@ private:
     qint64 m_tbWaitSince = 0;
     bool m_tbLoadOffered = false;
     QString m_tbSearchQuery;
-    // Search in TuneBridge: online through TuneBridge itself (started if it
-    // is not running), else only in the songs it already has
+    // SailAuto does not play TuneBridge songs itself: TuneBridge does, through
+    // its car extension (docs/tunebridge-carlink.md). withTuneBridge() runs fn
+    // with TuneBridge's MPRIS service; it starts TuneBridge first if needed and
+    // explains on the car screen when the extension is missing.
+    void withTuneBridge(std::function<void(const QString &svc)> fn);
+    void tuneBridgeMissing(const QString &why);
     void tuneBridgeSearch(const QString &text);
     void tuneBridgeOnlineSearch(const QString &svc, const QString &text);
-    void tuneBridgeOfflineSearch(const QString &text, const QString &why);
-    void tuneBridgeOwnSearch(const QString &text, const QString &why); // yt-dlp, no car control
-    bool m_tbOwnSearching = false;
+    void tuneBridgeFetch(const QString &svc, const QString &kind, const QString &id, const QString &title);
+    std::function<void(const QString &)> m_tbPending;
     qint64 m_tbSeenAt = 0; // TuneBridge's player first seen while waiting
     QTimer *m_tbStartPoll = nullptr;
     QElapsedTimer m_tbStartClock;

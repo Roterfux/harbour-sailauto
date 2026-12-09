@@ -11,9 +11,9 @@
 > About 60 lines of QML/JS; nothing else changes.
 
 SailAuto (Android-Auto-Brücke) zeigt im Auto TuneBridges Listen und eine Suche.
-Ohne diese Erweiterung spielt SailAuto die Songs selbst ab (nur gespeicherte oder
-mit YouTube-Treffer, Suche nur offline). Mit ihr spielt **TuneBridge selbst**
-(eigene Warteschlange, Spotify-Songs, Online-Suche).
+**TuneBridge spielt selbst** (eigene Warteschlange, Cover, Spotify-Songs,
+Online-Suche); SailAuto schickt nur Befehle. Ohne diese Erweiterung geht aus
+dem Auto nur das Anzeigen der Listen (ab SailAuto 0.52).
 
 Weg: MPRIS `OpenUri` mit dem Schema `tunebridge:`. Kein neuer D-Bus-Dienst nötig,
 Amber.Mpris kann das schon.
@@ -93,7 +93,6 @@ dbus-send --session --print-reply --dest=$TB /org/mpris/MediaPlayer2 org.mpris.M
   Ergebnisse aus `car-search.json` → Antippen → `tunebridge:play?source=search&start=N`.
 - Läuft TuneBridge nicht, startet SailAuto es (ab 0.50) und wartet auf die
   Erweiterung.
-- Fehlt die Erweiterung: Notlösung in SailAuto (eigener Player mit yt-dlp,
-  Online-Suche über yt-dlp ab 0.51). Diese Notlösung baut TuneBridge teilweise
-  nach (Cover, Spotify-Zuordnung fehlen dort) und soll wegfallen, sobald
-  TuneBridge die Erweiterung hat – dann ist SailAuto nur noch Fernbedienung.
+- Ab SailAuto 0.52 ist SailAuto nur noch Fernbedienung: kein eigener Player,
+  keine eigene Suche für TuneBridge. Fehlt die Erweiterung, zeigt das Auto
+  „Update nötig“. TuneBridge hat sie ab 0.9.17.

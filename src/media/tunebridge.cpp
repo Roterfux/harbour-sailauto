@@ -1,17 +1,13 @@
 #include "tunebridge.h"
-#include "ytdlp.h"
 
-#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QProcess>
 #include <QRegExp>
 #include <QSet>
-#include <QTimer>
 
 namespace {
 QJsonDocument readJson(const QString &path)
@@ -87,22 +83,6 @@ QString TuneBridgeSource::savedFile(const QString &videoId) const
     return QFile::exists(f) ? f : QString();
 }
 
-QString TuneBridgeSource::coverFile(const QString &url) const
-{
-    if (url.isEmpty()) return QString();
-    // TuneBridge keeps covers as cover-<sha1(url)[:16]>.jpg
-    const QString f = m_cache + QStringLiteral("/cover-")
-                      + QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha1).toHex().left(16))
-                      + QStringLiteral(".jpg");
-    return QFile::exists(f) ? f : url;
-}
-
-bool TuneBridgeSource::playable(const Track &t) const
-{
-    const QString vid = videoIdOf(t);
-    return !savedFile(vid).isEmpty() || (!vid.isEmpty() && !ytdlp().isEmpty());
-}
-
 QVector<TuneBridgeSource::Track> TuneBridgeSource::allKnown() const
 {
     QVector<Track> all = readTracks(QStringLiteral("favourites.json")) + readTracks(QStringLiteral("history.json"));
@@ -174,39 +154,6 @@ QVector<TuneBridgeSource::Track> TuneBridgeSource::tracks(const QString &kind, c
     return out;
 }
 
-QVector<TuneBridgeSource::Track> TuneBridgeSource::search(const QString &text) const
-{
-    QVector<Track> out;
-    const QStringList words = text.simplified().split(QLatin1Char(' '), QString::SkipEmptyParts);
-    if (words.isEmpty()) return out;
-    for (const Track &t : allKnown()) {
-        const QString hay = t.title + QLatin1Char(' ') + t.artists + QLatin1Char(' ') + t.album;
-        bool all = true;
-        for (const QString &w : words)
-            if (!hay.contains(w, Qt::CaseInsensitive)) { all = false; break; }
-        if (all) out.append(t);
-        if (out.size() >= 60) break;
-    }
-    return out;
-}
-
-QVector<QueueItem> TuneBridgeSource::queue(const QVector<Track> &tracks) const
-{
-    QVector<QueueItem> out;
-    for (const Track &t : tracks) {
-        const QString vid = videoIdOf(t);
-        const QString file = savedFile(vid);
-        QueueItem q;
-        q.uri = !file.isEmpty() ? file : vid.isEmpty() ? QString() : QStringLiteral("ytvid:") + vid;
-        q.title = t.title;
-        q.artist = t.artists;
-        q.cover = coverFile(t.cover);
-        q.seconds = t.seconds;
-        if (!q.uri.isEmpty()) out.append(q);
-    }
-    return out;
-}
-
 bool TuneBridgeSource::readCarSearch(const QString &query, qint64 notBeforeMs, QVector<Track> *tracks) const
 {
     const QFileInfo fi(m_data + QStringLiteral("/car-search.json"));
@@ -217,87 +164,4 @@ bool TuneBridgeSource::readCarSearch(const QString &query, qint64 notBeforeMs, Q
     for (const QJsonValue &v : o.value(QStringLiteral("tracks")).toArray())
         if (v.isObject()) tracks->append(toTrack(v.toObject()));
     return true;
-}
-
-QString TuneBridgeSource::ytdlp() const
-{
-    const QString own = m_data + QStringLiteral("/bin/yt-dlp");
-    return QFile::exists(own) ? own : YtDlp::program();
-}
-
-void TuneBridgeSource::searchOnline(const QString &text)
-{
-    const QString prog = ytdlp();
-    if (prog.isEmpty()) {
-        emit searchReady({}, QStringLiteral("kein yt-dlp"));
-        return;
-    }
-    if (m_search) {
-        m_search->disconnect(this);
-        m_search->kill();
-        m_search->deleteLater();
-    }
-    QProcess *proc = m_search = new QProcess(this);
-    QTimer::singleShot(45000, proc, [proc]() { proc->kill(); });
-    connect(proc, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this,
-            [this, proc](int code, QProcess::ExitStatus st) {
-                const QByteArray out = proc->readAllStandardOutput();
-                const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed().split(QLatin1Char('\n')).last();
-                proc->deleteLater();
-                if (m_search == proc) m_search = nullptr;
-                QVector<Track> res;
-                for (const QJsonValue &x : QJsonDocument::fromJson(out).object().value(QStringLiteral("entries")).toArray()) {
-                    const QJsonObject o = x.toObject();
-                    Track t;
-                    t.videoId = o.value(QStringLiteral("id")).toString();
-                    t.seconds = int(o.value(QStringLiteral("duration")).toDouble());
-                    // skip channels, live streams and long mixes
-                    if (t.videoId.isEmpty() || t.seconds <= 0 || t.seconds > 20 * 60) continue;
-                    t.id = QStringLiteral("yt:") + t.videoId;
-                    t.title = o.value(QStringLiteral("title")).toString();
-                    t.artists = o.value(QStringLiteral("channel")).toString();
-                    if (t.artists.isEmpty()) t.artists = o.value(QStringLiteral("uploader")).toString();
-                    t.artists.remove(QStringLiteral(" - Topic"));
-                    res.append(t);
-                }
-                QString e;
-                if (res.isEmpty() && (st != QProcess::NormalExit || code != 0))
-                    e = st != QProcess::NormalExit ? QStringLiteral("keine Antwort") : err.left(120);
-                emit searchReady(res, e);
-            });
-    // the search words go to yt-dlp only, never into the log
-    proc->start(prog, QStringList() << QStringLiteral("--flat-playlist") << QStringLiteral("-J") << QStringLiteral("--no-warnings")
-                                    << QStringLiteral("ytsearch20:") + text);
-}
-
-void TuneBridgeSource::resolve(int index, const QString &videoId)
-{
-    const QString ytdlp = this->ytdlp();
-    if (ytdlp.isEmpty()) {
-        emit log(QStringLiteral("TuneBridge: yt-dlp fehlt, nur gespeicherte Songs spielbar"));
-        emit urlReady(index, QString());
-        return;
-    }
-    if (m_proc) {
-        m_proc->disconnect(this);
-        m_proc->kill();
-        m_proc->deleteLater();
-    }
-    m_proc = new QProcess(this);
-    m_procIndex = index;
-    QProcess *proc = m_proc;
-    connect(proc, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this,
-            [this, proc, index](int code, QProcess::ExitStatus) {
-                const QString url = QString::fromUtf8(proc->readAllStandardOutput()).split(QLatin1Char('\n')).value(0).trimmed();
-                const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed().split(QLatin1Char('\n')).last();
-                proc->deleteLater();
-                if (m_proc == proc) m_proc = nullptr;
-                if (code != 0 || !url.startsWith(QLatin1String("http")))
-                    emit log(QStringLiteral("TuneBridge: Song nicht ladbar (%1)").arg(err.left(120)));
-                emit urlReady(index, url.startsWith(QLatin1String("http")) ? url : QString());
-            });
-    // TuneBridge's own yt-dlp is a Python zipapp; python3 is on every Sailfish phone
-    proc->start(ytdlp, QStringList() << QStringLiteral("-f") << QStringLiteral("bestaudio[ext=m4a]/bestaudio")
-                                     << QStringLiteral("-g") << QStringLiteral("--no-playlist") << QStringLiteral("--no-warnings")
-                                     << QStringLiteral("https://music.youtube.com/watch?v=") + videoId);
 }

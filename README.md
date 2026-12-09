@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.52.0 – TuneBridge nur noch ferngesteuert**: SailAuto baut TuneBridge
+nicht mehr nach. Eigenes Abspielen von TuneBridge-Songs (yt-dlp, gespeicherte
+Dateien), Offline-Suche und die yt-dlp-Suche aus 0.51 sind raus. TuneBridge
+spielt und sucht selbst (mit Cover, Warteschlange, Spotify-Songs) über seine
+Auto-Erweiterung (ab TuneBridge 0.9.17, `docs/tunebridge-carlink.md`).
+SailAuto zeigt nur TuneBridges Listen und schickt Befehle. Läuft TuneBridge
+nicht, startet SailAuto es. Fehlt die Erweiterung: Hinweis „Update nötig“.
+
 **0.51.0 – Online-Suche auch ohne TuneBridge-Erweiterung**: Dein
 TuneBridge meldet sich am Telefon ohne Auto-Erweiterung (kein `tunebridge` in
 `SupportedUriSchemes`, siehe `docs/tunebridge-carlink.md`). Dann sucht SailAuto
@@ -743,13 +751,12 @@ also mit Lenkradtasten, Fortschritt usw.). Im Auto: Musik → „Liste“ (oder
 - Ab 0.18.0: **TuneBridge**: Listen wie auf TuneBridges Startseite (auf dem
   Telefon, Favoriten, zuletzt gehört, Playlists, Alben) und Suche in allen Songs,
   die TuneBridge kennt. Gelesen aus `~/.local/share/harbour-tunebridge/` (nur
-  lesen). Gespielt vom eigenen Player: gespeicherte Songs aus der Datei, andere
-  über TuneBridges yt-dlp (Internet). Playlists erscheinen, sobald sie einmal in
+  lesen). Ab 0.52.0 spielt nur noch TuneBridge selbst (siehe 0.52.0). Playlists erscheinen, sobald sie einmal in
   TuneBridge geöffnet wurden. Spielt TuneBridge gerade, stehen seine Listen
   oben.
 - Ab 0.23.0: Hat TuneBridge die Auto-Erweiterung (`docs/tunebridge-carlink.md`,
   MPRIS `OpenUri` mit `tunebridge:`), spielt TuneBridge Listen und Suchtreffer
-  selbst (auch Spotify-Songs), und die Suche geht online. Sonst wie oben.
+  selbst (auch Spotify-Songs), und die Suche geht online. Ab 0.52.0 Pflicht.
 - Ab 0.18.0: App wechseln / beenden als kleine Icons oben in der Liste.
 
 Adresssuche ohne OSM Scout Server: online über Photon (wie Pure Maps).
