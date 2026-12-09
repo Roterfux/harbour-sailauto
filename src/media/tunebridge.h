@@ -47,12 +47,18 @@ public:
     bool readCarSearch(const QString &query, qint64 notBeforeMs, QVector<Track> *tracks) const;
     // Stream URL for a video id via TuneBridge's yt-dlp -> urlReady(index, url)
     void resolve(int index, const QString &videoId);
+    // TuneBridge without car control: search YouTube ourselves with its yt-dlp
+    // (or SailAuto's) -> searchReady. Songs come back as "yt:<videoId>".
+    bool canSearchOnline() const { return !ytdlp().isEmpty(); }
+    void searchOnline(const QString &text);
 
 signals:
     void urlReady(int index, const QString &url);
+    void searchReady(const QVector<TuneBridgeSource::Track> &tracks, const QString &error);
     void log(const QString &line);
 
 private:
+    QString ytdlp() const; // TuneBridge's bin/yt-dlp, else SailAuto's, else ""
     QString videoIdOf(const Track &t) const;
     QString savedFile(const QString &videoId) const;
     QString coverFile(const QString &url) const;
@@ -65,4 +71,5 @@ private:
     mutable qint64 m_matchesStamp = -1;
     QProcess *m_proc = nullptr;
     int m_procIndex = -1;
+    QProcess *m_search = nullptr;
 };

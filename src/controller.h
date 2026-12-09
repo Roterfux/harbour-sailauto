@@ -405,6 +405,9 @@ private:
     void tuneBridgeSearch(const QString &text);
     void tuneBridgeOnlineSearch(const QString &svc, const QString &text);
     void tuneBridgeOfflineSearch(const QString &text, const QString &why);
+    void tuneBridgeOwnSearch(const QString &text, const QString &why); // yt-dlp, no car control
+    bool m_tbOwnSearching = false;
+    qint64 m_tbSeenAt = 0; // TuneBridge's player first seen while waiting
     QTimer *m_tbStartPoll = nullptr;
     QElapsedTimer m_tbStartClock;
     qint64 m_tbSearchSince = 0;

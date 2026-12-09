@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.51.0 – Online-Suche auch ohne TuneBridge-Erweiterung**: Dein
+TuneBridge meldet sich am Telefon ohne Auto-Erweiterung (kein `tunebridge` in
+`SupportedUriSchemes`, siehe `docs/tunebridge-carlink.md`). Dann sucht SailAuto
+jetzt selbst online mit TuneBridges yt-dlp (`bin/yt-dlp`, sonst SailAutos
+yt-dlp aus 0.46.0) und spielt die Treffer im eigenen Player – wie die anderen
+TuneBridge-Songs. Startet SailAuto TuneBridge für die Suche, wartet es nicht
+mehr 15 s: sobald TuneBridges Player ohne Erweiterung da ist, nach 4 s los.
+Nur ohne yt-dlp oder bei Fehler: Suche in geladenen Songs, mit Grund.
+Protokoll: „Online-Suche über yt-dlp: N Songs“ (ohne Suchwörter).
+
 **0.50.0 – TuneBridge-Suche findet neue Songs**: „TuneBridge: Suchen“
 sucht jetzt online über TuneBridge. Läuft TuneBridge nicht, startet SailAuto
 es und wartet bis 15 s auf seine Auto-Schnittstelle. Nur wenn das nicht geht

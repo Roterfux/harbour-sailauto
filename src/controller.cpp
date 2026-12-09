@@ -400,6 +400,20 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_own, &OwnPlayer::needUrl, &m_tb, &TuneBridgeSource::resolve);
     connect(&m_tb, &TuneBridgeSource::urlReady, &m_own, &OwnPlayer::resolved);
     connect(&m_tb, &TuneBridgeSource::log, this, &Controller::appendLog);
+    connect(&m_tb, &TuneBridgeSource::searchReady, this, [this](const QVector<TuneBridgeSource::Track> &res, const QString &err) {
+        if (!m_tbOwnSearching) return;
+        m_tbOwnSearching = false;
+        if (!m_items.isEmpty()) m_items.clear(); // replace "Suche online"
+        if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
+        if (res.isEmpty() && !err.isEmpty()) {
+            appendLog(QStringLiteral("TuneBridge: eigene Online-Suche fehlgeschlagen (%1)").arg(err));
+            tuneBridgeOfflineSearch(m_tbSearchQuery, QStringLiteral("Online-Suche ging nicht (%1): nur geladene Songs").arg(err));
+            return;
+        }
+        m_tbUriBase.clear();
+        appendLog(QStringLiteral("TuneBridge: Online-Suche über yt-dlp: %1 Songs").arg(res.size()));
+        showTuneBridgeSongs(res, QStringLiteral("Suche: ") + m_tbSearchQuery, QStringLiteral("Nichts gefunden"));
+    });
     connect(&m_own, &OwnPlayer::log, this, &Controller::appendLog);
     connect(&m_appSources, &AppSources::log, this, &Controller::appendLog);
     connect(&m_tripLog, &TripLog::log, this, &Controller::appendLog);
@@ -1699,35 +1713,42 @@ void Controller::tuneBridgeSearch(const QString &t)
         return;
     }
     if (!m_mpris.serviceFor(QStringLiteral("harbour-tunebridge")).isEmpty()) {
-        // running, but without the car interface (older TuneBridge)
-        tuneBridgeOfflineSearch(t, QStringLiteral("TuneBridge-Version ohne Auto-Suche: nur geladene Songs"));
+        // running, but without the car interface: search online ourselves
+        tuneBridgeOwnSearch(t, QStringLiteral("TuneBridge ohne Auto-Erweiterung"));
         return;
     }
     // Not running: start it and wait for its car interface (up to 15 s)
     QString err;
     if (m_apps.launch(QStringLiteral("harbour-tunebridge"), &err) == AppCatalog::Failed) {
         appendLog(QStringLiteral("TuneBridge: Start nicht möglich (%1)").arg(err));
-        tuneBridgeOfflineSearch(t, QStringLiteral("TuneBridge startet nicht: nur geladene Songs"));
+        tuneBridgeOwnSearch(t, QStringLiteral("TuneBridge startet nicht"));
         return;
     }
     appendLog(QStringLiteral("TuneBridge: gestartet für die Suche"));
     showItems({{QStringLiteral("none"), QString(), QStringLiteral("TuneBridge startet …"), t}}, true);
     m_tbSearchQuery = t;
+    m_tbSeenAt = 0;
     m_tbStartClock.start();
     if (!m_tbStartPoll) {
         m_tbStartPoll = new QTimer(this);
         m_tbStartPoll->setInterval(500);
         connect(m_tbStartPoll, &QTimer::timeout, this, [this]() {
             const QString s = tuneBridgeControl();
-            if (!s.isEmpty() || m_tbStartClock.elapsed() > 15000) {
+            // its player is there but without "tunebridge" scheme: no car extension, stop waiting
+            if (s.isEmpty() && !m_tbSeenAt && !m_mpris.serviceFor(QStringLiteral("harbour-tunebridge")).isEmpty())
+                m_tbSeenAt = m_tbStartClock.elapsed();
+            const bool noExt = m_tbSeenAt && m_tbStartClock.elapsed() - m_tbSeenAt > 4000;
+            if (!s.isEmpty() || noExt || m_tbStartClock.elapsed() > 15000) {
                 m_tbStartPoll->stop();
                 if (!m_items.isEmpty()) m_items.clear(); // replace "TuneBridge startet"
                 if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
                 if (!s.isEmpty()) {
                     QTimer::singleShot(1500, this, [this, s]() { tuneBridgeOnlineSearch(s, m_tbSearchQuery); }); // let it settle
                 } else {
-                    appendLog(QStringLiteral("TuneBridge: nach 15 s keine Auto-Schnittstelle"));
-                    tuneBridgeOfflineSearch(m_tbSearchQuery, QStringLiteral("TuneBridge antwortet nicht: nur geladene Songs"));
+                    appendLog(noExt ? QStringLiteral("TuneBridge: läuft, aber ohne Auto-Erweiterung (kein \"tunebridge\" in SupportedUriSchemes)")
+                                    : QStringLiteral("TuneBridge: nach 15 s keine Auto-Schnittstelle"));
+                    tuneBridgeOwnSearch(m_tbSearchQuery, noExt ? QStringLiteral("TuneBridge ohne Auto-Erweiterung")
+                                                               : QStringLiteral("TuneBridge antwortet nicht"));
                 }
             }
         });
@@ -1754,7 +1775,7 @@ void Controller::tuneBridgeOnlineSearch(const QString &svc, const QString &t)
                 if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast();
                 if (late && res.isEmpty()) { // no answer online: at least the songs it has
                     appendLog(QStringLiteral("TuneBridge: Online-Suche ohne Antwort"));
-                    tuneBridgeOfflineSearch(m_tbSearchQuery, QStringLiteral("TuneBridge hat online nicht geantwortet: nur geladene Songs"));
+                    tuneBridgeOwnSearch(m_tbSearchQuery, QStringLiteral("TuneBridge hat nicht geantwortet"));
                     return;
                 }
                 m_tbUriBase = QStringLiteral("tunebridge:play?source=search");
@@ -1765,6 +1786,20 @@ void Controller::tuneBridgeOnlineSearch(const QString &svc, const QString &t)
         });
     }
     m_tbSearchPoll->start();
+}
+
+void Controller::tuneBridgeOwnSearch(const QString &t, const QString &why)
+{
+    m_tbSearchQuery = t;
+    if (!m_tb.canSearchOnline()) {
+        appendLog(QStringLiteral("TuneBridge: %1, kein yt-dlp für die Online-Suche").arg(why));
+        tuneBridgeOfflineSearch(t, why + QStringLiteral(", kein yt-dlp: nur geladene Songs"));
+        return;
+    }
+    appendLog(QStringLiteral("TuneBridge: %1, suche selbst online (yt-dlp)").arg(why));
+    m_tbOwnSearching = true;
+    showItems({{QStringLiteral("none"), QString(), QStringLiteral("Suche online …"), t}}, true);
+    m_tb.searchOnline(t);
 }
 
 void Controller::tuneBridgeOfflineSearch(const QString &t, const QString &why)
