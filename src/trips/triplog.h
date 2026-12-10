@@ -36,6 +36,11 @@ public:
     // average (50), smoothness (30), driving profile (20). *tip: biggest loss
     static int score(const QJsonObject &trip, double avgCons, QString *tip = nullptr, QVariantMap *parts = nullptr);
     double averageConsumption() const;
+    // The usual destination from here at this time of day (commute): trips of
+    // the last 60 days that started within 500 m, at a similar time (+-75 min)
+    // and the same kind of day (weekday / weekend). Empty if no clear pattern
+    // (at least 3 trips and half of them to the same place).
+    QVariantMap usualTrip(double lat, double lon, const QDateTime &now) const;
     QJsonObject current() const; // the running trip so far (empty if none)
     void end();                                // car gone: saved if it moved
 

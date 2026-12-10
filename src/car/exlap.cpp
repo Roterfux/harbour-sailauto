@@ -390,8 +390,11 @@ void Exlap::feed(int idx, const QString &innerRaw)
             m_subscribed.insert(u);
             ++fresh;
             // driving style needs the fast signals at 0.5 s
+            // (and the eco trainer: consumption now, pedal, gears)
             const bool fast = u == QLatin1String("longitudinalAcceleration") || u == QLatin1String("lateralAcceleration")
-                              || u == QLatin1String("acceleratorKickDown");
+                              || u == QLatin1String("acceleratorKickDown") || u == QLatin1String("currentConsumptionPrimary")
+                              || u == QLatin1String("acceleratorPosition") || u == QLatin1String("recommendedGear")
+                              || u == QLatin1String("currentGear");
             const bool instant = u == QLatin1String("System_ProximityRecognition"); // a hand: at once (rare events)
             request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u))
                              .arg(instant ? 100 : fast ? 500 : kIvalMs));

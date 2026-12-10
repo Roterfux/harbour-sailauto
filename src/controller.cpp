@@ -351,6 +351,14 @@ Controller::Controller(QObject *parent) : QObject(parent)
         if (m_ownNavEnabled) m_ownNav.setWaypoint(g.title, g.lat, g.lon);
         else m_nav.showPoi(g.title, g.lat, g.lon); // Pure Maps: shown there
     });
+    connect(&m_screen, &CarScreen::bannerAction, this, [this](const QString &a) {
+        if (a != QLatin1String("commute") || m_commute.isEmpty() || m_ownNav.active()) return;
+        const QString name = m_commute.value(QStringLiteral("name")).toString();
+        appendLog(QStringLiteral("Pendel-Vorschlag angenommen"));
+        m_ownNav.setDestination(name, m_commute.value(QStringLiteral("lat")).toDouble(), m_commute.value(QStringLiteral("lon")).toDouble());
+        m_tripLog.destination(name);
+        if (m_carFix.valid) m_ownNav.updatePosition(m_carFix.lat, m_carFix.lon, -1, -1);
+    });
     connect(&m_screen, &CarScreen::navFavorite, this, [this](int i) {
         const QVariantList fl = favorites();
         if (i < 0 || i >= fl.size()) return;
@@ -2489,6 +2497,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     m_exlap.attach(m_session);
     m_carWatch.attach();
     m_fuelLog.attach();
+    m_commuteChecked = false;
     m_lastKmh = -1;
     m_fuelWarned = false;
     m_summaryShown = false;
@@ -2692,7 +2701,14 @@ void Controller::tick()
             const bool fix = lat != 0 || lon != 0;
             checkOverspeed(fix ? sp * 3.6 : -1);
             m_lastKmh = fix ? sp * 3.6 : m_exlap.speedKmh();
-            m_carWatch.update(m_exlap.values(), m_exlap.outsideTemp(), m_lastKmh, lat, lon, fix ? b : -1);
+            const double avg = m_tripLog.averageConsumption() > 1 ? m_tripLog.averageConsumption() : m_exlap.consumption();
+            m_carWatch.update(m_exlap.values(), m_exlap.outsideTemp(), m_lastKmh, lat, lon, fix ? b : -1, avg);
+            const CarWatch::Eco eco = m_carWatch.eco();
+            m_map.setEco(eco.value, eco.perHour, eco.ratio, eco.gear);
+            if (!m_commuteChecked && m_carFix.valid) {
+                m_commuteChecked = true;
+                suggestCommute(m_carFix.lat, m_carFix.lon);
+            }
         }
     }
     { // petrol stations on the map: checked every 5 s (it throttles itself)
@@ -3300,6 +3316,22 @@ void Controller::updateSpeedCams()
 
 // Short beeps on the car's guidance channel: the car lowers the radio, the
 // music from the phone goes on (focus goes back to it afterwards).
+// Usual destination from here at this time (learnt from the trips): offer
+// it once per connection; a tap on the banner starts the route
+void Controller::suggestCommute(double lat, double lon)
+{
+    if (!m_ownNavEnabled || m_ownNav.active() || !QSettings().value(QStringLiteral("nav/commute"), true).toBool()) return;
+    const QVariantMap u = m_tripLog.usualTrip(lat, lon, QDateTime::currentDateTime());
+    if (u.isEmpty()) return;
+    m_commute = u;
+    // the log gets no place names
+    appendLog(QStringLiteral("Pendel-Vorschlag: übliches Ziel (%1 Fahrten, meist um %2)")
+                  .arg(u.value(QStringLiteral("count")).toInt()).arg(u.value(QStringLiteral("usual")).toString()));
+    m_screen.showNotification(QStringLiteral("Navigation"), QStringLiteral("Wie üblich: %1?").arg(u.value(QStringLiteral("name")).toString()),
+                              QStringLiteral("Antippen startet die Route · sonst meist um %1").arg(u.value(QStringLiteral("usual")).toString()),
+                              QStringLiteral("emit:commute"));
+}
+
 void Controller::fuelLogged(double litres, double odo, double price, const QString &station)
 {
     m_fuelLog.add(litres, odo > 0 ? odo : m_exlap.odometerKm(), price, station);
@@ -3414,6 +3446,11 @@ void Controller::refreshCarSettings()
     add(QStringLiteral("warn/pauseMin"), QStringLiteral("Pause-Erinnerung"), QStringLiteral("alert"),
         {QStringLiteral("Aus"), QStringLiteral("nach 1,5 h"), QStringLiteral("nach 2 h"), QStringLiteral("nach 3 h")}, {0, 90, 120, 180},
         st.value(QStringLiteral("warn/pauseMin"), 120).toInt());
+    add(QStringLiteral("warn/eco"), QStringLiteral("Spar-Trainer"), QStringLiteral("fuel"),
+        {QStringLiteral("Aus"), QStringLiteral("Anzeige"), QStringLiteral("Anzeige + Tipps")}, {0, 1, 2},
+        st.value(QStringLiteral("warn/eco"), 2).toInt());
+    add(QStringLiteral("nav/commute"), QStringLiteral("Übliches Ziel vorschlagen"), QStringLiteral("navigation"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("nav/commute"), true).toBool());
     add(QStringLiteral("warn/carCheck"), QStringLiteral("Auto-Check (Türen, Reifen, Service)"), QStringLiteral("car"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("warn/carCheck"), true).toBool());
     add(QStringLiteral("trips/summary"), QStringLiteral("Fahrt-Rückblick"), QStringLiteral("history"),

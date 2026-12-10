@@ -54,6 +54,10 @@ public:
     struct Mark { QVector<QPointF> line; QColor color; };
     void setTraffic(const QVector<Mark> &marks) { m_traffic = marks; }
     void setSpeedLimit(int kmh) { m_speedLimit = kmh; } // 0 = unknown
+    // Eco trainer above the speed: consumption now (value < 0 hides it),
+    // ratio against the usual one (colour), gear hint like "↑4"
+    void setEco(double value, bool perHour, double ratio, const QString &gear)
+    { m_ecoValue = value; m_ecoPerHour = perHour; m_ecoRatio = ratio; m_ecoGear = gear; }
     // Petrol stations shown on the map (low range); the cheapest one green
     struct FuelMark { double lat = 0, lon = 0, price = 0; bool cheapest = false; };
     void setFuelMarks(const QVector<FuelMark> &marks) { m_fuelMarks = marks; }
@@ -181,6 +185,9 @@ private:
     qint64 m_texKey = -1;
     bool m_anisoOn = true, m_glFailed = false, m_anisoLogged = false;
     int m_speedLimit = 0;
+    double m_ecoValue = -1, m_ecoRatio = 1;
+    bool m_ecoPerHour = false;
+    QString m_ecoGear;
     // Tile store on the phone (vector tiles, zoom 14) and route prefetch
     static QString storePath(int z, int x, int y);
     static void saveTile(int z, int x, int y, const QByteArray &data);

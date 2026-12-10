@@ -10,6 +10,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTimer>
 #include <QUrlQuery>
@@ -83,11 +84,83 @@ void CarWatch::saveDrive()
     m_savedAt = QDateTime::currentMSecsSinceEpoch();
 }
 
-void CarWatch::update(const QVariantMap &vals, double outsideC, double kmh, double lat, double lon, double bearing)
+void CarWatch::update(const QVariantMap &vals, double outsideC, double kmh, double lat, double lon, double bearing, double avgCons)
 {
     checkIce(outsideC);
     checkBreak(kmh, lat, lon, bearing);
     checkDriving(vals, kmh);
+    checkEco(vals, kmh, avgCons);
+}
+
+void CarWatch::ecoTip(const QString &kind, const QString &text)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (now - m_lastTipAt < 5 * 60000) return;                  // at most one tip in 5 min
+    if (now - m_tipAt.value(kind, 0) < 20 * 60000) return;      // the same one: 20 min
+    m_lastTipAt = now;
+    m_tipAt.insert(kind, now);
+    emit log(QStringLiteral("Spar-Tipp: ") + kind);
+    emit alert(QStringLiteral("Spar-Tipp"), text, 0);
+}
+
+void CarWatch::checkEco(const QVariantMap &vals, double kmh, double avgCons)
+{
+    const int mode = QSettings().value(QStringLiteral("warn/eco"), 2).toInt(); // 0 off, 1 show, 2 show + tips
+    m_eco = Eco();
+    if (mode <= 0) return;
+    // consumption now: l/h (the usual unit) or already l/100 km
+    bool ok = false;
+    const double v = vals.value(QStringLiteral("currentConsumptionPrimary/value")).toDouble(&ok);
+    const QString unit = vals.value(QStringLiteral("currentConsumptionPrimary/unit")).toString().toLower();
+    if (ok && v >= 0) {
+        double now;
+        bool perHour;
+        if (unit.contains(QLatin1String("100"))) { now = v; perHour = kmh <= 3; }
+        else if (kmh > 3) { now = v / kmh * 100.0; perHour = false; }
+        else { now = v; perHour = true; }
+        now = qBound(0.0, now, 99.0);
+        if (perHour) m_ecoSmooth = -1; // standing: the raw value
+        else m_ecoSmooth = m_ecoSmooth < 0 ? now : m_ecoSmooth * 0.6 + now * 0.4;
+        m_eco.value = perHour ? now : m_ecoSmooth;
+        m_eco.perHour = perHour;
+        m_eco.ratio = !perHour && avgCons > 1 ? m_eco.value / avgCons : 1;
+    }
+    // recommended gear (manual gearbox): "Gear4", "NoRecommendation", ...
+    auto gearNo = [](const QString &g) {
+        const QRegularExpression re(QStringLiteral("(\\d+)"));
+        const QRegularExpressionMatch m = re.match(g);
+        return m.hasMatch() ? m.captured(1).toInt() : 0;
+    };
+    const int rec = gearNo(vals.value(QStringLiteral("recommendedGear/recommendedGear")).toString());
+    const int cur = gearNo(vals.value(QStringLiteral("currentGear/currentGear")).toString());
+    if (rec > 0 && cur > 0 && rec != cur) m_eco.gear = (rec > cur ? QStringLiteral("↑") : QStringLiteral("↓")) + QString::number(rec);
+    if (mode < 2) return;
+    // tips, rarely
+    const qint64 t = QDateTime::currentMSecsSinceEpoch();
+    double pedal = vals.value(QStringLiteral("acceleratorPosition/acceleratorPosition")).toDouble(&ok);
+    if (ok && pedal > 1.0) pedal /= 100.0; // percent or fraction
+    if (ok && pedal >= 0.85 && kmh > 5 && kmh < 100) {
+        if (!m_fullSince) m_fullSince = t;
+        if (t - m_fullSince > 2500)
+            ecoTip(QStringLiteral("Vollgas"), QStringLiteral("Zügig, aber nicht voll beschleunigen – spart bis zu 20 % Sprit"));
+    } else {
+        m_fullSince = 0;
+    }
+    const double rpm = vals.value(QStringLiteral("engineSpeed/engineSpeed")).toDouble(&ok);
+    if (ok && rpm > 300 && kmh >= 0 && kmh < 1) {
+        if (!m_idleSince) m_idleSince = t;
+        if (t - m_idleSince > 120000)
+            ecoTip(QStringLiteral("Leerlauf"), QStringLiteral("Motor läuft seit 2 min im Stand – bei längeren Halten abstellen"));
+    } else {
+        m_idleSince = 0;
+    }
+    if (kmh > 135) {
+        if (!m_fastSince) m_fastSince = t;
+        if (t - m_fastSince > 60000)
+            ecoTip(QStringLiteral("Tempo"), QStringLiteral("120 statt 140 km/h braucht rund 15 % weniger Sprit"));
+    } else {
+        m_fastSince = 0;
+    }
 }
 
 void CarWatch::checkIce(double outsideC)

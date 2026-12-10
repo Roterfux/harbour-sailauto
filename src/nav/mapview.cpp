@@ -1422,6 +1422,34 @@ void MapView::drawSpeed(QPainter &p, double w, double h)
         p.setPen(QColor(20, 20, 20));
         p.drawText(sign, Qt::AlignCenter, QString::number(m_speedLimit));
     }
+    // Eco trainer: consumption now as a small pill above the speed
+    if (m_ecoValue >= 0 || !m_ecoGear.isEmpty()) {
+        const double ph = bh * 0.42;
+        const QRectF pill(box.left(), box.top() - ph - 6, bw, ph);
+        p.setPen(QPen(m_night ? QColor(70, 76, 92) : QColor(200, 204, 214), 2));
+        p.setBrush(m_night ? QColor(20, 24, 34, 225) : QColor(255, 255, 255, 230));
+        p.drawRoundedRect(pill, ph / 2, ph / 2);
+        // bar: green below the usual consumption, amber a bit above, red well above
+        const QColor col = m_ecoPerHour ? QColor(120, 130, 150)
+                           : m_ecoRatio <= 0.9 ? QColor(40, 170, 90) : m_ecoRatio <= 1.3 ? QColor(230, 160, 30) : QColor(215, 50, 40);
+        if (m_ecoValue >= 0) {
+            const double frac = m_ecoPerHour ? 0.15 : qBound(0.05, m_ecoRatio / 2.0, 1.0);
+            const QRectF bar(pill.left() + 6, pill.bottom() - 7, (pill.width() - 12) * frac, 4);
+            p.setPen(Qt::NoPen);
+            p.setBrush(col);
+            p.drawRoundedRect(bar, 2, 2);
+        }
+        QFont ef = p.font();
+        ef.setBold(true);
+        ef.setPixelSize(int(ph * 0.46));
+        p.setFont(ef);
+        p.setPen(m_night ? QColor(230, 234, 242) : QColor(25, 28, 38));
+        QString t;
+        if (m_ecoValue >= 0)
+            t = QLocale(QLocale::German).toString(m_ecoValue, 'f', 1) + (m_ecoPerHour ? QStringLiteral(" l/h") : QStringLiteral(" l"));
+        if (!m_ecoGear.isEmpty()) t += (t.isEmpty() ? QString() : QStringLiteral("  ")) + m_ecoGear;
+        p.drawText(pill.adjusted(0, 0, 0, -5), Qt::AlignCenter, t);
+    }
     p.setPen(QPen(over ? QColor(215, 40, 35) : m_night ? QColor(70, 76, 92) : QColor(200, 204, 214), over ? 4 : 2));
     p.setBrush(m_night ? QColor(20, 24, 34, 225) : QColor(255, 255, 255, 230));
     p.drawRoundedRect(box, 12, 12);

@@ -2293,6 +2293,7 @@ void CarScreen::touch(int action, int x, int y)
                 openNotes(action.mid(5).toInt());
                 emit readOne(b.app, b.title, b.body); // read aloud too, if switched on
             }
+            else if (action.startsWith(QStringLiteral("emit:"))) emit bannerAction(action.mid(5));
             else if (action == QLatin1String("weather")) { openWeather(0); m_wxWarnOpen = !m_weather.warnings.isEmpty(); }
             else if (action.isEmpty()) emit readOne(b.app, b.title, b.body); // read this one aloud
             m_bannerClock.start();

@@ -194,6 +194,20 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.54.0 – Spar-Trainer und übliches Ziel**: Über dem Tempo-Feld der Karte
+steht jetzt der aktuelle Verbrauch als kleine Pille (l/100 km beim Fahren,
+l/h im Stand). Farbe im Vergleich zum Durchschnitt: grün sparsam, gelb etwas
+mehr, rot deutlich mehr. Meldet das Auto eine Gangempfehlung, steht ↑/↓ mit
+Gang dabei (beim DSG meldet das Auto oft keine). Kurze Spar-Tipps als Banner
+bei langem Vollgas, langem Leerlauf im Stand oder Dauertempo über 135 km/h –
+höchstens einer alle 5 Minuten. Einstellung „Spar-Trainer": aus / nur
+anzeigen / mit Tipps. Neu ist auch der Vorschlag „Wie üblich: …?": Fährst du
+mehrmals zur ähnlichen Uhrzeit (±75 Min., Werktag bzw. Wochenende) vom selben
+Ort zum selben Ziel (mind. 3 Fahrten in 60 Tagen), schlägt SailAuto beim
+Start dieses Ziel vor; Antippen startet die Route. Einstellung „Übliches Ziel
+vorschlagen". Verbrauch, Pedal und Gang werden dafür vom Auto schneller
+abgefragt (alle 0,5 s).
+
 **0.53.1 – Ton nach Anruf, Log ohne Mail-Adresse**: Nach einem Anruf
 lehnte PulseAudio kurz ab („Connection refused“) und der Ton blieb bis zum
 Fahrtende auf dem Telefon – auch nach dem nächsten Anruf. Jetzt versucht

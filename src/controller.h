@@ -343,6 +343,9 @@ private:
     FuelLog m_fuelLog;              // Tankbuch
     FuelPrices m_fuelLogPrices;     // price at the station after a refuel
     double m_lastKmh = -1;
+    bool m_commuteChecked = false;
+    QVariantMap m_commute;          // the offered usual destination
+    void suggestCommute(double lat, double lon);
     QSet<qint64> m_camWarned;
     qint64 m_camAlert = 0;
     bool m_camShown = false;

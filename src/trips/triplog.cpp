@@ -1,5 +1,7 @@
 #include "triplog.h"
 
+#include <algorithm>
+
 #include "../net/services.h"
 
 #include <QDir>
@@ -361,6 +363,58 @@ void TripLog::driving(int hardBrakes, int hardAccels, int kickdowns, double maxL
     m_accels = hardAccels;
     m_kicks = kickdowns;
     m_latG = maxLatG;
+}
+
+QVariantMap TripLog::usualTrip(double lat, double lon, const QDateTime &now) const
+{
+    struct Group { double lat, lon; int count; QString name; QDateTime last; QList<int> minutes; };
+    QVector<Group> groups;
+    const bool weekend = now.date().dayOfWeek() >= 6;
+    const int nowMin = now.time().hour() * 60 + now.time().minute();
+    int candidates = 0;
+    for (const QJsonValue &v : m_trips) {
+        const QJsonObject t = v.toObject();
+        const QDateTime st = QDateTime::fromString(t[QStringLiteral("start")].toString(), Qt::ISODate).toLocalTime();
+        if (!st.isValid() || st.daysTo(now) > 60 || st > now) continue;
+        if ((st.date().dayOfWeek() >= 6) != weekend) continue;
+        const int m = st.time().hour() * 60 + st.time().minute();
+        if (qAbs(m - nowMin) > 75) continue;
+        if (!t.contains(QStringLiteral("fromLat")) || !t.contains(QStringLiteral("toLat"))) continue;
+        if (distKm(lat, lon, t[QStringLiteral("fromLat")].toDouble(), t[QStringLiteral("fromLon")].toDouble()) > 0.5) continue;
+        const double tla = t[QStringLiteral("toLat")].toDouble(), tlo = t[QStringLiteral("toLon")].toDouble();
+        if (distKm(lat, lon, tla, tlo) < 1.0) continue; // round trips
+        ++candidates;
+        int gi = -1;
+        for (int i = 0; i < groups.size(); ++i)
+            if (distKm(groups[i].lat, groups[i].lon, tla, tlo) <= 0.4) { gi = i; break; }
+        if (gi < 0) { groups.append({tla, tlo, 0, QString(), QDateTime(), {}}); gi = groups.size() - 1; }
+        Group &g = groups[gi];
+        ++g.count;
+        g.minutes << m;
+        if (!g.last.isValid() || st > g.last) {
+            g.last = st;
+            // the name the user navigated to, else the place found for the end
+            const QString n = !t[QStringLiteral("dest")].toString().isEmpty() ? t[QStringLiteral("dest")].toString()
+                                                                              : t[QStringLiteral("to")].toString();
+            if (!n.isEmpty()) g.name = n;
+            g.lat = tla;
+            g.lon = tlo;
+        }
+    }
+    const Group *best = nullptr;
+    for (const Group &g : groups)
+        if (!best || g.count > best->count) best = &g;
+    QVariantMap out;
+    if (!best || best->count < 3 || best->count * 2 < candidates) return out;
+    QList<int> mins = best->minutes;
+    std::sort(mins.begin(), mins.end());
+    const int med = mins[mins.size() / 2];
+    out.insert(QStringLiteral("name"), best->name.isEmpty() ? QStringLiteral("dein übliches Ziel") : best->name);
+    out.insert(QStringLiteral("lat"), best->lat);
+    out.insert(QStringLiteral("lon"), best->lon);
+    out.insert(QStringLiteral("count"), best->count);
+    out.insert(QStringLiteral("usual"), QStringLiteral("%1:%2").arg(med / 60).arg(med % 60, 2, 10, QLatin1Char('0')));
+    return out;
 }
 
 double TripLog::averageConsumption() const
