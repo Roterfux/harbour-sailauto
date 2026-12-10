@@ -452,6 +452,8 @@ private:
     void onCallAction(const QString &action);
     bool callBlocksAudio() const;
     bool m_routerPausedForCall = false;
+    bool m_routerRetrying = false;
+    void restartRouterAfterCall(int attempt);
     int m_pausedForFocus = 0;      // focus state that made us pause (5 = transient)
     QElapsedTimer m_pausedForFocusClock;
     void syncRouterForCall();

@@ -531,8 +531,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
             [this](const QString &app, const QString &title, const QString &body, const QString &category) {
         if (app.contains(QStringLiteral("sailauto"), Qt::CaseInsensitive)) return;
         // Log only who and how long: the log may be shared for diagnosis.
+        // Some apps send an account (mail address) or a number as their name.
+        QString who = app;
+        if (who.contains(QLatin1Char('@'))) who = QStringLiteral("E-Mail-Konto");
+        else if (who.contains(QRegularExpression(QStringLiteral("\\d{4,}")))) who = QStringLiteral("(Name mit Nummer ausgeblendet)");
         appendLog(QStringLiteral("Benachrichtigung: %1%2 (Titel %3 Zeichen, Text %4 Zeichen)")
-                      .arg(app, category.isEmpty() ? QString() : QStringLiteral(" [") + category + QLatin1Char(']'))
+                      .arg(who, category.isEmpty() ? QString() : QStringLiteral(" [") + category + QLatin1Char(']'))
                       .arg(title.size()).arg(body.size()));
         CarScreen::Note n;
         n.id = ++m_noteSeq;
@@ -1350,18 +1354,38 @@ void Controller::syncRouterForCall()
             appendLog(ps.btConnected ? QStringLiteral("Anruf: Ton-Umleitung pausiert, Gespräch über Bluetooth (%1)").arg(ps.btDevice)
                                      : QStringLiteral("Anruf: Ton-Umleitung pausiert, aber kein Bluetooth verbunden – Gespräch am Telefon"));
         }
-    } else if (m_routerPausedForCall) {
-        m_routerPausedForCall = false;
-        // The phone needs a moment to leave call mode (it moves streams around)
-        QTimer::singleShot(3000, this, [this]() {
-            if (!callBlocksAudio()) {
-                startRouter();
-                appendLog(m_router.running() ? QStringLiteral("Anruf vorbei: Ton-Umleitung wieder an")
-                                             : QStringLiteral("Anruf vorbei: Ton-Umleitung NICHT wieder an"));
-                for (int ms : {3000, 8000}) QTimer::singleShot(ms, &m_router, &AudioRouter::sweep);
-            }
-        });
+    } else if (m_routerPausedForCall && !m_routerRetrying) {
+        // The phone needs a moment to leave call mode (it moves streams
+        // around, PulseAudio may even refuse for a while): try for ~40 s
+        m_routerRetrying = true;
+        restartRouterAfterCall(0);
     }
+}
+
+void Controller::restartRouterAfterCall(int attempt)
+{
+    static const int delays[] = {3000, 3000, 4000, 5000, 10000, 15000};
+    const int tries = int(sizeof(delays) / sizeof(delays[0]));
+    QTimer::singleShot(delays[attempt], this, [this, attempt, tries]() {
+        if (!m_session || !m_routerPausedForCall) { m_routerRetrying = false; return; }
+        if (callBlocksAudio()) { m_routerRetrying = false; return; } // next call: its end tries again
+        startRouter();
+        if (m_router.running()) {
+            m_routerPausedForCall = false;
+            m_routerRetrying = false;
+            appendLog(attempt == 0 ? QStringLiteral("Anruf vorbei: Ton-Umleitung wieder an")
+                                   : QStringLiteral("Anruf vorbei: Ton-Umleitung wieder an (Versuch %1)").arg(attempt + 1));
+            for (int ms : {3000, 8000}) QTimer::singleShot(ms, &m_router, &AudioRouter::sweep);
+            return;
+        }
+        if (attempt + 1 < tries) {
+            restartRouterAfterCall(attempt + 1);
+            return;
+        }
+        m_routerRetrying = false;
+        m_routerPausedForCall = false;
+        appendLog(QStringLiteral("Anruf vorbei: Ton-Umleitung NICHT wieder an (%1 Versuche in 40 s)").arg(tries));
+    });
 }
 
 void Controller::onCallAction(const QString &action)
@@ -2756,6 +2780,7 @@ void Controller::onSessionClosed(const QString &reason)
     m_lastCall = CallInfo();
     m_pausedForCall = false;
     m_routerPausedForCall = false;
+    m_routerRetrying = false;
     m_notify.stop();
     m_drivingStatus = -1;
     m_gear = -1;

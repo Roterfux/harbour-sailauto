@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.53.1 – Ton nach Anruf, Log ohne Mail-Adresse**: Nach einem Anruf
+lehnte PulseAudio kurz ab („Connection refused“) und der Ton blieb bis zum
+Fahrtende auf dem Telefon – auch nach dem nächsten Anruf. Jetzt versucht
+SailAuto es bis zu 6-mal in ca. 40 s und nach jedem weiteren Anruf wieder.
+Benachrichtigungen von Apps, die ein Konto (Mail-Adresse) oder eine Nummer
+als Namen schicken, stehen im Protokoll nur noch als „E-Mail-Konto“ bzw.
+ausgeblendet.
+
 **0.53.0 – Glättewarnung, Pause, Auto-Check, Tankbuch** (alles in den
 Auto-Einstellungen abschaltbar, Daten vom Auto über ExLAP):
 - **Glättewarnung**: Außentemperatur ≤ 3 °C → Hinweis „Glättegefahr“ und ein
