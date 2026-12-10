@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=GCal
+Comment=Google Calendar agenda
+Icon=harbour-gcal
+Exec=sailfish-qml harbour-gcal
+X-Nemo-Application-Type=silica-qt5
+X-Nemo-Single-Instance=yes
+
+[X-Sailjail]
+Permissions=Internet
+OrganizationName=org.roterfux
+ApplicationName=harbour-gcal

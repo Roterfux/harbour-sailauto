@@ -11,3 +11,4 @@ __pycache__/
 cert.pem
 key.pem
 CLAUDE.md
+!harbour-gcal/icons/**/*.png
