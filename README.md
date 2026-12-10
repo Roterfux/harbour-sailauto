@@ -194,6 +194,17 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.55.0 – Mehr Überblick bei Karte und Musik**: Auf der Karte steht jetzt
+unten rechts ein kleiner Player (Cover, Titel, Interpret, Fortschritt und
+Zurück / Pause / Weiter). Antippen von Titel oder Cover öffnet die Musik-Seite.
+Auf der Musik-Seite steht während einer Route die nächste Abbiegung mit
+Entfernung, Straße und Ankunft; Antippen öffnet die Karte. In der
+Seitenleiste zeigt ein grüner Punkt bei „Karte", dass eine Route läuft, und
+kleine Balken bei „Musik", dass Musik spielt. Das Feld unten in der Leiste
+wiederholt nicht mehr, was die Seite schon zeigt (dann kommt das Wetter).
+Wird eine Route neu berechnet, springt die Anzeige nicht mehr von der
+Musik-Seite zurück zur Karte.
+
 **0.54.0 – Spar-Trainer und übliches Ziel**: Über dem Tempo-Feld der Karte
 steht jetzt der aktuelle Verbrauch als kleine Pille (l/100 km beim Fahren,
 l/h im Stand). Farbe im Vergleich zum Durchschnitt: grün sparsam, gelb etwas

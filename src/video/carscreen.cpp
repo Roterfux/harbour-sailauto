@@ -384,8 +384,12 @@ void CarScreen::drawBanner(QPainter &p)
 
 void CarScreen::setNav(const NavState &s, const QImage &icon)
 {
-    // Show the navigation page when a route starts.
-    if (s.running && !m_nav.running && m_page != Navigation) m_page = Navigation;
+    // Show the navigation page when a route starts - not when it comes back
+    // after a short gap (new route after leaving it): stay on e.g. the music page.
+    if (!s.running && m_nav.running) m_navOffClock.start();
+    if (s.running && !m_nav.running && m_page != Navigation
+        && (!m_navOffClock.isValid() || m_navOffClock.elapsed() > 20000))
+        m_page = Navigation;
     if (s.running) m_navSearchSent = false;
     m_nav = s;
     m_navIcon = icon;
@@ -1012,6 +1016,10 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
     // Map uses the whole area right of the strip.
     const QRect area = m_area;
     const int pad = padding();
+    // Song + buttons bottom right (the speed box is bottom left, the credits below)
+    const int mh = bar * 2, mw = qMin(area.width() * 38 / 100, bar * 9 / 2); // two rows, clear of the car
+    const QRect miniRect(area.right() - pad - mw + 1, area.bottom() - pad - mh - bar / 4, mw, mh);
+    m_miniPlayerShown = miniPlayerWanted();
     {
         // Where the cards/buttons go (map coordinates), names stay clear of them
         QVector<QRectF> covered;
@@ -1023,9 +1031,11 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
             covered << QRectF(0, 0, bar * 3 + pad * 2, bar + pad * 2);
             if (m_nav.app && m_nav.hasRoute) covered << QRectF(bar * 3, 0, bar * 6 + pad * 3, bar + pad * 2);
         }
+        if (miniPlayerWanted()) covered << QRectF(miniRect.translated(-area.topLeft())).adjusted(-pad, -pad, pad, pad);
         m_map->setCovered(covered);
     }
     m_map->paint(p, area);
+    if (m_miniPlayerShown) drawMiniPlayer(p, miniRect);
     QFont f = p.font();
     QColor card = c.bg;
     card.setAlpha(215);
@@ -1154,6 +1164,143 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
     if (m_nav.app && m_nav.hasRoute)
         button(QRect(area.left() + pad * 2 + bar * 3, area.top() + pad, bar * 6, bar), QStringLiteral("start"),
                QStringLiteral("Navigation starten"), QColor(40, 170, 80), Qt::white);
+}
+
+bool CarScreen::miniPlayerWanted() const
+{
+    return m_hasPlayer && !m_title.isEmpty() && !m_navChoosing;
+}
+
+// Compact player on the map, two rows: cover + title/artist, then previous / play / next
+void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
+{
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    QColor card = c.bg;
+    card.setAlpha(225);
+    p.setPen(Qt::NoPen);
+    p.setBrush(card);
+    p.drawRoundedRect(r, 14, 14);
+    const int rowH = r.height() * 47 / 100;
+    const QRect cover(r.left() + 8, r.top() + 8, rowH - 8, rowH - 8);
+    {
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(cover), 8, 8);
+        p.save();
+        p.setClipPath(clip);
+        if (!m_art.isNull()) {
+            p.drawImage(cover, m_art);
+        } else {
+            p.fillRect(cover, c.panel);
+            drawMdi(p, QRectF(cover).adjusted(cover.width() / 4.0, cover.width() / 4.0, -cover.width() / 4.0, -cover.width() / 4.0),
+                    QStringLiteral("music"), c.accent);
+        }
+        p.restore();
+    }
+    // title / artist; tapping the upper row opens the music page
+    const QRect tr(cover.right() + 10, cover.top(), r.right() - cover.right() - 18, cover.height());
+    m_navButtons.append({QRect(r.left(), r.top(), r.width(), rowH + 4), QStringLiteral("openmusic"), QString()});
+    QFont f = p.font();
+    f.setPixelSize(qMax(12, rowH * 30 / 100));
+    f.setBold(true);
+    p.setFont(f);
+    p.setPen(c.text);
+    drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+    f.setPixelSize(qMax(10, rowH * 23 / 100));
+    f.setBold(false);
+    p.setFont(f);
+    p.setPen(c.dim);
+    drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 11 / 20, tr.width(), tr.height() * 9 / 20), Qt::AlignLeft | Qt::AlignVCenter,
+            m_artist.isEmpty() ? m_player : m_artist);
+    // progress line between the rows
+    const QRect line(r.left() + 10, cover.bottom() + 7, r.width() - 20, 3);
+    if (m_lenMs > 0) {
+        qint64 pos = m_posMs + (m_mediaPlaying && m_posClock.isValid() ? m_posClock.elapsed() : 0);
+        pos = qBound<qint64>(0, pos, m_lenMs);
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.panel);
+        p.drawRoundedRect(line, 1.5, 1.5);
+        p.setBrush(c.accent);
+        p.drawRoundedRect(QRect(line.left(), line.top(), int(line.width() * pos / m_lenMs), line.height()), 1.5, 1.5);
+    }
+    // buttons: previous, play/pause (accent), next, spread over the width
+    const int top = line.bottom() + 5, bs = qMin(r.bottom() - 6 - top, r.width() / 4);
+    const int cy = (top + r.bottom() - 4) / 2;
+    const int step = r.width() / 3;
+    const char *icons[] = {"previous", nullptr, "next"};
+    const char *kinds[] = {"media:previous", "media:playpause", "media:next"};
+    for (int k = 0; k < 3; ++k) {
+        const int cx = r.left() + step * k + step / 2;
+        const QRect br(cx - bs / 2, cy - bs / 2, bs, bs);
+        const bool accent = k == 1;
+        p.setPen(Qt::NoPen);
+        p.setBrush(accent ? c.accent : c.panel);
+        p.drawEllipse(br);
+        const double m = bs * 0.27;
+        const QString icon = icons[k] ? QString::fromLatin1(icons[k]) : (m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"));
+        drawMdi(p, QRectF(br).adjusted(m, m, -m, -m), icon, accent ? c.bg : c.text);
+        m_navButtons.append({QRect(r.left() + step * k, top - 2, step, r.bottom() - top + 2), QString::fromLatin1(kinds[k]), QString()});
+    }
+}
+
+// Next turn on the music page: maneuver, distance, street | arrival. Tap: map.
+void CarScreen::drawMusicNav(QPainter &p, const QRect &r)
+{
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    m_musicNavRect = r;
+    p.setPen(Qt::NoPen);
+    p.setBrush(c.panel);
+    p.drawRoundedRect(r, 14, 14);
+    const int h = r.height();
+    const int is = h - 14;
+    drawManeuver(p, QRect(r.left() + 8, r.top() + 7, is, is), false);
+    const int rightW = r.width() * 30 / 100;
+    const QRect tr(r.left() + is + 20, r.top() + 4, r.width() - is - 28 - rightW, h - 10);
+    const QRect ar(r.right() - rightW - 10, r.top() + 4, rightW, h - 10);
+    QFont f = p.font();
+    f.setPixelSize(h * 34 / 100);
+    f.setBold(true);
+    p.setFont(f);
+    p.setPen(c.text);
+    drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter, m_nav.manDist);
+    drawFit(p, QRect(ar.left(), ar.top(), ar.width(), ar.height() * 11 / 20), Qt::AlignRight | Qt::AlignVCenter,
+            QStringLiteral("Ankunft %1").arg(m_nav.destEta));
+    f.setPixelSize(h * 23 / 100);
+    f.setBold(false);
+    p.setFont(f);
+    p.setPen(c.dim);
+    const QString street = m_nav.street.isEmpty() ? m_nav.narrative : m_nav.street;
+    drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 11 / 20, tr.width(), tr.height() * 9 / 20), Qt::AlignLeft | Qt::AlignVCenter, street);
+    if (!m_nav.destDelay.isEmpty()) p.setPen(lightUi() ? QColor(185, 95, 0) : QColor(240, 170, 40));
+    drawFit(p, QRect(ar.left(), ar.top() + ar.height() * 11 / 20, ar.width(), ar.height() * 9 / 20), Qt::AlignRight | Qt::AlignVCenter,
+            QStringLiteral("%1 · %2").arg(m_nav.destDist, m_nav.destTime)
+                + (m_nav.destDelay.isEmpty() ? QString() : QStringLiteral(" · ") + m_nav.destDelay));
+    p.setBrush(c.accent);
+    p.drawRoundedRect(QRect(r.left() + 14, r.bottom() - 4, (r.width() - 28) * qBound(0, m_nav.progress, 100) / 100, 3), 1.5, 1.5);
+}
+
+// Live state on the strip buttons: route running (Karte), music playing (Musik)
+void CarScreen::drawRailBadge(QPainter &p, const QRect &item, int index, bool on)
+{
+    if (on) return;
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const int s = qMax(8, item.height() / 6);
+    const QPoint corner(item.center().x() + item.height() * 15 / 58, item.top() + item.height() * 6 / 58);
+    if (index == 1 && m_nav.running) {
+        p.setPen(QPen(lightUi() ? c.bg : c.panel, 2));
+        p.setBrush(QColor(40, 170, 80));
+        p.drawEllipse(QRect(corner.x() - s / 2, corner.y() - s / 2, s, s));
+    } else if (index == 2 && m_hasPlayer && m_mediaPlaying) {
+        // three small bars, moving
+        const qint64 t = QDateTime::currentMSecsSinceEpoch();
+        const int bw = qMax(2, s / 4), bh = s + 2;
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.accent);
+        for (int k = 0; k < 3; ++k) {
+            const double ph = std::sin(t / 160.0 + k * 2.1) * 0.5 + 0.5;
+            const int hh = qMax(2, int(bh * (0.3 + 0.7 * ph)));
+            p.drawRect(QRect(corner.x() - bw * 2 + k * (bw + 1), corner.y() + bh / 2 - hh, bw, hh));
+        }
+    }
 }
 
 void CarScreen::drawLanes(QPainter &p, const QRect &r, const QString &lanes)
@@ -1469,6 +1616,14 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
 
 void CarScreen::navButtonTapped(const NavButton &b)
 {
+    if (b.kind.startsWith(QStringLiteral("media:"))) {
+        emit mediaCommand(b.kind.mid(6));
+        return;
+    }
+    if (b.kind == QLatin1String("openmusic")) {
+        m_page = Music;
+        return;
+    }
     if (b.kind == QLatin1String("stopnav")) {
         emit navStop();
         return;
@@ -2445,6 +2600,10 @@ void CarScreen::touch(int action, int x, int y)
                     }
         } else if (m_page == Music && m_listButton.contains(m_touch)) {
             emit musicListRequested();
+        } else if (m_page == Music && m_hasPlayer && !m_musicNavRect.isNull() && m_musicNavRect.contains(m_touch)) {
+            m_page = Navigation;
+            m_navChoosing = false;
+            m_navView = 0;
         } else if (m_page == Music && m_hasPlayer) {
             if (m_playButton.contains(m_touch)) emit mediaCommand(QStringLiteral("playpause"));
             else if (m_prevButton.contains(m_touch)) emit mediaCommand(QStringLiteral("previous"));
@@ -2508,6 +2667,7 @@ void CarScreen::drawRail(QPainter &p)
         const QColor col = on ? c.accent : c.dim;
         drawMdi(p, QRectF(it.rect.center().x() - is / 2.0, it.rect.top() + it.rect.height() * 5 / 58, is, is),
                 QString::fromLatin1(icons[i]), col);
+        drawRailBadge(p, it.rect, i, on);
         f.setPixelSize(qMax(11, h * 14 / 480));
         f.setBold(true);
         p.setFont(f);
@@ -2520,8 +2680,9 @@ void CarScreen::drawRail(QPainter &p)
     m_ctxKind = 0;
     m_ctxRect = QRect();
     const bool homeSplit = m_page == Home && m_map; // shows both itself
-    const bool turn = m_nav.running && m_page != Navigation && !homeSplit;
-    const bool music = m_hasPlayer && !m_title.isEmpty() && m_page != Music && !homeSplit;
+    const bool turn = m_nav.running && m_page != Navigation && !homeSplit && !(m_page == Music && m_musicNavShown);
+    const bool music = m_hasPlayer && !m_title.isEmpty() && m_page != Music && !homeSplit
+                       && !(m_page == Navigation && m_miniPlayerShown);
     if (turn) m_ctxKind = 1;
     else if (music) m_ctxKind = 2;
     else if (m_weather.valid && m_page != WeatherPage && !homeSplit) m_ctxKind = 3;
@@ -2604,6 +2765,7 @@ void CarScreen::drawBottomBar(QPainter &p)
         const int is = it.rect.height() * 28 / 58;
         drawMdi(p, QRectF(it.rect.center().x() - is / 2.0, it.rect.top() + it.rect.height() * 5 / 58, is, is),
                 QString::fromLatin1(icons[i]), on ? c.accent : c.dim);
+        drawRailBadge(p, it.rect, i, on);
         f.setPixelSize(qMax(11, h * 13 / 480));
         p.setFont(f);
         p.setPen(on ? c.accent : c.text);
@@ -2614,8 +2776,9 @@ void CarScreen::drawBottomBar(QPainter &p)
     m_ctxKind = 0;
     m_ctxRect = QRect();
     const bool homeSplit = m_page == Home && m_map;
-    if (m_nav.running && m_page != Navigation && !homeSplit) m_ctxKind = 1;
-    else if (m_hasPlayer && !m_title.isEmpty() && m_page != Music && !homeSplit) m_ctxKind = 2;
+    if (m_nav.running && m_page != Navigation && !homeSplit && !(m_page == Music && m_musicNavShown)) m_ctxKind = 1;
+    else if (m_hasPlayer && !m_title.isEmpty() && m_page != Music && !homeSplit && !(m_page == Navigation && m_miniPlayerShown))
+        m_ctxKind = 2;
     else if (m_weather.valid && m_page != WeatherPage && !homeSplit) m_ctxKind = 3;
     if (!m_ctxKind) return;
     const int left = m_railItems.last().rect.right() + padding();
@@ -2982,6 +3145,9 @@ void CarScreen::drawPage(QPainter &p)
     p.setFont(f);
     QRect body = m_body;
     m_subBack = QRect();
+    m_miniPlayerShown = false;
+    m_musicNavShown = false;
+    m_musicNavRect = QRect();
     if (subLevel()) {
         // Inside a page: back button + title, the rest below
         m_subBack = QRect(body.left(), body.top(), bar * 5 / 2, bar * 4 / 5);
@@ -3155,6 +3321,16 @@ void CarScreen::drawPage(QPainter &p)
                 if (m_lenMs > 0)
                     p.drawText(tr, Qt::AlignRight | Qt::AlignTop,
                                (m_lenEstimated ? QStringLiteral("noch ca. ") : QStringLiteral("-")) + fmt(m_lenMs - pos));
+            }
+        }
+        // Next turn between progress and buttons while a route runs
+        if (m_nav.running) {
+            const int top = artRect.bottom() + 12 + 6 + 4 + bar / 2 + 4;
+            const int bottom = m_prevButton.top() - 8;
+            const int nh = qMin(bar * 5 / 4, bottom - top);
+            if (nh >= bar * 4 / 5) {
+                drawMusicNav(p, QRect(body.left(), top + (bottom - top - nh) / 2, body.width(), nh));
+                m_musicNavShown = true;
             }
         }
         drawRound(m_prevButton, false);

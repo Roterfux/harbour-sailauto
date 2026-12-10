@@ -308,6 +308,13 @@ private:
     MapView *m_map = nullptr;
     bool m_navChoosing = false;  // map on: destination choice shown instead of the map
     void drawNavOnMap(QPainter &p, const QRect &body);
+    void drawMiniPlayer(QPainter &p, const QRect &r);      // on the map: song + buttons
+    void drawMusicNav(QPainter &p, const QRect &r);        // on the music page: next turn
+    void drawRailBadge(QPainter &p, const QRect &item, int index, bool on);
+    bool miniPlayerWanted() const;
+    bool m_miniPlayerShown = false, m_musicNavShown = false;
+    QRect m_musicNavRect;
+    QElapsedTimer m_navOffClock;      // since the route stopped (reroute gap)
     void drawNavChoose(QPainter &p, const QRect &body);
     QVector<ListItem> m_musicList;
     bool m_musicListOn = false;
