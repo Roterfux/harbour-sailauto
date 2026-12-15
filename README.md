@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.55.1 – USB-Umschaltung robuster**: Scheitert das Umschalten auf den
+Auto-Modus (USB-Zubehör) mittendrin, stellt SailAuto USB sofort wieder her
+und startet usb-moded neu – vorher blieb USB (Entwicklermodus, MTP) bis zum
+Neustart weg. Der Autostart-Wächter wartet früh beim Hochfahren auf das
+USB-Gadget, statt sich alle 5 Sekunden neu zu starten, und liest den
+USB-Controller jedes Mal neu; ist keiner da, bleibt USB unangetastet. Der
+Dienst hat jetzt ein Neustart-Limit (10 Starts in 10 Minuten).
+
 **0.55.0 – Mehr Überblick bei Karte und Musik**: Auf der Karte steht jetzt
 unten rechts ein kleiner Player (Cover, Titel, Interpret, Fortschritt und
 Zurück / Pause / Weiter). Antippen von Titel oder Cover öffnet die Musik-Seite.

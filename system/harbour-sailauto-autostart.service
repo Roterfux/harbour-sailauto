@@ -4,11 +4,14 @@
 [Unit]
 Description=SailAuto autostart (Android Auto when the car asks)
 After=bluetooth.service
+# Never restart forever if something keeps failing
+StartLimitIntervalSec=600
+StartLimitBurst=10
 
 [Service]
 ExecStart=/bin/sh /usr/share/harbour-sailauto/aoa-gadget.sh autowatch
 Restart=always
-RestartSec=5
+RestartSec=10
 
 [Install]
 WantedBy=multi-user.target

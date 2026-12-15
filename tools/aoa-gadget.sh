@@ -17,13 +17,34 @@ G=${G%/}
 # for tests off the phone.
 RUN=${SAILAUTO_RUN:-/run/harbour-sailauto}
 SELF=${SAILAUTO_SELF:-/usr/share/harbour-sailauto/aoa-gadget.sh}
+UDCDIR=${SAILAUTO_UDCDIR:-/sys/class/udc}
 mkdir -p "$RUN"
 SAVE=$RUN/aoa.saved
+find_gadget() { G=${SAILAUTO_GADGET:-$(ls -d /sys/kernel/config/usb_gadget/*/ 2>/dev/null | head -1)}; G=${G%/}; }
+if [ -z "$G" ] && [ "$1" = autowatch ]; then
+    # Early in boot the gadget may not exist yet: wait for it instead of
+    # exiting (systemd would restart us every few seconds).
+    echo "$(date +%T) warte auf USB-Gadget" >> "$RUN/autostart.log"
+    while [ -z "$G" ]; do sleep 10; find_gadget; done
+fi
 [ -n "$G" ] || { echo "Kein configfs-USB-Gadget gefunden"; exit 1; }
 CFG=$(ls -d "$G"/configs/*/ | head -1)
 CFG=${CFG%/}
 ACC=$(ls -d "$G"/functions/accessory.* 2>/dev/null | head -1)
-UDC=$(ls /sys/class/udc | head -1)
+UDC=$(ls "$UDCDIR" 2>/dev/null | head -1)
+# The controller name, read when needed (it may be missing early in boot).
+cur_udc() { ls "$UDCDIR" 2>/dev/null | head -1; }
+# Re-attach the gadget like a cable re-plug; nothing if no controller is known
+# (an empty write would leave USB detached).
+reattach() {
+    u=$(cur_udc)
+    [ -n "$u" ] || return 1
+    UDC=$u
+    echo "" > "$G/UDC" 2>/dev/null || true
+    sleep 0.5
+    echo "$UDC" > "$G/UDC" 2>/dev/null || true
+    chmod 666 /dev/usb_accessory 2>/dev/null || true
+}
 
 WATCHPID=$RUN/watch.pid
 WATCHLOG=$RUN/watch.log
@@ -45,10 +66,7 @@ watch_loop() {
                     last=$now
                     echo "$(date +%T) START -> USB neu verbinden als 18d1:2d00" >> "$WATCHLOG"
                     sleep 0.3
-                    echo "" > "$G/UDC" 2>/dev/null || true
-                    sleep 0.5
-                    echo "$UDC" > "$G/UDC" 2>/dev/null || true
-                    chmod 666 /dev/usb_accessory 2>/dev/null || true
+                    reattach || echo "$(date +%T) kein USB-Controller gefunden" >> "$WATCHLOG"
                 fi
             fi
             ;;
@@ -66,7 +84,7 @@ start_watch() {
         systemd-run --unit=harbour-sailauto-aoa-watch --collect \
             /bin/sh /usr/share/harbour-sailauto/aoa-gadget.sh watchloop > /dev/null 2>&1 \
             || systemd-run --unit=harbour-sailauto-aoa-watch \
-                /bin/sh /usr/share/harbour-sailauto/aoa-gadget.sh watchloop > /dev/null 2>&1
+                /bin/sh /usr/share/harbour-sailauto/aoa-gadget.sh watchloop > /dev/null 2>&1 || true
     else
         (watch_loop) > /dev/null 2>&1 &
         echo $! > "$WATCHPID"
@@ -212,7 +230,7 @@ auto_tick() {
     bt_check          # also catches a car saved while it was already connected
     if [ "$auto_on" = 1 ]; then
         if ! is_on; then auto_on=0; return; fi       # switched off by the app
-        st=$(cat "/sys/class/udc/$UDC/state" 2>/dev/null)
+        st=$(cat "$UDCDIR/$(cur_udc)/state" 2>/dev/null)
         if [ "$st" = configured ] || [ "$bt" = 1 ]; then absent=0; else absent=$((absent + 5)); fi
         if [ "$absent" -ge 60 ]; then
             alog "Auto weg (USB \"$st\", kein Bluetooth) -> USB normal"
@@ -283,10 +301,7 @@ auto_watch() {
                     last=$now
                     alog "START -> USB neu verbinden als 18d1:2d00"
                     sleep 0.3
-                    echo "" > "$G/UDC" 2>/dev/null || true
-                    sleep 0.5
-                    echo "$UDC" > "$G/UDC" 2>/dev/null || true
-                    chmod 666 /dev/usb_accessory 2>/dev/null || true
+                    reattach || alog "kein USB-Controller gefunden"
                 fi
                 [ "$auto_on" = 1 ] || launch_app
             else
@@ -298,6 +313,33 @@ auto_watch() {
         esac
         tick_sync
     done <&3
+}
+
+# Put back the setup saved by "on" and start usb-moded again.
+restore_saved() {
+    set +e
+    u=$(cur_udc)
+    echo "" > "$G/UDC" 2>/dev/null
+    for f in "$CFG"/*; do [ -L "$f" ] && rm -f "$f"; done
+    if [ -f "$SAVE" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+            VID=*) echo "${line#VID=}" > "$G/idVendor" ;;
+            PID=*) echo "${line#PID=}" > "$G/idProduct" ;;
+            LINK=*) l=${line#LINK=}; ln -s "${l#*:}" "$CFG/${l%%:*}" ;;
+            esac
+        done < "$SAVE"
+        rm -f "$SAVE"
+    fi
+    [ -n "$u" ] && echo "$u" > "$G/UDC" 2>/dev/null
+    systemctl start usb-moded 2>/dev/null
+    return 0
+}
+
+# "on" failed half way: do not leave USB detached with usb-moded stopped.
+on_failed() {
+    echo "AOA-Umschaltung fehlgeschlagen, stelle USB wieder her"
+    restore_saved
 }
 
 status() {
@@ -325,6 +367,8 @@ on)
         echo "AOA ist schon an."
         exit 0
     fi
+    UDC=$(cur_udc)
+    [ -n "$UDC" ] || { echo "Kein USB-Controller gefunden"; exit 1; }
     if [ ! -f "$SAVE" ]; then
         {
             echo "VID=$(cat "$G/idVendor")"
@@ -332,6 +376,7 @@ on)
             for f in "$CFG"/*; do [ -L "$f" ] && echo "LINK=$(basename "$f"):$(readlink "$f")"; done
         } > "$SAVE"
     fi
+    trap on_failed EXIT
     systemctl stop usb-moded 2>/dev/null || true
     echo "" > "$G/UDC" 2>/dev/null || true
     for f in "$CFG"/*; do [ -L "$f" ] && rm "$f"; done
@@ -339,6 +384,7 @@ on)
     echo 0x2d00 > "$G/idProduct"
     ln -s "$ACC" "$CFG/f1"
     echo "$UDC" > "$G/UDC"
+    trap - EXIT
     # Let the (sandboxed, non-root) app open the accessory device.
     for i in 1 2 3 4 5; do [ -e /dev/usb_accessory ] && break; sleep 1; done
     chmod 666 /dev/usb_accessory 2>/dev/null || true
@@ -356,20 +402,8 @@ off)
         status
         exit 0
     fi
-    echo "" > "$G/UDC" 2>/dev/null || true
-    for f in "$CFG"/*; do [ -L "$f" ] && rm "$f"; done
-    if [ -f "$SAVE" ]; then
-        while IFS= read -r line; do
-            case "$line" in
-            VID=*) echo "${line#VID=}" > "$G/idVendor" ;;
-            PID=*) echo "${line#PID=}" > "$G/idProduct" ;;
-            LINK=*) l=${line#LINK=}; ln -s "${l#*:}" "$CFG/${l%%:*}" ;;
-            esac
-        done < "$SAVE"
-        rm -f "$SAVE"
-    fi
-    echo "$UDC" > "$G/UDC" 2>/dev/null || true
-    systemctl start usb-moded 2>/dev/null || true
+    restore_saved
+    set -e
     echo "AOA aus, USB wie vorher."
     status
     ;;
@@ -377,6 +411,8 @@ replug)
     # Like pulling and re-inserting the cable: the car sees a fresh device and
     # starts Android Auto again (it stays silent on a reused connection).
     [ -f "$SAVE" ] || { echo "AOA ist nicht an"; exit 1; }
+    UDC=$(cur_udc)
+    [ -n "$UDC" ] || { echo "Kein USB-Controller gefunden"; exit 1; }
     echo "" > "$G/UDC" 2>/dev/null || true
     sleep 1
     echo "$UDC" > "$G/UDC"
