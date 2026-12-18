@@ -23,6 +23,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
+#include <QElapsedTimer>
 #include <QPaintEngine>
 #include <QMatrix3x3>
 #include <QOpenGLContext>
@@ -173,20 +174,24 @@ void MapView::addShade(VectorMap::Job &job, int z, int x0, int y0)
 void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &origin, int cz,
                               const QPointF &carWorld, const QRectF &clipDevice)
 {
+    QElapsedTimer took;
+    took.start();
     const double toCz = std::pow(2.0, cz - VectorMap::kMaxDataZoom);
     const QPointF carCanvas = carWorld - origin;
     const QPointF car14 = carWorld / toCz;
     const double mppCz = 156543.03392 * std::cos(qDegreesToRadians(m_lat)) / std::pow(2.0, cz);
     const double radius14 = 350.0 / (mppCz * toCz); // ~350 m around the car
-    const QVector<VectorMap::Building> list = m_vm.buildingsNear(car14, radius14);
-    if (list.isEmpty()) return;
-    struct Item { QPolygonF base, roof; double dist; float h; };
-    QVector<Item> items;
-    items.reserve(list.size());
-    int real = 0;
-    for (const VectorMap::Building &b0 : list) {
-        VectorMap::Building b = b0;
-        if (b.guessed) {
+    // The list (and the guessed heights) only when the car moved ~1/12 of the
+    // radius, the zoom changed or a second passed (new tiles come in then)
+    if (m_bCacheCz != cz || !m_bCacheClock.isValid() || m_bCacheClock.elapsed() > 1000
+        || QLineF(car14, m_bCacheCar).length() > radius14 / 12) {
+        m_bCache = m_vm.buildingsNear(car14, radius14);
+        m_bCacheCar = car14;
+        m_bCacheCz = cz;
+        m_bCacheClock.start();
+        m_bCacheReal = 0;
+        for (VectorMap::Building &b : m_bCache) {
+            if (!b.guessed) { ++m_bCacheReal; continue; }
             // No height in OpenStreetMap: from the footprint (m2) - shed, house, block, hall -
             // and a little variety so a street does not look like one wall
             double a2 = 0;
@@ -200,22 +205,33 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
             const uint seed = qHash(qRound(b.ring.first().x() * 100)) ^ qHash(qRound(b.ring.first().y() * 100));
             h *= 0.85 + (seed % 31) / 100.0; // 0.85 .. 1.15
             b.height = float(h);
-        } else {
-            ++real;
         }
+    }
+    const QVector<VectorMap::Building> &list = m_bCache;
+    if (list.isEmpty()) return;
+    const int real = m_bCacheReal;
+    struct Item { QPolygonF base, roof; double dist; float h; };
+    QVector<Item> items;
+    items.reserve(list.size());
+    for (const VectorMap::Building &b : list) {
+        if (b.ring.isEmpty()) continue;
         Item it;
         it.h = b.height;
         double cxs = 0, cys = 0;
         bool behind = false;
+        // ground scale (device px per canvas px), once per building: how tall a metre is
+        const QPointF c0 = b.ring.first() * toCz - origin;
+        const QPointF d0 = M.map(c0);
+        const double s = QLineF(d0, M.map(c0 + QPointF(1, 0))).length() * 0.5
+                         + QLineF(d0, M.map(c0 + QPointF(0, 1))).length() * 0.5;
+        // a bit taller than true: reads better in the flat tilt
+        const double up = (b.height - b.minHeight) / mppCz * s * 1.1;
+        const double lift = b.minHeight / mppCz * s * 1.1;
+        it.base.reserve(b.ring.size());
+        it.roof.reserve(b.ring.size());
         for (const QPointF &w14 : b.ring) {
             const QPointF cpt = w14 * toCz - origin; // canvas pixels
             const QPointF d = M.map(cpt);
-            // ground scale here (device px per canvas px): how tall a metre is
-            const double s = QLineF(d, M.map(cpt + QPointF(1, 0))).length() * 0.5
-                             + QLineF(d, M.map(cpt + QPointF(0, 1))).length() * 0.5;
-            // a bit taller than true: reads better in the flat tilt
-            const double up = (b.height - b.minHeight) / mppCz * s * 1.1;
-            const double lift = b.minHeight / mppCz * s * 1.1;
             it.base << d - QPointF(0, lift);
             it.roof << d - QPointF(0, lift + up);
             cxs += cpt.x();
@@ -276,7 +292,9 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     p.save();
     p.setTransform(QTransform());
     p.setClipRect(clipDevice);
-    p.setRenderHint(QPainter::Antialiasing, true);
+    // While the map turns the edges move anyway: no antialiasing then (about
+    // half the drawing time on the CPU), crisp again when it stands still
+    p.setRenderHint(QPainter::Antialiasing, qAbs(m_turnRate) < 3.0);
     for (const Item &it : items) {
         const bool see = covers(it);
         anyCovering = anyCovering || see;
@@ -319,6 +337,7 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
         p.drawPolyline(routeCanvas);
     }
     p.restore();
+    if (dbg3d) qInfo("3d: %d drawn in %lld ms", items.size(), took.elapsed());
 }
 
 bool MapView::nightReady() const
@@ -1074,7 +1093,13 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     // Smooth turning of the map: eased by time (same feel at any frame rate)
     const double dt = m_frameClock.isValid() ? qBound(0.0, m_frameClock.restart() / 1000.0, 0.5) : (m_frameClock.start(), 0.033);
     double diff = std::remainder(heading - m_shownBearing, 360.0);
-    m_shownBearing += diff * (1.0 - std::exp(-dt / 0.22));
+    const double step = diff * (1.0 - std::exp(-dt / 0.22));
+    m_shownBearing += step;
+    if (dt > 0) m_turnRate = m_turnRate * 0.7 + step / dt * 0.3;
+    // Tilt by speed, eased like the zoom: gentle when slow (town), strong when
+    // fast (more road ahead). 0 up to 20 km/h, 1 from 80 km/h.
+    const double tiltTarget = qBound(0.0, (speedNow() * 3.6 - 20.0) / 60.0, 1.0);
+    m_tiltF += (tiltTarget - m_tiltF) * (tiltTarget > m_tiltF ? 0.03 : 0.06);
     static const bool dbgTurn = !qgetenv("SAILAUTO_TURNLOG").isEmpty();
     if (dbgTurn) qInfo("turn %.3f shown %.2f target %.2f", dt, m_shownBearing, heading);
 
@@ -1098,11 +1123,14 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     const double zs = qBound(0.8, std::pow(2.0, m_zoomF - cz), 2.5);
 
     // Ground (car-centred, heading up, pixels) -> screen trapezoid (tilted view)
-    // Tilt: the far edge clearly narrower than the near edge, so more road
-    // ahead fits on screen (the 7x7 tile canvas still reaches the far corners).
-    const double ahead = 830 / zs, behind = 90 / zs, half = 470 / zs; // small "behind" puts the car low on screen
+    // Tilt by speed (m_tiltF): slow = gentle (far edge a bit narrower than the
+    // near one), fast = strong (far edge clearly narrower, more road ahead;
+    // the 7x7 tile canvas still reaches the far corners).
+    const double tf = m_tiltF;
+    const double ahead = (740 + 90 * tf) / zs, behind = 90 / zs, half = (510 - 40 * tf) / zs; // small "behind": car low
+    const double far = 0.85 - 0.23 * tf;
     const QPolygonF ground({QPointF(-half, -ahead), QPointF(half, -ahead), QPointF(half, behind), QPointF(-half, behind)});
-    const QPolygonF screen({QPointF(w * 0.5 - w * 0.62, horizon), QPointF(w * 0.5 + w * 0.62, horizon),
+    const QPolygonF screen({QPointF(w * 0.5 - w * far, horizon), QPointF(w * 0.5 + w * far, horizon),
                             QPointF(w * 0.5 + w * 1.25, h * 1.02), QPointF(w * 0.5 - w * 1.25, h * 1.02)});
     QTransform proj;
     if (!QTransform::quadToQuad(ground, screen, proj)) return;
@@ -1145,7 +1173,11 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     }
     p.restore();
     // 3D buildings near the car (slow, close): on top of the flat map, below names and car
-    if (m_buildings3d && vectorMode() && cz >= 16 && speedNow() * 3.6 < 70)
+    // on below 65 km/h, off above 75: no flicker when driving right at the limit
+    const double kmh3d = speedNow() * 3.6;
+    if (kmh3d < 65) m_3dShown = true;
+    else if (kmh3d > 75) m_3dShown = false;
+    if (m_buildings3d && vectorMode() && cz >= 16 && m_3dShown)
         drawBuildings3d(p, t * rot * proj * base, QPointF(m_canvasX * kTile, m_canvasY * kTile), cz,
                         car, base.mapRect(QRectF(0, horizon, w, h - horizon)));
     // Haze towards the horizon

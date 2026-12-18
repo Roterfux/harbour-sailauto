@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.57.0 – Kippen nach Tempo, ruhigere 3D-Gebäude**: Die Karte kippt jetzt
+je nach Tempo, gleitend wie das Zoomen: bis 20 km/h flach (wie vor 0.56),
+ab 80 km/h stark (weit voraus), dazwischen stufenlos. Die 3D-Gebäude haben
+eine Hysterese: an unter 65 km/h, aus über 75 km/h – kein Flackern mehr bei
+genau 70. Das Drehen der Karte mit vielen Gebäuden ist flüssiger: Die
+Gebäudeliste samt geschätzten Höhen wird nur neu geholt, wenn das Auto ein
+Stück weiter ist (oder nach 1 s), die Höhe pro Gebäude nur einmal
+berechnet, und während die Karte dreht ohne Kantenglättung gezeichnet. Im
+Test knapp halb so viel Rechenzeit, die Spitzen fast weg.
+
 **0.56.0 – Kleinerer Player, Karte stärker gekippt**: Der Player auf der
 Karte zeigt nur noch das Cover (mit dünnem Fortschrittsbalken) und
 Play/Pause – etwa ein Drittel der bisherigen Fläche. Cover antippen öffnet

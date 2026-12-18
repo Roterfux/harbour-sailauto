@@ -111,6 +111,15 @@ private:
     bool m_hillshade = false;
     bool m_buildings3d = false;
     bool m_3dLogged = false;
+    bool m_3dShown = false;            // with hysteresis on speed (no flicker at the limit)
+    // Buildings around the car with their heights worked out; refreshed when
+    // the car moved a bit or after a second, not every frame
+    QVector<VectorMap::Building> m_bCache;
+    QPointF m_bCacheCar;
+    int m_bCacheCz = -1, m_bCacheReal = 0;
+    QElapsedTimer m_bCacheClock;
+    double m_turnRate = 0;             // degrees/s the map turns right now
+    double m_tiltF = 0;                // 0 = gentle tilt (slow) .. 1 = strong (fast), eased
     void drawBuildings3d(QPainter &p, const QTransform &canvasToDevice, const QPointF &origin, int cz,
                          const QPointF &carWorld, const QRectF &clipDevice); // carWorld: world px at cz
     bool m_shadeLogged = false, m_shadeAsked = false;
