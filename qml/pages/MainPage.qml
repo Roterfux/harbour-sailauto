@@ -168,6 +168,15 @@ Page {
                 label: qsTr("Zertifikat")
                 value: controller.customCert ? qsTr("eigenes") : qsTr("Entwickler (selbstsigniert)")
             }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                visible: controller.certWarning !== ""
+                wrapMode: Text.Wrap
+                color: "#ff6050"
+                font.pixelSize: Theme.fontSizeSmall
+                text: qsTr("Das Auto hat die Anmeldung abgelehnt. ") + controller.certWarning
+            }
 
             IconSection {
                 icon: "parking"

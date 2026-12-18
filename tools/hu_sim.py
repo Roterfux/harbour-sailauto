@@ -239,7 +239,8 @@ class HeadUnit:
         if self.handshaken and not self.auth_sent:
             self.auth_sent = True
             self.log("TLS done:", self.tls.version(), self.tls.cipher()[0])
-            self.send(CH_CONTROL, AUTH_COMPLETE, f_varint(1, 0), enc=False)
+            # --auth-fail: like a car that refuses the phone's certificate
+            self.send(CH_CONTROL, AUTH_COMPLETE, f_varint(1, 1 if getattr(self.args, "auth_fail", False) else 0), enc=False)
 
     def handle(self, ch, flags, msg):
         if ch == CH_EXLAP and not flags & F_CONTROL:
@@ -573,6 +574,8 @@ def main():
                          "connections that do not answer Init within 5 s (like a MIB2 Standard)")
     ap.add_argument("--exlap", choices=["raw", "prefixed", "silent"],
                     help="offer a VW ExLAP vendor channel with a fake ExLAP server (silent: no beacons)")
+    ap.add_argument("--auth-fail", action="store_true",
+                    help="answer the TLS handshake with a failed AUTH_COMPLETE (certificate refused)")
     ap.add_argument("--exlap-set", action="append", default=[],
                     help='ExLAP value: URL=XML, e.g. outsideTemperature=\'<Abs name="temperature" val="1.5"/>\' (repeatable), or @FILE with one per line')
     ap.add_argument("--gear-at", action="append", default=[],

@@ -363,6 +363,7 @@ void Session::handleControl(quint16 id, const QByteArray &payload)
         }
         pb::Reader r(payload);
         if (r.number(1) != 0 || !m_crypto.handshakeDone()) {
+            if (r.number(1) != 0) emit authRefused();
             fail(QStringLiteral("Authentifizierung abgelehnt"));
             return;
         }

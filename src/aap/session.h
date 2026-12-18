@@ -115,6 +115,8 @@ signals:
     // An audio channel finished its setup (streamType: 1 guidance, 2 system, 3 media).
     void audioReady(int streamType);
     void closed(const QString &reason);
+    // The car answered AUTH_COMPLETE with an error (it refuses our certificate).
+    void authRefused();
     // No byte from the HU 5 s after the transport came up.
     void silent();
 

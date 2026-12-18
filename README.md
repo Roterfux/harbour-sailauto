@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.55.3 – Hinweis, wenn das Auto das Zertifikat ablehnt**: Lehnt das Auto
+die Anmeldung ab (fehlendes oder falsches `cert.pem`/`key.pem`), zeigt das
+Telefon eine Benachrichtigung mit Banner – „Zertifikat fehlt" oder
+„Zertifikat abgelehnt" – höchstens alle 10 Minuten, obwohl das Auto es alle
+paar Sekunden neu versucht. Auf der Startseite der App steht derselbe Hinweis
+in Rot, bis eine Anmeldung klappt. Auf dem Auto-Bildschirm geht das nicht:
+ohne Anmeldung zeigt das Auto kein Bild von SailAuto.
+
 **0.55.2 – Zertifikat auch aus Dokumente/SailAuto**: Fehlen `cert.pem` und
 `key.pem` im App-Ordner (`~/.local/share/org.roterfux/harbour-sailauto/`),
 nimmt SailAuto sie aus `~/Documents/SailAuto/`. Dieser Ordner bleibt beim

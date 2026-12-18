@@ -65,6 +65,7 @@ class Controller : public QObject
     Q_PROPERTY(QString certDir READ certDir CONSTANT)
     Q_PROPERTY(QString certBackupDir READ certBackupDir CONSTANT)
     Q_PROPERTY(bool customCert READ customCert NOTIFY listeningChanged)
+    Q_PROPERTY(QString certWarning READ certWarning NOTIFY certWarningChanged)
     Q_PROPERTY(QStringList logLines READ logLines NOTIFY logChanged)
     Q_PROPERTY(double fps READ fps NOTIFY statsChanged)
     Q_PROPERTY(double kbps READ kbps NOTIFY statsChanged)
@@ -193,6 +194,7 @@ signals:
     void tripsChanged();
     void serviceTested(const QString &key, bool ok, const QString &text);
     void listeningChanged();
+    void certWarningChanged();
     void statusChanged();
     void logChanged();
     void statsChanged();
@@ -498,6 +500,11 @@ private:
     QQueue<Packet> m_queue;
 
     int m_port = 5277;
+    QString certWarning() const { return m_certWarning; }
+    void certRejected();                           // car refused the authentication
+    void notifyPhone(const QString &summary, const QString &body);
+    QString m_certWarning;                         // shown on the phone page
+    qint64 m_certNotifiedMs = 0;
     QString m_certDir;
     QString m_certBackupDir; // second place for cert.pem/key.pem (Documents/SailAuto)
     QString m_status;

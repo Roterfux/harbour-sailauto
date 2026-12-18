@@ -845,6 +845,43 @@ QString Controller::certSourceDir() const
     return m_certDir; // none: self-signed developer certificate
 }
 
+// The car only accepts a phone certificate signed for Android Auto. Without
+// one (or with one it refuses) it ends the session right after TLS, before
+// any picture - so say it on the phone: banner + line on the main page.
+void Controller::certRejected()
+{
+    const bool own = customCert();
+    const QString summary = own ? QStringLiteral("SailAuto: Zertifikat abgelehnt")
+                                : QStringLiteral("SailAuto: Zertifikat fehlt");
+    const QString body = own
+        ? QStringLiteral("Das Auto lehnt cert.pem/key.pem ab (abgelaufen oder falsch?).")
+        : QStringLiteral("cert.pem und key.pem nach Dokumente/SailAuto kopieren, dann neu verbinden.");
+    if (m_certWarning != body) {
+        m_certWarning = body;
+        emit certWarningChanged();
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_certNotifiedMs && now - m_certNotifiedMs < 10 * 60 * 1000) return; // the car retries every few s
+    m_certNotifiedMs = now;
+    notifyPhone(summary, body);
+    appendLog(QStringLiteral("Hinweis am Telefon: ") + summary);
+}
+
+// Sailfish notification with a popup banner (lipstick shows the preview hints)
+void Controller::notifyPhone(const QString &summary, const QString &body)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
+                                                    QStringLiteral("/org/freedesktop/Notifications"),
+                                                    QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+    QVariantMap hints;
+    hints.insert(QStringLiteral("x-nemo-preview-summary"), summary);
+    hints.insert(QStringLiteral("x-nemo-preview-body"), body);
+    hints.insert(QStringLiteral("urgency"), QVariant::fromValue<uchar>(2));
+    m << QStringLiteral("SailAuto") << uint(0) << QStringLiteral("icon-lock-warning") << summary << body << QStringList()
+      << hints << int(-1);
+    QDBusConnection::sessionBus().asyncCall(m);
+}
+
 bool Controller::customCert() const
 {
     return hasCert(certSourceDir());
@@ -2547,6 +2584,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
         else if (!m_carNightTimer.isActive()) m_carNightTimer.start(n ? 10000 : 30000);
     });
     connect(m_session, &aap::Session::closed, this, &Controller::onSessionClosed);
+    connect(m_session, &aap::Session::authRefused, this, &Controller::certRejected);
     connect(m_session, &aap::Session::locationChanged, this, &Controller::onCarLocation);
     connect(m_session, &aap::Session::carSilent, this, [this]() { m_replugOnClose = true; });
     connect(m_session, &aap::Session::drivingStatusChanged, this, [this](int st) {
@@ -2656,7 +2694,14 @@ void Controller::onSessionState(aap::Session::State s)
     switch (s) {
     case aap::Session::Versioning: setStatus(QStringLiteral("Verbinde")); break;
     case aap::Session::Handshaking: setStatus(QStringLiteral("TLS-Handshake")); break;
-    case aap::Session::Discovering: setStatus(QStringLiteral("Dienste abfragen")); break;
+    case aap::Session::Discovering:
+        setStatus(QStringLiteral("Dienste abfragen"));
+        if (!m_certWarning.isEmpty()) { // authenticated: the certificate is fine now
+            m_certWarning.clear();
+            m_certNotifiedMs = 0;
+            emit certWarningChanged();
+        }
+        break;
     case aap::Session::OpeningChannels: setStatus(QStringLiteral("Kanäle öffnen")); break;
     case aap::Session::Streaming:
         setStatus(QStringLiteral("Verbunden"));
