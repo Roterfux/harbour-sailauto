@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.55.2 – Zertifikat auch aus Dokumente/SailAuto**: Fehlen `cert.pem` und
+`key.pem` im App-Ordner (`~/.local/share/org.roterfux/harbour-sailauto/`),
+nimmt SailAuto sie aus `~/Documents/SailAuto/`. Dieser Ordner bleibt beim
+Löschen der App-Daten erhalten und eignet sich als Sicherung. Das Protokoll
+sagt, woher das Zertifikat kommt, oder dass in beiden Ordnern keins liegt.
+
 **0.55.1 – USB-Umschaltung robuster**: Scheitert das Umschalten auf den
 Auto-Modus (USB-Zubehör) mittendrin, stellt SailAuto USB sofort wieder her
 und startet usb-moded neu – vorher blieb USB (Entwicklermodus, MTP) bis zum

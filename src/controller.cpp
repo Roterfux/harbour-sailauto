@@ -43,8 +43,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
     if (ok && envPort > 0) m_port = envPort;
 
     m_certDir = QString::fromLocal8Bit(qgetenv("SAILAUTO_CERT_DIR"));
-    if (m_certDir.isEmpty())
+    if (m_certDir.isEmpty()) {
         m_certDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        // Second place, used when the app folder has no certificate: survives
+        // clearing the app data and is easy to reach for a backup.
+        m_certBackupDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/SailAuto");
+    }
     QDir().mkpath(m_certDir);
 
     m_traceBase = QString::fromLocal8Bit(qgetenv("SAILAUTO_TRACE_DIR"));
@@ -829,9 +833,21 @@ Controller::~Controller()
     m_encoder.stop();
 }
 
+static bool hasCert(const QString &dir)
+{
+    return !dir.isEmpty() && QFile::exists(dir + QStringLiteral("/cert.pem")) && QFile::exists(dir + QStringLiteral("/key.pem"));
+}
+
+QString Controller::certSourceDir() const
+{
+    if (hasCert(m_certDir)) return m_certDir;
+    if (hasCert(m_certBackupDir)) return m_certBackupDir;
+    return m_certDir; // none: self-signed developer certificate
+}
+
 bool Controller::customCert() const
 {
-    return QFile::exists(m_certDir + QStringLiteral("/cert.pem")) && QFile::exists(m_certDir + QStringLiteral("/key.pem"));
+    return hasCert(certSourceDir());
 }
 
 QStringList Controller::addresses() const
@@ -2489,8 +2505,9 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     if (m_trace) appendLog(QStringLiteral("Diagnose-Aufzeichnung: ") + m_lastTraceDir);
     else appendLog(QStringLiteral("Diagnose-Aufzeichnung nicht möglich in ") + m_traceBase);
 
-    m_session = new aap::Session(io, m_certDir + QStringLiteral("/cert.pem"),
-                                 m_certDir + QStringLiteral("/key.pem"), this);
+    const QString certFrom = certSourceDir();
+    m_session = new aap::Session(io, certFrom + QStringLiteral("/cert.pem"),
+                                 certFrom + QStringLiteral("/key.pem"), this);
     connect(m_session, &aap::Session::log, this, &Controller::appendLog);
     // VW group cars: their own data channel (ExLAP: fuel, range, temperatures)
     m_session->setVendorWanted(linkOn("exlap"));
@@ -2620,7 +2637,11 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     appendLog(QStringLiteral("Bluetooth-Adresse Telefon: %1%2")
                   .arg(bt.isEmpty() ? QStringLiteral("unbekannt") : bt)
                   .arg(btWhy.isEmpty() ? QString() : QStringLiteral(" (") + btWhy + QLatin1Char(')')));
-    appendLog(QStringLiteral("Zertifikat: %1").arg(customCert() ? QStringLiteral("eigenes") : QStringLiteral("Entwickler (selbstsigniert)")));
+    if (customCert())
+        appendLog(QStringLiteral("Zertifikat: eigenes (%1)").arg(certSourceDir() == m_certDir ? QStringLiteral("App-Ordner")
+                                                                                                 : QStringLiteral("Dokumente/SailAuto")));
+    else
+        appendLog(QStringLiteral("Zertifikat: Entwickler (selbstsigniert) – kein cert.pem/key.pem im App-Ordner oder in Dokumente/SailAuto"));
 
     QString err;
     if (!m_session->start(&err)) {

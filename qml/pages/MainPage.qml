@@ -221,8 +221,11 @@ Page {
                 wrapMode: Text.Wrap
                 color: Theme.secondaryColor
                 font.pixelSize: Theme.fontSizeExtraSmall
-                text: qsTr("Eigenes Zertifikat: cert.pem und key.pem nach %1 kopieren und neu verbinden.")
-                      .arg(controller.certDir)
+                text: controller.certBackupDir.length > 0
+                      ? qsTr("Eigenes Zertifikat: cert.pem und key.pem nach %1 kopieren (oder als Sicherung nach %2) und neu verbinden.")
+                        .arg(controller.certDir).arg(controller.certBackupDir)
+                      : qsTr("Eigenes Zertifikat: cert.pem und key.pem nach %1 kopieren und neu verbinden.")
+                        .arg(controller.certDir)
             }
         }
         VerticalScrollDecorator {}

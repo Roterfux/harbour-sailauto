@@ -63,6 +63,7 @@ class Controller : public QObject
     Q_PROPERTY(QStringList addresses READ addresses NOTIFY listeningChanged)
     Q_PROPERTY(int port READ port CONSTANT)
     Q_PROPERTY(QString certDir READ certDir CONSTANT)
+    Q_PROPERTY(QString certBackupDir READ certBackupDir CONSTANT)
     Q_PROPERTY(bool customCert READ customCert NOTIFY listeningChanged)
     Q_PROPERTY(QStringList logLines READ logLines NOTIFY logChanged)
     Q_PROPERTY(double fps READ fps NOTIFY statsChanged)
@@ -182,6 +183,8 @@ public:
     int port() const { return m_port; }
     QString certDir() const { return m_certDir; }
     bool customCert() const;
+    QString certBackupDir() const { return m_certBackupDir; }
+    QString certSourceDir() const; // folder with cert.pem + key.pem, else m_certDir
     QStringList logLines() const { return m_log; }
     double fps() const { return m_fps; }
     double kbps() const { return m_kbps; }
@@ -496,6 +499,7 @@ private:
 
     int m_port = 5277;
     QString m_certDir;
+    QString m_certBackupDir; // second place for cert.pem/key.pem (Documents/SailAuto)
     QString m_status;
     QStringList m_log;
     // Every line also goes to a file per app start (~/Documents/SailAuto/Protokolle)
