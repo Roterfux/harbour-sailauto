@@ -147,6 +147,7 @@ bool CarScreen::subLevel() const
     case Phone: return m_phoneDetail >= 0;
     case NotesPage: return m_noteOpen >= 0;
     case VideoPage: return m_videoKb || m_videoView == 1 || m_videoInList;
+    case GamesPage: return m_games.game() != MiniGames::Menu;
     default: return false;
     }
 }
@@ -159,6 +160,7 @@ QString CarScreen::subTitle() const
     if (m_page == Music) return m_musicKb ? QStringLiteral("Suche") : QStringLiteral("Liste");
     if (m_page == Phone) return m_contacts.value(m_phoneDetail).name;
     if (m_page == VideoPage) return m_videoKb ? m_kbHint : m_videoView == 1 ? m_videoState.title : m_videoListTitle;
+    if (m_page == GamesPage) return m_games.title();
     if (m_page == NotesPage) return m_noteReplying ? QStringLiteral("Schnellantwort") : QStringLiteral("Benachrichtigung");
     return QString();
 }
@@ -2373,6 +2375,15 @@ void CarScreen::touch(int action, int x, int y)
         if (action == 1) m_railBlocked = 0;
         return;
     }
+    // the games get the whole touch (press, drags, release) when it starts on them
+    if (action == 0 && m_page == GamesPage && m_body.contains(m_touch) && !(!m_subBack.isNull() && m_subBack.contains(m_touch)))
+        m_gameTouch = true;
+    if (m_gameTouch) {
+        if (action == 0) m_lastPress.start();
+        m_games.touch(action, m_touch);
+        if (action == 1) m_gameTouch = false;
+        return;
+    }
     if (action == 0) { // press
         m_lastPress.start();
         m_pressClock.start();
@@ -2494,6 +2505,8 @@ void CarScreen::touch(int action, int x, int y)
                 if (m_videoKb) m_videoKb = false;
                 else if (m_videoView == 1) { m_videoView = 0; m_videoPick = false; emit videoCommand(QStringLiteral("pause")); }
                 else { m_videoInList = false; m_videoLoading = true; emit videoCommand(QStringLiteral("lists")); }
+            } else if (m_page == GamesPage && m_games.game() != MiniGames::Menu) {
+                m_games.back();
             } else if (m_page == NotesPage && m_noteOpen >= 0) {
                 if (m_noteReplying) m_noteReplying = false; // replies -> the note -> the list
                 else m_noteOpen = -1;
@@ -3389,6 +3402,10 @@ void CarScreen::drawPage(QPainter &p)
         break;
     case VideoPage:
         drawVideoPage(p, body);
+        break;
+    case GamesPage:
+        m_games.setPaused(!m_parked);
+        m_games.paint(p, body, MiniGames::Colors{c.bg, c.panel, c.panelPressed, c.text, c.dim, c.accent}, bar);
         break;
     case Info: {
         // Tabs: Info | Einstellungen

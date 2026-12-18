@@ -72,6 +72,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_mpris, &MprisClient::log, this, &Controller::appendLog);
     pushAppsToScreen();
     connect(&m_apps, &AppCatalog::selectionChanged, this, &Controller::pushAppsToScreen);
+    connect(m_screen.games(), &MiniGames::beep, this, [this](int count, double hz) { warnBeep(count, hz); });
+    connect(m_screen.games(), &MiniGames::log, this, &Controller::appendLog);
     connect(&m_screen, &CarScreen::launchApp, this, [this](const QString &id) {
         if (id == QLatin1String("sailauto:fuel")) { // own app: fuel stations around
             m_screen.openFuel();
@@ -83,6 +85,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
         }
         if (id == QLatin1String("sailauto:notes")) { // own app: notification history
             m_screen.openNotes();
+            return;
+        }
+        if (id == QLatin1String("sailauto:games")) { // own app: mini games (parked)
+            m_screen.openGames();
             return;
         }
         if (id == QLatin1String("sailauto:weather")) { // own app: weather in detail
@@ -1261,6 +1267,25 @@ void Controller::pushAppsToScreen()
         drawMdiIcon(ip, QRectF(18, 18, 60, 60), QStringLiteral("bell"), Qt::white);
         ip.end();
         list.append({QStringLiteral("sailauto:notes"), QStringLiteral("Nachrichten"), icon, false});
+    }
+    { // ... and the mini games (parked only)
+        QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::transparent);
+        QPainter ip(&icon);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(QColor(30, 150, 110));
+        ip.drawRoundedRect(QRectF(0, 0, 96, 96), 22, 22);
+        ip.setPen(QPen(Qt::white, 6, Qt::SolidLine, Qt::RoundCap));
+        ip.setBrush(Qt::NoBrush);
+        ip.drawRoundedRect(QRectF(18, 18, 60, 60), 6, 6);
+        ip.drawLine(QPointF(38, 18), QPointF(38, 58));
+        ip.drawLine(QPointF(58, 78), QPointF(58, 38));
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(QColor(255, 205, 60));
+        ip.drawEllipse(QPointF(28, 68), 7, 7);
+        ip.end();
+        list.append({QStringLiteral("sailauto:games"), QStringLiteral("Spiele"), icon, false});
     }
     if (Services::enabled(Services::Video)) { // ... and the video test
         QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
@@ -2565,6 +2590,10 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
         m_staticTicks = 0;
     });
     connect(m_session, &aap::Session::key, this, &Controller::onCarKey);
+    connect(m_session, &aap::Session::rotary, this, [this](int, int delta) {
+        m_screen.rotary(delta);
+        m_staticTicks = 0;
+    });
     // The car may finish the media channel setup after the video started.
     connect(m_session, &aap::Session::audioReady, this, [this](int type) {
         if (type == 3 && m_encoder.running()) startRouter();

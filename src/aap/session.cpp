@@ -758,8 +758,10 @@ void Session::handleInput(quint16 id, const QByteArray &payload)
     if (r.has(6)) { // RelativeInputEvents (rotary knob)
         for (const pb::Value &rv : pb::Reader(r.bytes(6)).all(1)) {
             pb::Reader e(rv.bytes);
-            emit log(QStringLiteral("Drehregler %1: %2").arg(keyName(static_cast<int>(e.number(1))))
-                         .arg(static_cast<qint64>(static_cast<qint32>(e.number(2)))));
+            const int code = static_cast<int>(e.number(1));
+            const int delta = static_cast<qint32>(e.number(2));
+            emit log(QStringLiteral("Drehregler %1: %2").arg(keyName(code)).arg(delta));
+            emit rotary(code, delta);
         }
     }
     if (!r.has(3)) return;

@@ -55,6 +55,7 @@ desktop {
 }
 
 HEADERS += \
+    src/games/minigames.h \
     src/trips/triplog.h \
     src/car/exlap.h \
     src/nav/fuelprices.h \
@@ -102,6 +103,7 @@ HEADERS += \
     src/controller.h
 
 SOURCES += \
+    src/games/minigames.cpp \
     src/trips/triplog.cpp \
     src/car/exlap.cpp \
     src/nav/fuelprices.cpp \

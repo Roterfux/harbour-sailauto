@@ -194,6 +194,8 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.58.0 – Spiele im Stand**: Neue App „Spiele“ (Apps-Seite) mit zwei ruhigen Spielen, nur im Stand (Parkstellung oder Fahrstatus „steht“); beim Losfahren pausiert das Spiel. *Kugel-Labyrinth*: Finger auf das Brett legen und ziehen – wie ein Joystick kippt das Brett, die Kugel rollt langsam ins Loch unten rechts; Zeit und Bestzeit. *Tresor knacken*: Drehscheibe mit dem Finger im Kreis drehen (oder mit dem Drehregler, falls das Auto ihn meldet), drei Zahlen abwechselnd rechts/links herum finden; bleibt die Scheibe kurz auf der richtigen Zahl stehen, klickt es im Lautsprecher und das Licht in der Mitte leuchtet (das Licht kommt ohne Verzögerung, der Ton etwas später). Bestzeiten werden gespeichert. Simulator: `--tap x,y>x2,y2~s:halten@t` (Ziehen), `--circle`, `--rotary`.
+
 **0.57.0 – Kippen nach Tempo, ruhigere 3D-Gebäude**: Die Karte kippt jetzt
 je nach Tempo, gleitend wie das Zoomen: bis 20 km/h flach (wie vor 0.56),
 ab 80 km/h stark (weit voraus), dazwischen stufenlos. Die 3D-Gebäude haben

@@ -547,15 +547,35 @@ class HeadUnit:
         time.sleep(0.05)
         ev(0, 0)
 
-    def tap(self, x, y, drag_to=None):
+    def tap(self, x, y, drag_to=None, dur=0.25, hold=0.0):
         self.touch(0, x, y)
         time.sleep(0.1)
         if drag_to:
-            for i in range(1, 6):
-                self.touch(2, x + (drag_to[0] - x) * i // 5, y + (drag_to[1] - y) * i // 5)
+            n = max(5, int(dur / 0.05))
+            for i in range(1, n + 1):
+                self.touch(2, x + (drag_to[0] - x) * i // n, y + (drag_to[1] - y) * i // n)
                 time.sleep(0.05)
             x, y = drag_to
+        t0 = time.time()
+        while time.time() - t0 < hold:  # keep the finger there (moves keep the touch alive)
+            self.touch(2, x, y)
+            time.sleep(0.1)
         self.touch(1, x, y)
+
+    def circle(self, cx, cy, r, deg, dur):
+        """Finger on a circle from the top, deg degrees (> 0 clockwise), then let go."""
+        import math
+        pt = lambda a: (int(cx + r * math.sin(math.radians(a))), int(cy - r * math.cos(math.radians(a))))
+        self.touch(0, *pt(0))
+        n = max(5, int(dur / 0.05))
+        for i in range(1, n + 1):
+            self.touch(2, *pt(deg * i / n))
+            time.sleep(0.05)
+        self.touch(1, *pt(deg))
+
+    def rotary(self, delta):
+        ev = f_varint(1, 65536) + f_varint(2, delta & 0xffffffffffffffff)
+        self.send(self.ch_input, INPUT_EVENT, f_varint(1, int(time.time() * 1e6)) + f_bytes(6, f_bytes(1, ev)))
 
 
 def main():
@@ -600,7 +620,11 @@ def main():
     ap.add_argument("--discovery", help="replay a ServiceDiscoveryResponse recorded by SailAuto "
                     "(discovery.bin from ~/Documents/SailAuto/<session>/) instead of the built-in one")
     ap.add_argument("--tap", action="append", default=[],
-                    help="x,y[@seconds] tap on the 800x480 car screen, e.g. 300,250@3")
+                    help="x,y[@seconds] tap on the 800x480 car screen, e.g. 300,250@3; "
+                    "drag: x,y>x2,y2[~seconds moving[:seconds held]]@at")
+    ap.add_argument("--circle", action="append", default=[],
+                    help="cx,cy,r,deg~seconds@at: finger turns deg degrees (> 0 clockwise) on a circle from the top")
+    ap.add_argument("--rotary", action="append", default=[], help="delta@seconds: rotary knob steps (> 0 clockwise)")
     args = ap.parse_args()
 
     hu = HeadUnit(args)
@@ -608,8 +632,23 @@ def main():
     taps = []
     for t in args.tap:
         pos, _, at = t.partition("@")
+        if ">" in pos:
+            a, _, b = pos.partition(">")
+            b, _, timing = b.partition("~")
+            dur, _, hold = timing.partition(":")
+            taps.append((float(at or 3), "drag", (tuple(int(v) for v in a.split(",")), tuple(int(v) for v in b.split(",")),
+                                                  float(dur or 0.25), float(hold or 0))))
+            continue
         x, y = (int(v) for v in pos.split(","))
         taps.append((float(at or 3), x, y))
+    for c in args.circle:
+        pos, _, at = c.partition("@")
+        pos, _, dur = pos.partition("~")
+        cx, cy, r, deg = (float(v) for v in pos.split(","))
+        taps.append((float(at or 3), "circle", (cx, cy, r, deg, float(dur or 1))))
+    for ro in args.rotary:
+        d, _, at = ro.partition("@")
+        taps.append((float(at or 3), "rotary", int(d)))
     if args.sound_test:
         taps += [(2.0, 300, 250), (3.0, 400, 330)]   # open Musik, press Play
     for k in args.key:
@@ -643,6 +682,15 @@ def main():
             elif x == "key":
                 hu.log("key", *y)
                 hu.key(*y)
+            elif x == "drag":
+                hu.log("drag", *y)
+                hu.tap(*y[0], drag_to=y[1], dur=y[2], hold=y[3])
+            elif x == "circle":
+                hu.log("circle", *y)
+                hu.circle(*y)
+            elif x == "rotary":
+                hu.log("rotary", y)
+                hu.rotary(y)
             else:
                 hu.log("tap", x, y)
                 hu.tap(x, y)

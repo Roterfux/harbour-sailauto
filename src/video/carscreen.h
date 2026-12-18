@@ -21,6 +21,7 @@
 #include "../media/piped.h"
 #include "../phone/callmonitor.h"
 #include "../phone/phonebook.h"
+#include "../games/minigames.h"
 
 class CarScreen : public QObject
 {
@@ -106,6 +107,10 @@ public:
     void setWeather(const WeatherData &w) { m_weather = w; if (w.warnings.isEmpty()) m_wxWarnOpen = false; }
     void setRouteWeather(const RouteWeather &r) { m_routeWx = r; }
     void openWeather(int tab = 0); // the weather app, at that tab
+    // Mini games (parked only)
+    void openGames() { m_page = GamesPage; m_games.back(); }
+    void rotary(int delta) { if (m_page == GamesPage) m_games.rotary(delta); }
+    MiniGames *games() { return &m_games; }
     // Destination search results (searching = still waiting; note = shown when empty)
     void setSearchResults(const QVector<GeoResult> &r, bool searching, const QString &note)
     { m_results = r; m_searching = searching; m_resultNote = note; m_resultPage = 0; }
@@ -188,7 +193,7 @@ signals:
     void settingPicked(const QString &key, const QVariant &value); // Info page, tab Einstellungen
 
 public:
-    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage, VideoPage };
+    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage, VideoPage, GamesPage };
 
 private:
     struct Tile { QRect rect; Page page; QString title; QString glyph; };
@@ -306,6 +311,8 @@ private:
     QVector<QPair<QString, QString>> m_favorites;
     bool m_navSearchSent = false;
     MapView *m_map = nullptr;
+    MiniGames m_games;
+    bool m_gameTouch = false; // this touch went down on the game
     bool m_navChoosing = false;  // map on: destination choice shown instead of the map
     void drawNavOnMap(QPainter &p, const QRect &body);
     void drawMiniPlayer(QPainter &p, const QRect &r);      // on the map: song + buttons

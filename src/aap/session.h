@@ -95,6 +95,8 @@ signals:
     void touch(int action, int x, int y);
     // Hardware key from the car (Android keycodes, e.g. 85 play/pause, 87 next, 88 previous).
     void key(int code, bool pressed, bool longPress);
+    // Rotary knob turned (RelativeInputEvent): steps, > 0 clockwise
+    void rotary(int code, int delta);
     void nightModeChanged(bool night);
     void drivingStatusChanged(int status);
     // Car GPS (sensor LOCATION): degrees, accuracy in m (-1 unknown)
