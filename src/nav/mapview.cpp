@@ -1098,10 +1098,11 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     const double zs = qBound(0.8, std::pow(2.0, m_zoomF - cz), 2.5);
 
     // Ground (car-centred, heading up, pixels) -> screen trapezoid (tilted view)
-    // Gentle tilt: far edge only a bit narrower than the near edge.
-    const double ahead = 740 / zs, behind = 90 / zs, half = 510 / zs; // small "behind" puts the car low on screen
+    // Tilt: the far edge clearly narrower than the near edge, so more road
+    // ahead fits on screen (the 7x7 tile canvas still reaches the far corners).
+    const double ahead = 830 / zs, behind = 90 / zs, half = 470 / zs; // small "behind" puts the car low on screen
     const QPolygonF ground({QPointF(-half, -ahead), QPointF(half, -ahead), QPointF(half, behind), QPointF(-half, behind)});
-    const QPolygonF screen({QPointF(w * 0.5 - w * 0.85, horizon), QPointF(w * 0.5 + w * 0.85, horizon),
+    const QPolygonF screen({QPointF(w * 0.5 - w * 0.62, horizon), QPointF(w * 0.5 + w * 0.62, horizon),
                             QPointF(w * 0.5 + w * 1.25, h * 1.02), QPointF(w * 0.5 - w * 1.25, h * 1.02)});
     QTransform proj;
     if (!QTransform::quadToQuad(ground, screen, proj)) return;

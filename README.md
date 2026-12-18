@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.56.0 – Kleinerer Player, Karte stärker gekippt**: Der Player auf der
+Karte zeigt nur noch das Cover (mit dünnem Fortschrittsbalken) und
+Play/Pause – etwa ein Drittel der bisherigen Fläche. Cover antippen öffnet
+die Musik-Seite. Die Karte ist stärker gekippt: Die Straße voraus ist weiter
+zu sehen.
+
 **0.55.3 – Hinweis, wenn das Auto das Zertifikat ablehnt**: Lehnt das Auto
 die Anmeldung ab (fehlendes oder falsches `cert.pem`/`key.pem`), zeigt das
 Telefon eine Benachrichtigung mit Banner – „Zertifikat fehlt" oder

@@ -1017,7 +1017,7 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
     const QRect area = m_area;
     const int pad = padding();
     // Song + buttons bottom right (the speed box is bottom left, the credits below)
-    const int mh = bar * 2, mw = qMin(area.width() * 38 / 100, bar * 9 / 2); // two rows, clear of the car
+    const int mh = bar * 11 / 10, mw = mh * 2 - 4; // cover + play/pause only: small, clear of the car
     const QRect miniRect(area.right() - pad - mw + 1, area.bottom() - pad - mh - bar / 4, mw, mh);
     m_miniPlayerShown = miniPlayerWanted();
     {
@@ -1171,7 +1171,7 @@ bool CarScreen::miniPlayerWanted() const
     return m_hasPlayer && !m_title.isEmpty() && !m_navChoosing;
 }
 
-// Compact player on the map, two rows: cover + title/artist, then previous / play / next
+// Compact player on the map: cover (tap: music page) and play/pause, nothing else
 void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
 {
     const Palette c = (lightUi() ? lightPalette() : palette(m_night));
@@ -1180,11 +1180,11 @@ void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
     p.setPen(Qt::NoPen);
     p.setBrush(card);
     p.drawRoundedRect(r, 14, 14);
-    const int rowH = r.height() * 47 / 100;
-    const QRect cover(r.left() + 8, r.top() + 8, rowH - 8, rowH - 8);
+    const int in = 6;
+    const QRect cover(r.left() + in, r.top() + in, r.height() - 2 * in, r.height() - 2 * in);
     {
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(cover), 8, 8);
+        clip.addRoundedRect(QRectF(cover), 9, 9);
         p.save();
         p.setClipPath(clip);
         if (!m_art.isNull()) {
@@ -1194,52 +1194,25 @@ void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
             drawMdi(p, QRectF(cover).adjusted(cover.width() / 4.0, cover.width() / 4.0, -cover.width() / 4.0, -cover.width() / 4.0),
                     QStringLiteral("music"), c.accent);
         }
+        // progress as a thin bar along the cover's bottom edge
+        if (m_lenMs > 0) {
+            qint64 pos = m_posMs + (m_mediaPlaying && m_posClock.isValid() ? m_posClock.elapsed() : 0);
+            pos = qBound<qint64>(0, pos, m_lenMs);
+            p.fillRect(QRect(cover.left(), cover.bottom() - 3, cover.width(), 4), QColor(0, 0, 0, 120));
+            p.fillRect(QRect(cover.left(), cover.bottom() - 3, int(cover.width() * pos / m_lenMs), 4), c.accent);
+        }
         p.restore();
     }
-    // title / artist; tapping the upper row opens the music page
-    const QRect tr(cover.right() + 10, cover.top(), r.right() - cover.right() - 18, cover.height());
-    m_navButtons.append({QRect(r.left(), r.top(), r.width(), rowH + 4), QStringLiteral("openmusic"), QString()});
-    QFont f = p.font();
-    f.setPixelSize(qMax(12, rowH * 30 / 100));
-    f.setBold(true);
-    p.setFont(f);
-    p.setPen(c.text);
-    drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter, m_title);
-    f.setPixelSize(qMax(10, rowH * 23 / 100));
-    f.setBold(false);
-    p.setFont(f);
-    p.setPen(c.dim);
-    drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 11 / 20, tr.width(), tr.height() * 9 / 20), Qt::AlignLeft | Qt::AlignVCenter,
-            m_artist.isEmpty() ? m_player : m_artist);
-    // progress line between the rows
-    const QRect line(r.left() + 10, cover.bottom() + 7, r.width() - 20, 3);
-    if (m_lenMs > 0) {
-        qint64 pos = m_posMs + (m_mediaPlaying && m_posClock.isValid() ? m_posClock.elapsed() : 0);
-        pos = qBound<qint64>(0, pos, m_lenMs);
-        p.setPen(Qt::NoPen);
-        p.setBrush(c.panel);
-        p.drawRoundedRect(line, 1.5, 1.5);
-        p.setBrush(c.accent);
-        p.drawRoundedRect(QRect(line.left(), line.top(), int(line.width() * pos / m_lenMs), line.height()), 1.5, 1.5);
-    }
-    // buttons: previous, play/pause (accent), next, spread over the width
-    const int top = line.bottom() + 5, bs = qMin(r.bottom() - 6 - top, r.width() / 4);
-    const int cy = (top + r.bottom() - 4) / 2;
-    const int step = r.width() / 3;
-    const char *icons[] = {"previous", nullptr, "next"};
-    const char *kinds[] = {"media:previous", "media:playpause", "media:next"};
-    for (int k = 0; k < 3; ++k) {
-        const int cx = r.left() + step * k + step / 2;
-        const QRect br(cx - bs / 2, cy - bs / 2, bs, bs);
-        const bool accent = k == 1;
-        p.setPen(Qt::NoPen);
-        p.setBrush(accent ? c.accent : c.panel);
-        p.drawEllipse(br);
-        const double m = bs * 0.27;
-        const QString icon = icons[k] ? QString::fromLatin1(icons[k]) : (m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"));
-        drawMdi(p, QRectF(br).adjusted(m, m, -m, -m), icon, accent ? c.bg : c.text);
-        m_navButtons.append({QRect(r.left() + step * k, top - 2, step, r.bottom() - top + 2), QString::fromLatin1(kinds[k]), QString()});
-    }
+    m_navButtons.append({QRect(r.left(), r.top(), cover.right() - r.left() + in / 2, r.height()), QStringLiteral("openmusic"), QString()});
+    const int bs = r.height() - 2 * in - 6;
+    const QRect play(r.right() - in - bs - 2, r.center().y() - bs / 2, bs, bs);
+    p.setPen(Qt::NoPen);
+    p.setBrush(c.accent);
+    p.drawEllipse(play);
+    const double m = bs * 0.27;
+    drawMdi(p, QRectF(play).adjusted(m, m, -m, -m), m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), c.bg);
+    m_navButtons.append({QRect(cover.right() + in / 2, r.top(), r.right() - cover.right() - in / 2 + 1, r.height()),
+                         QStringLiteral("media:playpause"), QString()});
 }
 
 // Next turn on the music page: maneuver, distance, street | arrival. Tap: map.
