@@ -68,6 +68,8 @@ signals:
     void log(const QString &line);
     void changed(); // a known value changed
     void radioChanged();
+    // Sound_Volume from the car: which source the volume knob controls now, its level
+    void soundVolume(const QString &source, int volume, bool muted);
 
 private:
     enum St { Pending, WaitConn, WaitInit, Caps, Challenge, AuthResult, Directory, Ready, Failed };

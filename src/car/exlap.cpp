@@ -415,7 +415,8 @@ void Exlap::feed(int idx, const QString &innerRaw)
             const bool fast = u == QLatin1String("longitudinalAcceleration") || u == QLatin1String("lateralAcceleration")
                               || u == QLatin1String("acceleratorKickDown") || u == QLatin1String("currentConsumptionPrimary")
                               || u == QLatin1String("acceleratorPosition") || u == QLatin1String("recommendedGear")
-                              || u == QLatin1String("currentGear");
+                              || u == QLatin1String("currentGear")
+                              || u == QLatin1String("Sound_Volume"); // short source switches (announcements) for the log
             const bool instant = u == QLatin1String("System_ProximityRecognition"); // a hand: at once (rare events)
             request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u))
                              .arg(instant ? 100 : fast ? 500 : kIvalMs));
@@ -522,6 +523,9 @@ void Exlap::handleDat(const QString &xml)
     }
     if (!m_seenUrls.contains(url)) m_seenUrls.insert(url);
     if (url == QLatin1String("Radio_Text")) radioText(vals.value(QStringLiteral("Text")));
+    if (url == QLatin1String("Sound_Volume"))
+        emit soundVolume(vals.value(QStringLiteral("Source")), vals.value(QStringLiteral("Volume"), QStringLiteral("-1")).toInt(),
+                         vals.value(QStringLiteral("EntertainmentMuted")) == QLatin1String("true"));
     if (url == QLatin1String("Sound_Volume") && vals.value(QStringLiteral("Source")) == QLatin1String("Entertainment")) {
         const int v = vals.value(QStringLiteral("Volume"), QStringLiteral("-1")).toInt();
         const bool mute = vals.value(QStringLiteral("EntertainmentMuted")) == QLatin1String("true");

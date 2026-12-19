@@ -274,6 +274,31 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
     connect(&m_exlap, &Exlap::radioChanged, this, &Controller::pushCarRadio);
+    // Diagnosis "volume keys do not always work": every change of the car's volume
+    // (level or the source the knob controls) with what SailAuto does at that moment
+    connect(&m_exlap, &Exlap::soundVolume, this, [this](const QString &source, int volume, bool muted) {
+        static const char *focusNames[] = {"keiner", "GAIN", "GAIN_TRANSIENT", "LOSS", "LOSS_CAN_DUCK",
+                                           "LOSS_TRANSIENT", "GAIN_MEDIA_ONLY", "GUIDANCE_ONLY"};
+        auto ago = [](const QElapsedTimer &t) {
+            return t.isValid() ? QStringLiteral("vor %1 s").arg(t.elapsed() / 1000) : QStringLiteral("nie");
+        };
+        QStringList now;
+        now << (m_carAudioOn ? QStringLiteral("Ton zum Auto an") : QStringLiteral("Ton zum Auto aus"));
+        now << (m_mpris.playing() ? QStringLiteral("Musik läuft") : QStringLiteral("keine Musik"));
+        if (m_beeper.running()) now << QStringLiteral("Piepton läuft");
+        else now << QStringLiteral("Piepton %1").arg(ago(m_lastBeepClock));
+        if (m_audioTest.running()) now << QStringLiteral("Tontest läuft");
+        if (callBlocksAudio()) now << QStringLiteral("Anruf");
+        now << QStringLiteral("Fokus %1%2 %3").arg(QLatin1String(m_lastFocus >= 0 && m_lastFocus <= 7 ? focusNames[m_lastFocus] : "?"),
+                                                   m_lastFocusUnsolicited ? QStringLiteral(" (vom Auto)") : QString(), ago(m_lastFocusClock));
+        const bool switched = !m_volSource.isEmpty() && source != m_volSource;
+        appendLog(QStringLiteral("Lautstärke im Auto: %1 %2%3%4 – SailAuto: %5")
+                      .arg(source.isEmpty() ? QStringLiteral("?") : source).arg(volume)
+                      .arg(muted ? QStringLiteral(" stumm") : QString(),
+                           switched ? QStringLiteral(" (Drehrad regelt jetzt %1 statt %2)").arg(source, m_volSource) : QString(),
+                           now.join(QStringLiteral(", "))));
+        m_volSource = source;
+    });
     connect(&m_screen, &CarScreen::carRadioCommand, this, [this](const QString &cmd) {
         const QString url = carRadioUrl(cmd);
         if (url.isEmpty() || !m_exlap.call(url))
@@ -2693,6 +2718,9 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
             stopCarAudio(QStringLiteral("Auto nimmt Audio-Fokus weg"), st == 3);
     });
     connect(m_session, &aap::Session::audioFocusNotified, this, [this](int st, bool unsolicited) {
+        m_lastFocus = st;
+        m_lastFocusUnsolicited = unsolicited;
+        m_lastFocusClock.start();
         // Only the car's own decisions (radio, its announcements, ...), not its
         // answers to our requests. 3 LOSS, 5 LOSS_TRANSIENT (comes back),
         // 4 LOSS_TRANSIENT_CAN_DUCK: keep playing quieter.
@@ -3468,6 +3496,7 @@ void Controller::fuelLogged(double litres, double odo, double price, const QStri
 void Controller::warnBeep(int count, double hz)
 {
     if (!m_session || m_audioTest.running() || m_beeper.running() || callBlocksAudio()) return;
+    m_lastBeepClock.start();
     QString err;
     if (!m_beeper.beep(m_session, count, hz, m_carAudioOn ? 1 /*GAIN: media back*/ : 0, &err))
         appendLog(QStringLiteral("Piepton nicht möglich: ") + err);

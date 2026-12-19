@@ -466,6 +466,11 @@ private:
     void restartRouterAfterCall(int attempt);
     int m_pausedForFocus = 0;      // focus state that made us pause (5 = transient)
     QElapsedTimer m_pausedForFocusClock;
+    // volume diagnosis: last audio focus from the car, last beep
+    int m_lastFocus = 0;
+    bool m_lastFocusUnsolicited = false;
+    QElapsedTimer m_lastFocusClock, m_lastBeepClock;
+    QString m_volSource;
     void syncRouterForCall();
     bool m_notifyToCar = true;
     int m_drivingStatus = -1;
