@@ -394,8 +394,22 @@ class HeadUnit:
                    "RSE_L-CA2000": "T53Facvq51jO8vQJrBNx3MqLWmPcHf/hkow7yLu7SuA==",
                    "RSE_3-DE1400": "KozPo8iE0j72pkbWXKcP0QihpxgML3Opp8fNJZ0wN24==",
                    "ML_74-125000": "Fo7arEpPhAgMMznzxRlV8B7eeZgNDIYQcy0Gr7Ad1Fg=="}
-    EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange", "Radio_Text"],
+    EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange", "Radio_Text", "Sound_Volume"],
                   "RSE_L-CA2000": ["vehicleSpeed", "totalRange"], "ML_74-125000": [], "Test_TB-105000": ["yawRate"]}
+
+    EXLAP_RADIO_FUNCS = ["Radio_StationNext", "Radio_StationPrevious", "Radio_SeekForward", "Radio_SeekBackward",
+                         "Sound_IncreaseVolume", "Sound_DecreaseVolume", "Sound_Mute", "Sound_Unmute"]
+    EXLAP_STATIONS = ["HITRADIO OE3", "ANTENNE STMK", "FM4", "RADIO STMK"]
+
+    def exlap_volume(self, sid):
+        v, m = getattr(self, "ex_vol", 5), getattr(self, "ex_mute", False)
+        self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Sound_Volume"><Abs name="Volume" val="%d"/>'
+                        '<Act name="EntertainmentMuted" val="%s"/><Enm name="Source" val="Entertainment"/></Dat></ExlapStatement>'
+                        % (sid, v, "true" if m else "false"))
+
+    def exlap_radio(self, sid):
+        name = self.EXLAP_STATIONS[getattr(self, "ex_station", 0) % len(self.EXLAP_STATIONS)]
+        self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Radio_Text"><Txt name="Text" val="%s"/></Dat></ExlapStatement>' % (sid, name))
 
     def exlap_send(self, xml):
         data = xml.encode()
@@ -427,8 +441,8 @@ class HeadUnit:
                     if url in self.ex_set:  # "a||b||c": the next one every 3 s
                         parts = self.ex_set[url].split("||")
                         body = parts[int(el / 3) % len(parts)]
-                    elif url == "Radio_Text":
-                        continue  # only with --exlap-set
+                    elif url in ("Radio_Text", "Sound_Volume"):
+                        continue  # only on change
                     elif url == "totalRange":
                         body = '<Abs name="range" val="%d"/><Txt name="unit" val="km"/>' % max(0, 95 - int(el * 2))
                     elif url == "tankLevelPrimary":
@@ -521,6 +535,7 @@ class HeadUnit:
                 urls = ["vehicleSpeed"]
             if st.get("user") == "RSE_3-DE1400":
                 urls = list(urls) + [u for u in self.ex_set if u not in urls]
+                extra += "".join('<Match url="%s" type="function"/>' % f for f in self.EXLAP_RADIO_FUNCS)
             rsp("<UrlList>\n  " + "\n  ".join('<Match url="%s"/>' % u for u in urls) + extra + "\n</UrlList>")
         elif body.startswith("<Subscribe"):
             url = re.search(r'url="([^"]+)"', body).group(1)
@@ -528,6 +543,32 @@ class HeadUnit:
                 self.errors.append("exlap url subscribed twice: " + url)
             self.ex_subs.append((sid, url))
             rsp()
+            if url == "Radio_Text" and url not in self.ex_set:
+                self.exlap_radio(sid)
+            if url == "Sound_Volume":
+                self.exlap_volume(sid)
+        elif body.startswith("<Interface"):
+            url = re.search(r'url="([^"]+)"', body).group(1)
+            rsp('<Function url="%s"><In/><Out/></Function>' % url)
+        elif body.startswith("<Call"):
+            url = re.search(r'url="([^"]+)"', body).group(1)
+            self.log("exlap call", url)
+            if url not in self.EXLAP_RADIO_FUNCS:
+                rsp(status="noSuchUrl")
+                return
+            rsp()
+            if url.startswith("Sound_"):
+                v = getattr(self, "ex_vol", 5)
+                self.ex_vol = min(30, v + 1) if url == "Sound_IncreaseVolume" else max(0, v - 1) if url == "Sound_DecreaseVolume" else v
+                self.ex_mute = url == "Sound_Mute" if url in ("Sound_Mute", "Sound_Unmute") else getattr(self, "ex_mute", False)
+                for s2, u in self.ex_subs:
+                    if u == "Sound_Volume":
+                        self.exlap_volume(s2)
+                return
+            self.ex_station = getattr(self, "ex_station", 0) + (1 if url.endswith(("Next", "Forward")) else -1)
+            for s2, u in self.ex_subs:
+                if u == "Radio_Text":
+                    self.exlap_radio(s2)
         else:
             rsp(status="syntaxError")
 

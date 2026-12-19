@@ -407,6 +407,7 @@ private:
     void refreshCarSettings();
     void refreshCarInfo();
     void pushCarRadio(); // car radio text -> music page
+    QString carRadioUrl(const QString &cmd) const;
     TuneBridgeSource m_tb;
     QVector<QueueItem> m_tbQueue;   // shown TuneBridge songs (playable ones)
     QString m_tbListName;

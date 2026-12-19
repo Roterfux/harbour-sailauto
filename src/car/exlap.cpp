@@ -103,6 +103,8 @@ void Exlap::attach(aap::Session *session)
     m_asked.clear();
     m_lastRaw.clear();
     m_seenUrls.clear();
+    m_functions.clear();
+    m_calls.clear();
     if (!m_radio.station.isEmpty() || !m_radio.title.isEmpty() || !m_radio.extra.isEmpty()) {
         m_radio = CarRadio();
         emit radioChanged();
@@ -320,6 +322,19 @@ void Exlap::feed(int idx, const QString &innerRaw)
         }
         return;
     }
+    if (!m_calls.isEmpty() && inner.contains(QLatin1String("<Rsp"))) { // answer to one of our commands
+        const int id = attr(inner, QStringLiteral("Rsp"), QStringLiteral("id")).toInt();
+        if (m_calls.contains(id)) {
+            const QString url = m_calls.take(id);
+            const QString st = attr(inner, QStringLiteral("Rsp"), QStringLiteral("status"));
+            const QString msg = attr(inner, QStringLiteral("Rsp"), QStringLiteral("msg"));
+            emit log(st.isEmpty() || st == QLatin1String("ok")
+                         ? QStringLiteral("ExLAP: Befehl %1 angenommen").arg(url)
+                         : QStringLiteral("ExLAP: Befehl %1 abgelehnt (%2%3)").arg(url, st, msg.isEmpty() ? QString() : QStringLiteral(": ") + msg.left(80)));
+            if (inner.contains(QLatin1String("<Dat "))) handleDat(inner);
+            return;
+        }
+    }
     if (inner.contains(QLatin1String("<Dat "))) { handleDat(inner); return; }
     if (s.st == Caps && !m_capsLogged) {
         m_capsLogged = true;
@@ -375,9 +390,11 @@ void Exlap::feed(int idx, const QString &innerRaw)
             const QString u = attr(m, QStringLiteral("Match"), QStringLiteral("url"));
             if (u.isEmpty()) continue;
             if (attr(m, QStringLiteral("Match"), QStringLiteral("type")) == QLatin1String("function")) {
-                ++functions; // commands, not data. For the car's own navigation (dashboard arrows):
-                // ask how they are called (read-only; the answer goes to the recording)
-                if (u.startsWith(QLatin1String("Nav_")) && !m_asked.contains(u)) {
+                ++functions; // commands, not data. For the car's own navigation (dashboard arrows)
+                // and the radio: ask how they are called (read-only; the answer goes to the recording)
+                if (!m_functions.contains(u)) m_functions.insert(u, idx);
+                if ((u.startsWith(QLatin1String("Nav_")) || u.startsWith(QLatin1String("Radio_"))
+                     || u.startsWith(QLatin1String("Sound_")) || u.startsWith(QLatin1String("Media_"))) && !m_asked.contains(u)) {
                     m_asked.insert(u);
                     request(idx, QStringLiteral("<Interface url=\"%1\"/>").arg(esc(u)));
                 }
@@ -461,6 +478,15 @@ void Exlap::radioText(const QString &raw)
         emit radioChanged();
 }
 
+bool Exlap::call(const QString &url)
+{
+    const int idx = m_functions.value(url, -1);
+    if (idx < 0 || idx >= m_sess.size() || m_sess[idx].st != Ready) return false;
+    m_calls.insert(request(idx, QStringLiteral("<Call url=\"%1\"/>").arg(esc(url))), url);
+    emit log(QStringLiteral("ExLAP: sende Befehl %1").arg(url));
+    return true;
+}
+
 Exlap::CarRadio Exlap::carRadio() const
 {
     CarRadio r = m_radio;
@@ -496,6 +522,26 @@ void Exlap::handleDat(const QString &xml)
     }
     if (!m_seenUrls.contains(url)) m_seenUrls.insert(url);
     if (url == QLatin1String("Radio_Text")) radioText(vals.value(QStringLiteral("Text")));
+    if (url == QLatin1String("Sound_Volume") && vals.value(QStringLiteral("Source")) == QLatin1String("Entertainment")) {
+        const int v = vals.value(QStringLiteral("Volume"), QStringLiteral("-1")).toInt();
+        const bool mute = vals.value(QStringLiteral("EntertainmentMuted")) == QLatin1String("true");
+        if (v != m_radio.volume || mute != m_radio.muted) {
+            m_radio.volume = v;
+            m_radio.muted = mute;
+            emit radioChanged();
+        }
+    }
+    if (url == QLatin1String("Sound_VolumeSetup")) { // <Elem> MinVolume, MaxVolume, Source per source
+        const QRegularExpression el(QStringLiteral("<Elem>(.*?)</Elem>"));
+        auto ei = el.globalMatch(xml);
+        while (ei.hasNext()) {
+            const QString e = ei.next().captured(1);
+            static const QRegularExpression mxRe(QStringLiteral("name=\"MaxVolume\" val=\"(\\d+)\""));
+            const QRegularExpressionMatch mm = mxRe.match(e);
+            if (e.contains(QLatin1String("val=\"Entertainment\"")) && mm.hasMatch() && mm.captured(1).toInt() > 0)
+                m_radio.maxVolume = mm.captured(1).toInt();
+        }
+    }
     bool known = false;
     for (auto v = vals.constBegin(); v != vals.constEnd(); ++v) {
         bool ok = false;

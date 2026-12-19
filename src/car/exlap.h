@@ -51,9 +51,12 @@ public:
 
     QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
     // Car radio (from the RDS/DAB text, Radio_Text): station, "Artist - Title", other text
-    struct CarRadio { QString station, artist, title, extra; };
+    struct CarRadio { QString station, artist, title, extra; int volume = -1, maxVolume = 30; bool muted = false; };
     CarRadio carRadio() const;
     void radioText(const QString &text); // sorts one text in (public for tests)
+    // Commands to the car (ExLAP functions, e.g. "Radio_StationNext"); false: not offered
+    bool canCall(const QString &url) const { return m_functions.contains(url); }
+    bool call(const QString &url);
     QString status() const { return m_status; }
     QString dumpFile() const { return m_file.fileName(); }
 
@@ -93,6 +96,8 @@ private:
     int m_ready = 0;
     QSet<QString> m_subscribed;
     QSet<QString> m_asked;     // command descriptions asked for
+    QHash<QString, int> m_functions; // command -> session that offers it
+    QHash<int, QString> m_calls;     // request id -> command (answer goes to the log)
     QHash<QString, QString> m_lastRaw;    // url -> last Dat (log only changes)
     QVariantMap m_values;
     CarRadio m_radio;

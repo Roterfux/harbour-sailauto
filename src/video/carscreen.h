@@ -99,6 +99,10 @@ public:
     // Car's own radio (ExLAP radio text): shown on the music page while the phone plays nothing
     void setCarRadio(const QString &station, const QString &artist, const QString &title, const QString &extra)
     { m_radioStation = station; m_radioArtist = artist; m_radioSong = title; m_radioExtra = extra; }
+    // commands the car takes: previous next seekback seekfwd volup voldown mute
+    void setCarRadioCmds(const QStringList &cmds) { m_radioCmds = cmds; m_radioControls = cmds.contains(QStringLiteral("next")); }
+    void setCarRadioVolume(int volume, int maxVolume, bool muted) { m_radioVol = volume; m_radioVolMax = maxVolume; m_radioMuted = muted; }
+    void openCarRadio() { m_page = CarRadioPage; }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
     // Traffic warning on the route (empty title = none); severe: red, else orange
@@ -160,6 +164,8 @@ signals:
     void tapped(const QString &what);
     // "playpause", "next", "previous" from the music page buttons
     void mediaCommand(const QString &cmd);
+    // Car radio card: "previous" / "next" station
+    void carRadioCommand(const QString &cmd);
     // Tap on the progress bar: jump to that point (0..1).
     void mediaSeek(double fraction);
     // Apps page: start this phone app (desktop id)
@@ -196,7 +202,7 @@ signals:
     void settingPicked(const QString &key, const QVariant &value); // Info page, tab Einstellungen
 
 public:
-    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage, VideoPage, GamesPage };
+    enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage, VideoPage, GamesPage, CarRadioPage };
 
 private:
     struct Tile { QRect rect; Page page; QString title; QString glyph; };
@@ -406,6 +412,13 @@ private:
     void phoneTap(const QPoint &pt);
     bool m_hasPlayer = false, m_mediaPlaying = false;
     QString m_radioStation, m_radioArtist, m_radioSong, m_radioExtra; // m_radioSong: title
+    bool m_radioControls = false;
+    QRect m_radioPrev, m_radioNext, m_radioCard;
+    QStringList m_radioCmds;
+    int m_radioVol = -1, m_radioVolMax = 30;
+    bool m_radioMuted = false;
+    QVector<QPair<QRect, QString>> m_radioBtns; // Autoradio page: button -> command
+    void drawCarRadioPage(QPainter &p, const QRect &body);
     QString m_player, m_title, m_artist, m_album;
     QImage m_art;
     qint64 m_posMs = 0, m_lenMs = 0;

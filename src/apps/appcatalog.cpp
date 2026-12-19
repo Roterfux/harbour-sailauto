@@ -74,6 +74,10 @@ bool looksLikeMedia(const QString &categories, const QString &id, const QString 
                                         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression words(QStringLiteral("music|radio|podcast|podqast|tunebridge|mediaplayer|player|spotify|audio"),
                                           QRegularExpression::CaseInsensitiveOption);
+    // not players: voice/audio recorders; the Jolla "Media" app is left out of the music area too
+    static const QRegularExpression notMedia(QStringLiteral("record|aufnahme|diktier|^jolla-mediaplayer$|^media$"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    if (notMedia.match(id).hasMatch() || notMedia.match(name).hasMatch()) return false;
     return cat.match(categories).hasMatch() || words.match(id).hasMatch() || words.match(name).hasMatch();
 }
 } // namespace

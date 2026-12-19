@@ -87,6 +87,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_screen.openNotes();
             return;
         }
+        if (id == QLatin1String("sailauto:carradio")) { // own app: the car's radio via ExLAP
+            m_screen.openCarRadio();
+            return;
+        }
         if (id == QLatin1String("sailauto:games")) { // own app: mini games (parked)
             m_screen.openGames();
             return;
@@ -270,6 +274,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
     connect(&m_exlap, &Exlap::radioChanged, this, &Controller::pushCarRadio);
+    connect(&m_screen, &CarScreen::carRadioCommand, this, [this](const QString &cmd) {
+        const QString url = carRadioUrl(cmd);
+        if (url.isEmpty() || !m_exlap.call(url))
+            m_screen.showNotification(QStringLiteral("Autoradio"), QStringLiteral("Befehl geht gerade nicht"),
+                                      QStringLiteral("Das Auto nimmt den Befehl nicht an (ExLAP nicht verbunden)."));
+    });
     connect(&m_exlap, &Exlap::changed, this, &Controller::pushCarRadio); // songs time out
     connect(&m_exlap, &Exlap::changed, this, &Controller::updateFuelMap);
     connect(&m_cams, &SpeedCams::log, this, &Controller::appendLog);
@@ -1269,6 +1279,18 @@ void Controller::pushAppsToScreen()
         drawMdiIcon(ip, QRectF(18, 18, 60, 60), QStringLiteral("bell"), Qt::white);
         ip.end();
         list.append({QStringLiteral("sailauto:notes"), QStringLiteral("Nachrichten"), icon, false});
+    }
+    { // ... and the car's own radio (ExLAP)
+        QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::transparent);
+        QPainter ip(&icon);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(QColor(230, 120, 30));
+        ip.drawRoundedRect(QRectF(0, 0, 96, 96), 22, 22);
+        drawMdiIcon(ip, QRectF(20, 20, 56, 56), QStringLiteral("radio"), Qt::white);
+        ip.end();
+        list.append({QStringLiteral("sailauto:carradio"), QStringLiteral("Autoradio"), icon, true});
     }
     { // ... and the mini games (parked only)
         QImage icon(96, 96, QImage::Format_ARGB32_Premultiplied);
@@ -4175,4 +4197,27 @@ void Controller::pushCarRadio()
 {
     const Exlap::CarRadio r = m_exlap.carRadio(); // not logged: station and song stay out of the log
     m_screen.setCarRadio(r.station, r.artist, r.title, r.extra);
+    m_screen.setCarRadioVolume(r.volume, r.maxVolume, r.muted);
+    QStringList cmds;
+    for (const char *c : {"previous", "next", "seekback", "seekfwd", "volup", "voldown", "mute"})
+        if (!carRadioUrl(QLatin1String(c)).isEmpty()) cmds << QLatin1String(c);
+    m_screen.setCarRadioCmds(cmds);
+}
+
+// Autoradio button -> ExLAP command the car offers (empty: none)
+QString Controller::carRadioUrl(const QString &cmd) const
+{
+    auto first = [this](std::initializer_list<const char *> urls) {
+        for (const char *u : urls)
+            if (m_exlap.canCall(QLatin1String(u))) return QString::fromLatin1(u);
+        return QString();
+    };
+    if (cmd == QLatin1String("next")) return first({"Radio_StationNext", "Radio_SeekForward"});
+    if (cmd == QLatin1String("previous")) return first({"Radio_StationPrevious", "Radio_SeekBackward"});
+    if (cmd == QLatin1String("seekfwd")) return first({"Radio_SeekForward"});
+    if (cmd == QLatin1String("seekback")) return first({"Radio_SeekBackward"});
+    if (cmd == QLatin1String("volup")) return first({"Sound_IncreaseVolume"});
+    if (cmd == QLatin1String("voldown")) return first({"Sound_DecreaseVolume"});
+    if (cmd == QLatin1String("mute")) return m_exlap.carRadio().muted ? first({"Sound_Unmute"}) : first({"Sound_Mute"});
+    return QString();
 }
