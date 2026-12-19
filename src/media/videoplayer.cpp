@@ -50,7 +50,7 @@ void VideoPlayer::onSourceSetup(GstElement *source)
     if (m_headers.isEmpty()) return;
     GstStructure *extra = gst_structure_new_empty("extra-headers");
     for (const auto &h : m_headers) {
-        if (h.first.compare("User-Agent", Qt::CaseInsensitive) == 0) {
+        if (qstricmp(h.first.constData(), "User-Agent") == 0) { // Qt 5.6: no QByteArray::compare
             if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "user-agent"))
                 g_object_set(source, "user-agent", h.second.constData(), nullptr);
             continue;
