@@ -103,6 +103,8 @@ public:
     void setCarRadioCmds(const QStringList &cmds) { m_radioCmds = cmds; m_radioControls = cmds.contains(QStringLiteral("next")); }
     void setCarRadioVolume(int volume, int maxVolume, bool muted) { m_radioVol = volume; m_radioVolMax = maxVolume; m_radioMuted = muted; }
     void openCarRadio() { m_page = CarRadioPage; }
+    void setCarRadioArt(const QImage &img, const QString &kind) { m_radioArt = img; m_radioArtKind = kind; }
+    void setCarRadioStations(const QStringList &names, const QString &searching) { m_radioStations = names; m_radioSearching = searching; }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
     // Traffic warning on the route (empty title = none); severe: red, else orange
@@ -417,8 +419,17 @@ private:
     QStringList m_radioCmds;
     int m_radioVol = -1, m_radioVolMax = 30;
     bool m_radioMuted = false;
+    QImage m_radioArt;     // song cover or station logo, may be null
+    QStringList m_radioStations; // heard stations (the car sends no list)
+    QString m_radioSearching;    // station being tuned to
+    bool m_radioListOn = false;
+    void drawCarRadioList(QPainter &p, const QRect &body);
+    QString m_radioArtKind; // "cover" / "logo"
+    // no phone music, but the car radio says something: mini player and strip show the radio
+    bool radioMini() const { return !(m_hasPlayer && !m_title.isEmpty()) && (!m_radioStation.isEmpty() || !m_radioSong.isEmpty()); }
     QVector<QPair<QRect, QString>> m_radioBtns; // Autoradio page: button -> command
     void drawCarRadioPage(QPainter &p, const QRect &body);
+    void drawRadioThumb(QPainter &p, const QRect &r, const QColor &back, const QColor &accent);
     QString m_player, m_title, m_artist, m_album;
     QImage m_art;
     qint64 m_posMs = 0, m_lenMs = 0;

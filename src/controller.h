@@ -36,6 +36,7 @@
 #include "media/piped.h"
 #include "media/videoplayer.h"
 #include "media/ytdlp.h"
+#include "media/radioart.h"
 #include "nav/speedcams.h"
 
 #include <QDateTime>
@@ -384,6 +385,7 @@ private:
     void playVideoItem(const VideoItem &v);
     // yt-dlp: second way when Piped fails (QSettings video/source: 0 automatic, 1 only Piped, 2 only yt-dlp)
     YtDlp m_ytdlp;
+    RadioArt m_radioArt; // cover / station logo for the Autoradio
     int videoWay() const;
     bool ytDlpFirst() const;
     bool m_videoTriedOther = false, m_videoListTriedPiped = false; // this video/list: the other way (Piped / yt-dlp) was tried
@@ -410,6 +412,18 @@ private:
     void refreshCarInfo();
     void pushCarRadio(); // car radio text -> music page
     QString carRadioUrl(const QString &cmd) const;
+    // Station list: the car sends none, so SailAuto keeps the stations it has
+    // heard (a name that stayed 30 s). Tuning steps "next" until the name shows.
+    QStringList m_radioStations;
+    QString m_radioHeld;           // station name seen, since m_radioHeldClock
+    QElapsedTimer m_radioHeldClock;
+    QString m_radioTarget;         // station being searched ("" none)
+    int m_radioTuneSteps = 0;
+    QElapsedTimer m_radioTuneClock, m_radioStepClock;
+    QTimer m_radioTuneTimer;
+    void radioTune(const QString &name);
+    void radioTuneStep();
+    void pushRadioStations();
     TuneBridgeSource m_tb;
     QVector<QueueItem> m_tbQueue;   // shown TuneBridge songs (playable ones)
     QString m_tbListName;

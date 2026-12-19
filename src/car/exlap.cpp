@@ -456,12 +456,18 @@ void Exlap::radioText(const QString &raw)
         m_radio.title = t.mid(dash + 3).trimmed();
         m_radioSongClock.start();
     } else {
-        const bool shortName = t.size() <= 16 && !t.contains(QLatin1Char('.')) && !t.contains(QLatin1Char('/'))
-                               && !t.contains(QLatin1Char(':'));
-        const bool capitals = t == t.toUpper() && t != t.toLower();
+        m_radioRecent.append(t);
+        while (m_radioRecent.size() > 12) m_radioRecent.removeFirst();
+        static const QRegularExpression notName(QStringLiteral("[./:@]|www|http|\\d{3,}"), QRegularExpression::CaseInsensitiveOption);
+        const bool shortName = t.size() <= 24 && t.split(QLatin1Char(' '), QString::SkipEmptyParts).size() <= 4
+                               && !notName.match(t).hasMatch();
+        const bool capitals = t == t.toUpper() && t != t.toLower() && t.size() <= 16;
+        // the station name comes back again and again, slogans and news less so
+        const bool repeats = m_radioRecent.count(t) >= 2 && m_radioRecent.count(t) > m_radioRecent.count(m_radio.station);
+        const bool tuned = m_radioTuned.isValid() && m_radioTuned.elapsed() < 8000;
         if (t == m_radio.station) {
             m_radioStationSeen.start();
-        } else if (shortName && (capitals || m_radio.station.isEmpty()
+        } else if (shortName && (tuned || capitals || repeats || m_radio.station.isEmpty()
                                  || !m_radioStationSeen.isValid() || m_radioStationSeen.elapsed() > 90000)) {
             if (!m_radio.station.isEmpty()) { // another station: old song and text are gone
                 m_radio.artist.clear();
@@ -470,6 +476,9 @@ void Exlap::radioText(const QString &raw)
             }
             m_radio.station = t;
             m_radioStationSeen.start();
+            m_radioTuned.invalidate();
+            m_radioRecent.clear();
+            m_radioRecent.append(t);
         } else {
             m_radio.extra = t;
         }
@@ -484,6 +493,8 @@ bool Exlap::call(const QString &url)
     const int idx = m_functions.value(url, -1);
     if (idx < 0 || idx >= m_sess.size() || m_sess[idx].st != Ready) return false;
     m_calls.insert(request(idx, QStringLiteral("<Call url=\"%1\"/>").arg(esc(url))), url);
+    if (url.startsWith(QLatin1String("Radio_Station")) || url.startsWith(QLatin1String("Radio_Seek")) || url.startsWith(QLatin1String("Radio_Tune")))
+        m_radioTuned.start();
     emit log(QStringLiteral("ExLAP: sende Befehl %1").arg(url));
     return true;
 }

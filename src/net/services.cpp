@@ -22,6 +22,7 @@ const Info kInfo[Count] = {
     {"video", "Video (Piped, YouTube) – Test", "https://pipedapi.kavin.rocks", ""},
     {"speedcams", "Blitzer (OpenStreetMap)", "https://overpass-api.de/api/interpreter", ""},
     {"restareas", "Rastplätze (OpenStreetMap)", "https://overpass-api.de/api/interpreter", ""},
+    {"covers", "Cover fürs Autoradio (iTunes-Suche)", "https://itunes.apple.com/search", ""},
 };
 
 int rawMode(Kind k)
@@ -112,6 +113,7 @@ QString probeUrl(Kind k)
     if (k == Weather) u += QStringLiteral("?latitude=52.5&longitude=13.4&current=temperature_2m");
     if (k == Radio) u += QStringLiteral("/json/stats");
     if (k == Video) u += QStringLiteral("/trending?region=AT");
+    if (k == Covers) u += QStringLiteral("?term=test&entity=song&limit=1");
     if (k == SpeedCams || k == RestAreas) u += QStringLiteral("?data=%5Bout%3Ajson%5D%3Bnode(47.0%2C9.5%2C47.001%2C9.501)%3Bout%3B");
     if (k == Warnings) u += QStringLiteral("?lat=48.21&lon=16.37&lang=de");
     if (k == Fuel) u += QStringLiteral("/search/gas-stations/by-address?latitude=48.2&longitude=16.37&fuelType=DIE&includeClosed=false");

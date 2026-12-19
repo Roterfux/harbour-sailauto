@@ -1170,7 +1170,7 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
 
 bool CarScreen::miniPlayerWanted() const
 {
-    return m_hasPlayer && !m_title.isEmpty() && !m_navChoosing;
+    return ((m_hasPlayer && !m_title.isEmpty()) || radioMini()) && !m_navChoosing;
 }
 
 // Compact player on the map: cover (tap: music page) and play/pause, nothing else
@@ -1184,6 +1184,36 @@ void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
     p.drawRoundedRect(r, 14, 14);
     const int in = 6;
     const QRect cover(r.left() + in, r.top() + in, r.height() - 2 * in, r.height() - 2 * in);
+    if (radioMini()) { // car radio: picture (tap: Autoradio page), next station
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(cover), 9, 9);
+        p.save();
+        p.setClipPath(clip);
+        p.fillRect(cover, c.panel);
+        const double q = m_radioArt.isNull() || m_radioArtKind == QLatin1String("logo") ? cover.width() / 7.0 : 0;
+        if (!m_radioArt.isNull()) {
+            const QRectF ir = QRectF(cover).adjusted(q, q, -q, -q);
+            const QSizeF sz = QSizeF(m_radioArt.size()).scaled(ir.size(), Qt::KeepAspectRatio);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            p.drawImage(QRectF(ir.center().x() - sz.width() / 2, ir.center().y() - sz.height() / 2, sz.width(), sz.height()), m_radioArt);
+        } else {
+            drawMdi(p, QRectF(cover).adjusted(cover.width() / 4.0, cover.width() / 4.0, -cover.width() / 4.0, -cover.width() / 4.0),
+                    QStringLiteral("radio"), c.accent);
+        }
+        p.restore();
+        m_navButtons.append({QRect(r.left(), r.top(), cover.right() - r.left() + in / 2, r.height()), QStringLiteral("openradio"), QString()});
+        const int bs = r.height() - 2 * in - 6;
+        const QRect nx(r.right() - in - bs - 2, r.center().y() - bs / 2, bs, bs);
+        const bool on = m_radioCmds.contains(QStringLiteral("next"));
+        p.setPen(Qt::NoPen);
+        p.setBrush(on ? c.accent : c.panel);
+        p.drawEllipse(nx);
+        const double m = bs * 0.27;
+        drawMdi(p, QRectF(nx).adjusted(m, m, -m, -m), QStringLiteral("next"), on ? c.bg : c.dim);
+        m_navButtons.append({QRect(cover.right() + in / 2, r.top(), r.right() - cover.right() - in / 2 + 1, r.height()),
+                             on ? QStringLiteral("radio:next") : QStringLiteral("openradio"), QString()});
+        return;
+    }
     {
         QPainterPath clip;
         clip.addRoundedRect(QRectF(cover), 9, 9);
@@ -1593,6 +1623,14 @@ void CarScreen::navButtonTapped(const NavButton &b)
 {
     if (b.kind.startsWith(QStringLiteral("media:"))) {
         emit mediaCommand(b.kind.mid(6));
+        return;
+    }
+    if (b.kind.startsWith(QStringLiteral("radio:"))) {
+        emit carRadioCommand(b.kind.mid(6));
+        return;
+    }
+    if (b.kind == QLatin1String("openradio")) {
+        m_page = CarRadioPage;
         return;
     }
     if (b.kind == QLatin1String("openmusic")) {
@@ -2459,6 +2497,11 @@ void CarScreen::touch(int action, int x, int y)
                 // tap: play/pause, hold: music page
                 if (m_pressClock.isValid() && m_pressClock.elapsed() > 600) m_page = Music;
                 else emit mediaCommand(QStringLiteral("playpause"));
+            } else if (m_ctxKind == 4) {
+                // tap: next station, hold: Autoradio page
+                if (m_pressClock.isValid() && m_pressClock.elapsed() > 600) m_page = CarRadioPage;
+                else if (m_radioCmds.contains(QStringLiteral("next"))) emit carRadioCommand(QStringLiteral("next"));
+                else m_page = CarRadioPage;
             } else if (m_ctxKind == 3) {
                 m_page = WeatherPage;
                 emit tapped(QStringLiteral("Wetter"));
@@ -2599,7 +2642,12 @@ void CarScreen::touch(int action, int x, int y)
         } else if (m_page == CarRadioPage) {
             for (const auto &b : m_radioBtns)
                 if (b.first.contains(m_touch)) {
-                    if (m_radioCmds.contains(b.second)) emit carRadioCommand(b.second);
+                    const bool hold = m_pressClock.isValid() && m_pressClock.elapsed() > 700;
+                    if (b.second == QLatin1String("list")) m_radioListOn = true;
+                    else if (b.second == QLatin1String("listclose")) m_radioListOn = false;
+                    else if (b.second.startsWith(QLatin1String("tune:")))
+                        emit carRadioCommand(hold ? QStringLiteral("forget:") + b.second.mid(5) : b.second);
+                    else if (m_radioCmds.contains(b.second)) emit carRadioCommand(b.second);
                     break;
                 }
         } else if (m_page == Music && !m_hasPlayer) {
@@ -2678,8 +2726,11 @@ void CarScreen::drawRail(QPainter &p)
     const bool turn = m_nav.running && m_page != Navigation && !homeSplit && !(m_page == Music && m_musicNavShown);
     const bool music = m_hasPlayer && !m_title.isEmpty() && m_page != Music && !homeSplit
                        && !(m_page == Navigation && m_miniPlayerShown);
+    const bool radio = radioMini() && m_page != Music && m_page != CarRadioPage && !homeSplit
+                       && !(m_page == Navigation && m_miniPlayerShown);
     if (turn) m_ctxKind = 1;
     else if (music) m_ctxKind = 2;
+    else if (radio) m_ctxKind = 4;
     else if (m_weather.valid && m_page != WeatherPage && !homeSplit) m_ctxKind = 3;
     if (!m_ctxKind) return;
     const int cw = m_railItems.first().rect.width(), ch = h * 82 / 480;
@@ -2721,6 +2772,16 @@ void CarScreen::drawRail(QPainter &p)
         p.setFont(f);
         p.setPen(c.dim);
         drawFit(p, QRect(in.left() - cw / 20, cr.bottom() + 1, in.width() + cw / 10, in.bottom() - cr.bottom()), Qt::AlignCenter, m_title);
+    } else if (m_ctxKind == 4) {
+        const int is = qMin(in.width(), in.height() * 7 / 10);
+        const QRect cr(in.center().x() - is / 2, in.top(), is, is);
+        drawRadioThumb(p, cr, c.panelPressed, c.accent);
+        f.setPixelSize(qMax(9, h * 12 / 480));
+        f.setBold(false);
+        p.setFont(f);
+        p.setPen(c.dim);
+        drawFit(p, QRect(in.left() - cw / 20, cr.bottom() + 1, in.width() + cw / 10, in.bottom() - cr.bottom()), Qt::AlignCenter,
+                m_radioStation.isEmpty() ? m_radioSong : m_radioStation);
     } else {
         const int is = in.height() * 11 / 20;
         drawWeatherIcon(p, QRectF(in.center().x() - is / 2.0, in.top(), is, is), m_weather.code, m_weather.day);
@@ -2774,6 +2835,8 @@ void CarScreen::drawBottomBar(QPainter &p)
     if (m_nav.running && m_page != Navigation && !homeSplit && !(m_page == Music && m_musicNavShown)) m_ctxKind = 1;
     else if (m_hasPlayer && !m_title.isEmpty() && m_page != Music && !homeSplit && !(m_page == Navigation && m_miniPlayerShown))
         m_ctxKind = 2;
+    else if (radioMini() && m_page != Music && m_page != CarRadioPage && !homeSplit && !(m_page == Navigation && m_miniPlayerShown))
+        m_ctxKind = 4;
     else if (m_weather.valid && m_page != WeatherPage && !homeSplit) m_ctxKind = 3;
     if (!m_ctxKind) return;
     const int left = m_railItems.last().rect.right() + padding();
@@ -2795,6 +2858,10 @@ void CarScreen::drawBottomBar(QPainter &p)
         else drawMdi(p, QRectF(ir), QStringLiteral("music"), c.accent);
         l1 = m_title;
         l2 = m_artist;
+    } else if (m_ctxKind == 4) {
+        drawRadioThumb(p, ir, c.panelPressed, c.accent);
+        l1 = m_radioSong.isEmpty() ? m_radioStation : m_radioSong;
+        l2 = m_radioSong.isEmpty() ? QStringLiteral("Autoradio") : (m_radioArtist.isEmpty() ? m_radioStation : m_radioArtist);
     } else {
         drawWeatherIcon(p, QRectF(ir), m_weather.code, m_weather.day);
         l1 = QString::number(qRound(m_weather.temp)) + QStringLiteral("°");
@@ -2956,11 +3023,52 @@ void CarScreen::drawHomeSplit(QPainter &p)
     int y = col.top();
     // 1. Music
     {
-        const int ch = m_hasPlayer ? h * 190 / 480 : bar * 3 / 2;
+        const bool radio = radioMini();
+        const int ch = (m_hasPlayer || radio) ? h * 190 / 480 : bar * 3 / 2;
         const QRect r(col.left(), y, col.width(), ch);
         cardAt(r);
         const QRect in = r.adjusted(cp, cp, -cp, -cp);
-        if (m_hasPlayer) {
+        if (radio) { // car radio: picture, station / song, station back / Autoradio / next
+            const int cs = in.height() * 76 / 160;
+            const QRect cr(in.left(), in.top(), cs, cs);
+            drawRadioThumb(p, cr, c.panelPressed, c.accent);
+            const QRect tr(cr.right() + cp, cr.top(), in.right() - cr.right() - cp, cs);
+            f.setPixelSize(h * 19 / 480);
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(c.text);
+            drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 3 / 5), Qt::AlignLeft | Qt::AlignBottom | Qt::TextWordWrap,
+                    m_radioSong.isEmpty() ? m_radioStation : m_radioSong);
+            f.setPixelSize(h * 16 / 480);
+            f.setBold(false);
+            p.setFont(f);
+            p.setPen(c.dim);
+            drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 3 / 5 + 2, tr.width(), tr.height() * 2 / 5 - 2), Qt::AlignLeft | Qt::AlignTop,
+                    m_radioSong.isEmpty() ? QStringLiteral("Autoradio")
+                                          : (m_radioStation.isEmpty() ? m_radioArtist : m_radioArtist + QStringLiteral(" · ") + m_radioStation));
+            const int top = cr.bottom() + cp;
+            const int bs = qMin(in.bottom() - top, h * 60 / 480);
+            const int sb = bs * 52 / 60;
+            const int cy = top + (in.bottom() - top) / 2;
+            const QRect midR(in.center().x() - bs / 2, cy - bs / 2, bs, bs);
+            const QRect prevR(in.left() + cp / 2, cy - sb / 2, sb, sb), nextR(in.right() - cp / 2 - sb, cy - sb / 2, sb, sb);
+            const bool ctl = m_radioCmds.contains(QStringLiteral("next"));
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.panelPressed);
+            p.drawEllipse(prevR);
+            p.drawEllipse(nextR);
+            p.setBrush(c.accent);
+            p.drawEllipse(midR);
+            drawMdi(p, QRectF(prevR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("previous"), ctl ? c.text : c.dim);
+            drawMdi(p, QRectF(nextR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("next"), ctl ? c.text : c.dim);
+            drawMdi(p, QRectF(midR).adjusted(bs / 4.0, bs / 4.0, -bs / 4.0, -bs / 4.0), QStringLiteral("radio"), c.bg);
+            if (ctl) {
+                m_homeButtons.append({prevR.adjusted(-6, -6, 6, 6), QStringLiteral("radio:previous")});
+                m_homeButtons.append({nextR.adjusted(-6, -6, 6, 6), QStringLiteral("radio:next")});
+            }
+            m_homeButtons.append({midR.adjusted(-6, -6, 6, 6), QStringLiteral("radio")});
+            m_homeButtons.append({QRect(in.left(), in.top(), in.width(), cs), QStringLiteral("radio")});
+        } else if (m_hasPlayer) {
             const int cs = in.height() * 76 / 160;
             const QRect cr(in.left(), in.top(), cs, cs);
             QPainterPath clip;
@@ -3118,6 +3226,10 @@ void CarScreen::homeAction(const QString &a)
         m_navView = 0;
     } else if (a == QLatin1String("music")) {
         m_page = Music;
+    } else if (a == QLatin1String("radio")) {
+        m_page = CarRadioPage;
+    } else if (a.startsWith(QLatin1String("radio:"))) {
+        emit carRadioCommand(a.mid(6));
     } else if (a == QLatin1String("weather")) {
         m_page = WeatherPage;
         emit tapped(QStringLiteral("Wetter"));
@@ -3208,9 +3320,9 @@ void CarScreen::drawPage(QPainter &p)
                 p.setPen(Qt::NoPen);
                 p.setBrush(c.panel);
                 p.drawRoundedRect(card, 14, 14);
-                const int is = qMin(card.height() - 2 * pad, m_radioControls ? bar : bar * 3 / 2);
+                const int is = qMin(card.height() - 2 * pad, bar * 3 / 2);
                 const QRect ir(card.left() + pad, card.center().y() - is / 2, is, is);
-                drawMdi(p, ir, QStringLiteral("radio"), c.accent);
+                drawRadioThumb(p, ir, c.panelPressed, c.accent);
                 // station back / next (ExLAP commands to the car), on the right
                 int textRight = card.right() - pad;
                 m_radioPrev = m_radioNext = QRect();
@@ -4375,8 +4487,29 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
     m_videoBtns.append(qMakePair(downR, QStringLiteral("page:1")));
 }
 
-// Autoradio app: what the car's radio plays (RDS/DAB text) and its buttons as
-// ExLAP commands. Buttons the car does not offer are dimmed.
+// Small radio picture: cover fills, a logo sits inset on the panel colour, else the radio icon
+void CarScreen::drawRadioThumb(QPainter &p, const QRect &r, const QColor &back, const QColor &accent)
+{
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(r), r.width() / 6.0, r.width() / 6.0);
+    p.save();
+    p.setClipPath(clip);
+    p.fillRect(r, back);
+    if (!m_radioArt.isNull()) {
+        const double q = m_radioArtKind == QLatin1String("logo") ? r.width() / 8.0 : 0;
+        const QRectF ir = QRectF(r).adjusted(q, q, -q, -q);
+        const QSizeF sz = QSizeF(m_radioArt.size()).scaled(ir.size(), Qt::KeepAspectRatio);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.drawImage(QRectF(ir.center().x() - sz.width() / 2, ir.center().y() - sz.height() / 2, sz.width(), sz.height()), m_radioArt);
+    } else {
+        drawMdi(p, QRectF(r).adjusted(r.width() / 5.0, r.width() / 5.0, -r.width() / 5.0, -r.width() / 5.0), QStringLiteral("radio"), accent);
+    }
+    p.restore();
+}
+
+// Autoradio app, laid out like the music player: picture left (song cover,
+// else station logo, else a radio), station / title / artist right, round
+// buttons below, volume across. Buttons the car does not offer are dimmed.
 void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
 {
     const Palette c = (lightUi() ? lightPalette() : palette(m_night));
@@ -4384,118 +4517,221 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
     const int pad = padding();
     m_radioBtns.clear();
     QFont g = p.font();
-    // info panel
-    const int infoH = body.height() * 9 / 20;
-    const QRect info(body.left(), body.top(), body.width(), infoH);
+    auto font = [&](int px, bool bold) {
+        g.setPixelSize(px);
+        g.setBold(bold);
+        p.setFont(g);
+    };
+    const bool down0 = m_pressClock.isValid() && m_pressClock.elapsed() < 250;
+    if (m_radioListOn) {
+        drawCarRadioList(p, body);
+        return;
+    }
+
+    // picture
+    const int volH = qMin(bar, body.height() / 5);
+    const int side = qMin(body.height() - volH - pad, body.width() * 2 / 5);
+    const QRect art(body.left(), body.top(), side, side);
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
-    p.drawRoundedRect(info, 14, 14);
-    const int is = qMin(infoH - 2 * pad, bar * 2);
-    const QRect ir(info.left() + pad, info.center().y() - is / 2, is, is);
-    drawMdi(p, ir, QStringLiteral("radio"), c.accent);
-    const QRect tr(ir.right() + pad * 3 / 2, info.top() + pad / 2, info.right() - ir.right() - pad * 5 / 2, infoH - pad);
-    const bool any = !m_radioStation.isEmpty() || !m_radioSong.isEmpty() || !m_radioExtra.isEmpty();
-    const bool noSub = m_radioSong.isEmpty() && m_radioExtra.isEmpty() && any;
-    const int l1 = noSub ? tr.height() : tr.height() * 2 / 5; // station alone: in the middle
-    g.setPixelSize(qMin(bar * 7 / 10, tr.height() * 2 / 5 * 4 / 5));
-    g.setBold(true);
-    p.setFont(g);
-    p.setPen(c.text);
-    drawFit(p, QRect(tr.left(), tr.top(), tr.width(), l1), Qt::AlignLeft | Qt::AlignVCenter,
-            m_radioStation.isEmpty() ? QStringLiteral("Autoradio") : m_radioStation);
-    const int l2 = (tr.height() - l1) / 2;
-    g.setPixelSize(qMin(bar * 9 / 20, l2 * 4 / 5));
-    if (!m_radioSong.isEmpty()) {
-        p.setFont(g);
-        drawFit(p, QRect(tr.left(), tr.top() + l1, tr.width(), l2), Qt::AlignLeft | Qt::AlignVCenter, m_radioSong);
-        g.setBold(false);
-        p.setFont(g);
-        p.setPen(c.dim);
-        drawFit(p, QRect(tr.left(), tr.top() + l1 + l2, tr.width(), l2), Qt::AlignLeft | Qt::AlignVCenter, m_radioArtist);
+    p.drawRoundedRect(art, 14, 14);
+    if (!m_radioArt.isNull()) {
+        const bool logo = m_radioArtKind == QLatin1String("logo");
+        const QRect in = logo ? art.adjusted(side / 8, side / 8, -side / 8, -side / 8) : art;
+        const QSize sz = m_radioArt.size().scaled(in.size(), Qt::KeepAspectRatio);
+        const QRect r(in.center().x() - sz.width() / 2, in.center().y() - sz.height() / 2, sz.width(), sz.height());
+        p.save();
+        QPainterPath clip;
+        clip.addRoundedRect(art, 14, 14);
+        p.setClipPath(clip);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.drawImage(r, m_radioArt);
+        p.restore();
     } else {
-        g.setBold(false);
-        p.setFont(g);
+        drawMdi(p, QRectF(art).adjusted(side / 4.0, side / 4.0, -side / 4.0, -side / 4.0), QStringLiteral("radio"), c.accent);
+    }
+
+    // text
+    const QRect col(art.right() + pad * 3 / 2, body.top(), body.right() - art.right() - pad * 3 / 2, side);
+    const bool any = !m_radioStation.isEmpty() || !m_radioSong.isEmpty() || !m_radioExtra.isEmpty();
+    int y = col.top();
+    font(bar * 7 / 20, true);
+    p.setPen(c.dim);
+    p.drawText(QRect(col.left(), y, col.width(), bar / 2), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("AUTORADIO"));
+    { // "Senderliste" pill, top right
+        font(bar * 7 / 20, true);
+        const QString t = QStringLiteral("Senderliste");
+        const int pw = p.fontMetrics().width(t) + bar * 3 / 4 + pad;
+        const QRect pill(col.right() - pw + 1, y - bar / 8, pw, bar * 5 / 8);
+        const bool down = down0 && pill.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2).contains(m_touch);
+        p.setPen(Qt::NoPen);
+        p.setBrush(down ? c.panelPressed : c.panel);
+        p.drawRoundedRect(pill, pill.height() / 2.0, pill.height() / 2.0);
+        const int is = pill.height() * 3 / 5;
+        drawMdi(p, QRectF(pill.left() + pad / 2, pill.center().y() - is / 2.0, is, is), QStringLiteral("playlist"), c.accent);
+        p.setPen(c.text);
+        p.drawText(pill.adjusted(pad / 2 + is + pad / 3, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, t);
+        m_radioBtns.append(qMakePair(pill.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2), QStringLiteral("list")));
+    }
+    y += bar / 2;
+    font(bar * 3 / 5, true);
+    p.setPen(c.accent);
+    drawFit(p, QRect(col.left(), y, col.width(), bar * 3 / 4), Qt::AlignLeft | Qt::AlignVCenter,
+            m_radioStation.isEmpty() ? (any ? QStringLiteral("Radio") : QStringLiteral("Kein Radiotext")) : m_radioStation);
+    y += bar * 3 / 4 + pad / 3;
+    if (!m_radioSong.isEmpty()) {
+        font(bar / 2, true);
+        p.setPen(c.text);
+        drawFit(p, QRect(col.left(), y, col.width(), bar * 2 / 3), Qt::AlignLeft | Qt::AlignVCenter, m_radioSong);
+        y += bar * 2 / 3;
+        font(bar * 2 / 5, false);
+        p.setPen(c.dim);
+        drawFit(p, QRect(col.left(), y, col.width(), bar / 2), Qt::AlignLeft | Qt::AlignVCenter, m_radioArtist);
+    } else {
+        font(bar * 2 / 5, false);
         p.setPen(c.dim);
         const QString t = !m_radioExtra.isEmpty() ? m_radioExtra
                           : any ? QString()
-                          : (m_radioCmds.isEmpty() ? QStringLiteral("Noch keine Daten vom Auto. Radio im Auto einschalten; die Verbindung zum Auto steht kurz nach dem Start.")
-                                                   : QStringLiteral("Kein Radiotext – der Sender schickt keinen Namen"));
-        p.drawText(QRect(tr.left(), tr.top() + l1, tr.width(), 2 * l2), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, t);
+                          : (m_radioCmds.isEmpty() ? QStringLiteral("Noch keine Daten vom Auto. Radio im Auto einschalten.")
+                                                   : QStringLiteral("Der Sender schickt keinen Text."));
+        p.drawText(QRect(col.left(), y, col.width(), bar * 6 / 5), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, t);
     }
 
-    // station / seek buttons
-    const int rowTop = info.bottom() + pad;
-    const int rowH = (body.bottom() - rowTop - pad) * 11 / 20;
-    struct B { QString cmd, icon, text; };
-    const B row[4] = {{QStringLiteral("previous"), QStringLiteral("previous"), QStringLiteral("Sender")},
-                      {QStringLiteral("seekback"), QStringLiteral("previous"), QStringLiteral("Suchlauf")},
-                      {QStringLiteral("seekfwd"), QStringLiteral("next"), QStringLiteral("Suchlauf")},
-                      {QStringLiteral("next"), QStringLiteral("next"), QStringLiteral("Sender")}};
-    const int bw = (body.width() - 3 * pad) / 4;
-    auto button = [&](const QRect &r, const QString &cmd, const QString &icon, const QString &text, bool accent) {
+    // round buttons under the text: seek back, station back, station next, seek on
+    auto roundButton = [&](const QRect &r, const QString &cmd, bool accent, const std::function<void(const QRectF &, const QColor &)> &icon) {
         const bool on = m_radioCmds.contains(cmd);
-        const bool down = on && m_pressClock.isValid() && m_pressClock.elapsed() < 250 && r.contains(m_touch);
+        const bool down = on && down0 && r.contains(m_touch);
         p.setPen(Qt::NoPen);
-        p.setBrush(down ? c.panelPressed : accent && on ? c.accent : c.panel);
-        p.drawRoundedRect(r, 14, 14);
-        const QColor fg = !on ? c.dim : accent ? c.bg : c.text;
-        const int ic = qMin(r.height() * 9 / 20, bar);
-        const bool withText = !text.isEmpty();
-        const int top = withText ? r.top() + (r.height() - ic - bar / 2) / 2 : r.center().y() - ic / 2;
-        if (!icon.isEmpty()) drawMdi(p, QRectF(r.center().x() - ic / 2.0, top, ic, ic), icon, fg);
-        if (withText) {
-            g.setPixelSize(bar * 7 / 20);
-            g.setBold(true);
-            p.setFont(g);
-            p.setPen(fg);
-            if (icon.isEmpty()) p.drawText(r, Qt::AlignCenter, text);
-            else p.drawText(QRect(r.left(), top + ic, r.width(), bar / 2), Qt::AlignCenter, text);
-        }
-        m_radioBtns.append(qMakePair(r, cmd));
+        p.setBrush(down ? c.panelPressed : (accent && on) ? c.accent : c.panel);
+        p.drawEllipse(r);
+        const QColor fg = !on ? c.dim : (accent ? c.bg : c.text);
+        const double m = r.width() * 0.27;
+        icon(QRectF(r).adjusted(m, m, -m, -m), fg);
+        m_radioBtns.append(qMakePair(r.adjusted(-pad / 3, -pad / 3, pad / 3, pad / 3), cmd));
     };
-    for (int i = 0; i < 4; ++i) {
-        const QRect r(body.left() + i * (bw + pad), rowTop, bw, rowH);
-        button(r, row[i].cmd, row[i].icon, row[i].text, i == 0 || i == 3);
-        if (i == 1 || i == 2) { // seek: a second arrow
-            const bool on = m_radioCmds.contains(row[i].cmd);
-            const int ic = qMin(rowH * 9 / 20, bar);
-            const int top = r.top() + (rowH - ic - bar / 2) / 2;
-            drawMdi(p, QRectF(r.center().x() - ic / 2.0 + (i == 1 ? -ic / 3.0 : ic / 3.0), top, ic, ic), row[i].icon, on ? c.text : c.dim);
-        }
-    }
+    auto mdi = [&](const QString &name) {
+        return [&p, name](const QRectF &r, const QColor &col) { drawMdi(p, r, name, col); };
+    };
+    auto twice = [&](const QString &name, bool left) { // seek: double arrow
+        return [&p, name, left](const QRectF &r, const QColor &col) {
+            const double o = r.width() * 0.22;
+            drawMdi(p, r.translated(left ? -o : o, 0), name, col);
+            drawMdi(p, r.translated(left ? o : -o, 0), name, col);
+        };
+    };
+    const int big = qMin(bar * 5 / 4, col.width() / 4), small = big * 4 / 5;
+    const int rowY = col.bottom() - big;
+    const int gap = qMax(pad / 2, (col.width() - 2 * big - 2 * small) / 3);
+    int x = col.left();
+    roundButton(QRect(x, rowY + (big - small) / 2, small, small), QStringLiteral("seekback"), false, twice(QStringLiteral("previous"), true));
+    x += small + gap;
+    roundButton(QRect(x, rowY, big, big), QStringLiteral("previous"), true, mdi(QStringLiteral("previous")));
+    x += big + gap;
+    roundButton(QRect(x, rowY, big, big), QStringLiteral("next"), true, mdi(QStringLiteral("next")));
+    x += big + gap;
+    roundButton(QRect(x, rowY + (big - small) / 2, small, small), QStringLiteral("seekfwd"), false, twice(QStringLiteral("next"), false));
 
-    // volume
-    const int vTop = rowTop + rowH + pad;
-    const int vH = body.bottom() - vTop;
-    const QRect minus(body.left(), vTop, bw, vH);
-    const QRect plus(body.left() + bw + pad, vTop, bw, vH);
-    button(minus, QStringLiteral("voldown"), QString(), QStringLiteral("Leiser –"), false);
-    button(plus, QStringLiteral("volup"), QString(), QStringLiteral("Lauter +"), false);
-    const QRect mute(body.right() - bw + 1, vTop, bw, vH);
-    button(mute, QStringLiteral("mute"), QString(), m_radioMuted ? QStringLiteral("Ton an") : QStringLiteral("Stumm"), m_radioMuted);
-    const QRect meter(plus.right() + pad, vTop, mute.left() - plus.right() - 2 * pad, vH);
+    // volume across: mute, minus, level, plus
+    const int vy = body.bottom() - volH + 1;
+    const int vb = volH;
+    auto line = [&p](const QRectF &r, const QColor &col, bool plus) {
+        p.setPen(QPen(col, qMax(3.0, r.width() / 7), Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(r.left(), r.center().y()), QPointF(r.right(), r.center().y()));
+        if (plus) p.drawLine(QPointF(r.center().x(), r.top()), QPointF(r.center().x(), r.bottom()));
+    };
+    roundButton(QRect(body.left(), vy, vb, vb), QStringLiteral("mute"), m_radioMuted, [&](const QRectF &r, const QColor &col) {
+        drawMdi(p, r, QStringLiteral("volume"), col);
+        if (m_radioMuted) {
+            p.setPen(QPen(col, qMax(3.0, r.width() / 8), Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(r.topLeft(), r.bottomRight());
+        }
+    });
+    roundButton(QRect(body.left() + vb + pad, vy, vb, vb), QStringLiteral("voldown"), false,
+                [&](const QRectF &r, const QColor &col) { line(r.adjusted(r.width() / 8, 0, -r.width() / 8, 0), col, false); });
+    roundButton(QRect(body.right() - vb + 1, vy, vb, vb), QStringLiteral("volup"), false,
+                [&](const QRectF &r, const QColor &col) { line(r.adjusted(r.width() / 8, r.height() / 8, -r.width() / 8, -r.height() / 8), col, true); });
+    const QRect level(body.left() + 2 * vb + 2 * pad, vy, body.width() - 3 * vb - 3 * pad, vb);
+    const int numW = bar * 3 / 2;
+    const QRect track(level.left(), level.center().y() - qMax(4, vb / 10), level.width() - numW, 2 * qMax(4, vb / 10));
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
-    p.drawRoundedRect(meter, 14, 14);
+    p.drawRoundedRect(track, track.height() / 2.0, track.height() / 2.0);
+    if (m_radioVol >= 0) {
+        const double f = qBound(0.0, double(m_radioVol) / qMax(1, m_radioVolMax), 1.0);
+        const int fill = qMax(track.height(), int(track.width() * f));
+        p.setBrush(m_radioMuted ? c.dim : c.accent);
+        p.drawRoundedRect(QRect(track.left(), track.top(), fill, track.height()), track.height() / 2.0, track.height() / 2.0);
+        p.drawEllipse(QPointF(track.left() + fill - track.height() / 2.0, track.center().y() + 0.5), track.height() * 1.1, track.height() * 1.1);
+    }
+    font(bar * 9 / 20, true);
+    p.setPen(m_radioMuted ? c.dim : c.text);
+    p.drawText(QRect(track.right() + pad / 2, vy, numW - pad / 2, vb), Qt::AlignCenter,
+               m_radioVol < 0 ? QStringLiteral("–") : m_radioMuted ? QStringLiteral("stumm") : QString::number(m_radioVol));
+}
+
+// Station list: the stations SailAuto has heard. Tap tunes (steps "next" until
+// the name shows), hold removes. The car itself sends no list.
+void CarScreen::drawCarRadioList(QPainter &p, const QRect &body)
+{
+    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const int bar = m_safe.height() / 8;
+    const int pad = padding();
+    const bool down0 = m_pressClock.isValid() && m_pressClock.elapsed() < 250;
+    QFont g = p.font();
+    g.setPixelSize(bar * 9 / 20);
+    g.setBold(true);
+    p.setFont(g);
+    p.setPen(c.text);
+    const QRect head(body.left(), body.top(), body.width(), bar * 3 / 4);
+    p.drawText(head, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Senderliste"));
+    const int titleW = p.fontMetrics().width(QStringLiteral("Senderliste"));
+    // close pill
+    g.setPixelSize(bar * 7 / 20);
+    p.setFont(g);
+    const QString ct = QStringLiteral("Fertig");
+    const int pw = p.fontMetrics().width(ct) + bar;
+    const QRect close(head.right() - pw + 1, head.top() + bar / 12, pw, head.height() - bar / 6);
+    p.setPen(Qt::NoPen);
+    p.setBrush(down0 && close.contains(m_touch) ? c.panelPressed : c.accent);
+    p.drawRoundedRect(close, close.height() / 2.0, close.height() / 2.0);
+    p.setPen(c.bg);
+    p.drawText(close, Qt::AlignCenter, ct);
+    m_radioBtns.append(qMakePair(close.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2), QStringLiteral("listclose")));
+    // hint
     g.setPixelSize(bar * 7 / 20);
     g.setBold(false);
     p.setFont(g);
     p.setPen(c.dim);
-    p.drawText(meter.adjusted(pad, 0, -pad, -vH / 2), Qt::AlignLeft | Qt::AlignVCenter,
-               m_radioMuted ? QStringLiteral("Stumm") : QStringLiteral("Lautstärke"));
-    if (m_radioVol >= 0) {
+    const QString hint = !m_radioSearching.isEmpty() ? QStringLiteral("Suche %1 …").arg(m_radioSearching)
+                         : m_radioStations.isEmpty() ? QString()
+                         : QStringLiteral("Tippen: Sender suchen · Halten: entfernen");
+    const int hl = head.left() + titleW + pad * 3 / 2;
+    drawFit(p, QRect(hl, head.top(), close.left() - pad - hl, head.height()), Qt::AlignLeft | Qt::AlignVCenter, hint);
+    const QRect area(body.left(), head.bottom() + pad / 2, body.width(), body.bottom() - head.bottom() - pad / 2);
+    if (m_radioStations.isEmpty()) {
+        p.drawText(area.adjusted(0, pad, 0, 0), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                   QStringLiteral("Noch keine Sender. Das Auto schickt keine Senderliste – SailAuto merkt sich jeden Sender, "
+                                  "der eine halbe Minute läuft. Dann hier antippen, und SailAuto schaltet weiter, bis er kommt."));
+        return;
+    }
+    const int cols = 3, rowH = bar * 4 / 5, gap = pad / 2;
+    const int rows = qMax(1, (area.height() + gap) / (rowH + gap));
+    const int cw = (area.width() - (cols - 1) * gap) / cols;
+    const int n = qMin(m_radioStations.size(), rows * cols);
+    for (int i = 0; i < n; ++i) {
+        const QString &name = m_radioStations.at(i);
+        const QRect r(area.left() + (i % cols) * (cw + gap), area.top() + (i / cols) * (rowH + gap), cw, rowH);
+        const bool cur = name.compare(m_radioStation, Qt::CaseInsensitive) == 0;
+        const bool searching = name == m_radioSearching;
+        const bool down = down0 && r.contains(m_touch);
+        p.setPen(searching ? QPen(c.accent, 3) : Qt::NoPen);
+        p.setBrush(down ? c.panelPressed : cur ? c.accent : c.panel);
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rowH / 4.0, rowH / 4.0);
+        g.setPixelSize(bar * 2 / 5);
         g.setBold(true);
         p.setFont(g);
-        p.setPen(c.text);
-        p.drawText(meter.adjusted(pad, 0, -pad, -vH / 2), Qt::AlignRight | Qt::AlignVCenter,
-                   QString::number(m_radioVol));
-        const QRect track(meter.left() + pad, meter.top() + vH * 3 / 5, meter.width() - 2 * pad, qMax(6, vH / 8));
-        p.setPen(Qt::NoPen);
-        p.setBrush(c.bg);
-        p.drawRoundedRect(track, track.height() / 2.0, track.height() / 2.0);
-        const double f = qBound(0.0, double(m_radioVol) / qMax(1, m_radioVolMax), 1.0);
-        p.setBrush(m_radioMuted ? c.dim : c.accent);
-        p.drawRoundedRect(QRect(track.left(), track.top(), qMax(track.height(), int(track.width() * f)), track.height()),
-                          track.height() / 2.0, track.height() / 2.0);
+        p.setPen(cur ? c.bg : c.text);
+        drawFit(p, r.adjusted(pad / 2, 0, -pad / 2, 0), Qt::AlignCenter, name);
+        m_radioBtns.append(qMakePair(r, QStringLiteral("tune:") + name));
     }
 }

@@ -104,6 +104,8 @@ private:
     QVariantMap m_values;
     CarRadio m_radio;
     QElapsedTimer m_radioStationSeen, m_radioSongClock;
+    QStringList m_radioRecent;
+    QElapsedTimer m_radioTuned; // station command sent: the next short name is the new station // last texts that were not songs (the station name repeats)
     QSet<QString> m_seenUrls;
     double m_rangeKm = -1, m_tankPct = -1, m_outside = -999, m_yaw = -999;
     double m_cons = -1, m_consCycle = -1, m_consShort = -1, m_odo = -1, m_kmh = -1, m_tankLiters = 58;
