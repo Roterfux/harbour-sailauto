@@ -638,7 +638,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_videoSource = 0;
         m_videoLastSearch = t;
         m_videoLastPlaylist.clear();
-        if (videoWay() == 2) m_ytdlp.search(t);
+        m_videoListTriedPiped = false;
+        if (ytDlpFirst()) m_ytdlp.search(t);
         else m_piped.search(t);
     });
     connect(&m_screen, &CarScreen::videoOpen, this, [this](const QString &id, const QString &title) {
@@ -696,8 +697,9 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_videoSource = 4;
             m_videoLastSearch.clear();
             m_videoLastPlaylist = cmd.mid(8);
+            m_videoListTriedPiped = false;
             m_screen.setVideoList({}, QString(), true);
-            if (videoWay() == 2) m_ytdlp.playlist(m_videoLastPlaylist);
+            if (ytDlpFirst()) m_ytdlp.playlist(m_videoLastPlaylist);
             else m_piped.playlist(m_videoLastPlaylist);
         } else if (cmd.startsWith(QStringLiteral("plsearch:"))) {
             m_videoSource = 5;
@@ -4155,9 +4157,10 @@ void Controller::showVideoSource()
 void Controller::playVideoItem(const VideoItem &v)
 {
     m_videoCurrent = v;
+    m_videoTriedOther = false;
     m_video.stop();
     m_screen.setVideoFrame(QImage());
-    if (videoWay() == 2) m_ytdlp.stream(v);
+    if (ytDlpFirst()) m_ytdlp.stream(v);
     else m_piped.stream(v.id);
     pushVideoState();
 }
@@ -4167,10 +4170,19 @@ int Controller::videoWay() const
     return qBound(0, QSettings().value(QStringLiteral("video/source"), 0).toInt(), 2);
 }
 
+// Like FinTube: YouTube straight through yt-dlp when it is there ("automatic"),
+// Piped only as the fallback (its public servers are mostly blocked by YouTube)
+bool Controller::ytDlpFirst() const
+{
+    const int w = videoWay();
+    return w == 2 || (w == 0 && !YtDlp::program().isEmpty());
+}
+
 QString Controller::ytDlpInfo()
 {
     if (!m_ytdlp.available())
-        return tr("yt-dlp nicht gefunden. Installieren: README, Abschnitt 0.46.0 (nach ~/.local/bin).");
+        return tr("yt-dlp nicht gefunden. Am einfachsten FinTube installieren und dort yt-dlp laden (SailAuto nutzt es mit), "
+                  "oder yt-dlp nach ~/.local/bin (README, Abschnitt 0.46.0).");
     const QString v = m_ytdlp.version();
     return tr("yt-dlp gefunden: %1%2").arg(YtDlp::program(), v.isEmpty() ? QString() : QStringLiteral(" (") + v + QLatin1Char(')'));
 }
@@ -4179,13 +4191,23 @@ void Controller::onVideoList(const QVector<VideoItem> &items, const QString &err
 {
     if (m_videoSource >= 1 && m_videoSource <= 3) return; // own lists are showing meanwhile
     // Piped failed: the same search / playlist once more through yt-dlp
-    if (!err.isEmpty() && !viaYtDlp && videoWay() == 0 && m_ytdlp.available()
+    if (!err.isEmpty() && !viaYtDlp && videoWay() == 0 && m_ytdlp.available() && !m_videoListTriedPiped
         && (!m_videoLastSearch.isEmpty() || !m_videoLastPlaylist.isEmpty())) {
         appendLog(QStringLiteral("Video: Piped ohne Liste (%1), versuche yt-dlp").arg(err));
         if (!m_videoLastSearch.isEmpty()) m_ytdlp.search(m_videoLastSearch);
         else m_ytdlp.playlist(m_videoLastPlaylist);
         return;
     }
+    // yt-dlp failed (automatic): once more through Piped
+    if (!err.isEmpty() && viaYtDlp && videoWay() == 0 && !m_videoListTriedPiped
+        && (!m_videoLastSearch.isEmpty() || !m_videoLastPlaylist.isEmpty())) {
+        appendLog(QStringLiteral("Video: yt-dlp ohne Liste (%1), versuche Piped").arg(err));
+        m_videoListTriedPiped = true;
+        if (!m_videoLastSearch.isEmpty()) m_piped.search(m_videoLastSearch);
+        else m_piped.playlist(m_videoLastPlaylist);
+        return;
+    }
+    m_videoListTriedPiped = false;
     m_videoItems = items;
     // the log gets the count and the way, never the search words
     appendLog(err.isEmpty() ? QStringLiteral("Video: %1 Videos über %2").arg(items.size()).arg(viaYtDlp ? QStringLiteral("yt-dlp") : QUrl(m_piped.instance()).host())
@@ -4203,9 +4225,16 @@ void Controller::onVideoList(const QVector<VideoItem> &items, const QString &err
 void Controller::onVideoStream(const VideoStream &st, const QString &err, bool viaYtDlp)
 {
     if (st.id != m_videoCurrent.id) return; // an older request
-    if (!err.isEmpty() && !viaYtDlp && videoWay() == 0 && m_ytdlp.available()) {
+    if (!err.isEmpty() && !viaYtDlp && videoWay() == 0 && m_ytdlp.available() && !m_videoTriedOther) {
         appendLog(QStringLiteral("Video: Piped ohne Stream (%1), versuche yt-dlp").arg(err));
+        m_videoTriedOther = true;
         m_ytdlp.stream(m_videoCurrent);
+        return;
+    }
+    if (!err.isEmpty() && viaYtDlp && videoWay() == 0 && !m_videoTriedOther) {
+        appendLog(QStringLiteral("Video: yt-dlp ohne Stream (%1), versuche Piped").arg(err));
+        m_videoTriedOther = true;
+        m_piped.stream(m_videoCurrent.id);
         return;
     }
     if (!err.isEmpty()) {
@@ -4217,7 +4246,7 @@ void Controller::onVideoStream(const VideoStream &st, const QString &err, bool v
     }
     appendLog(QStringLiteral("Video: Stream %1%2").arg(st.quality, st.hls ? QStringLiteral(" (HLS)") : QString()));
     if (m_mpris.playing()) m_mpris.pause(); // the music stops while the video runs
-    m_video.play(st.url, st.title.isEmpty() ? m_videoCurrent.title : st.title);
+    m_video.play(st.url, st.title.isEmpty() ? m_videoCurrent.title : st.title, st.audioUrl, st.headers);
     if (!standing()) m_video.pause(); // starts when standing (tap ▶)
     pushVideoState();
 }

@@ -28,6 +28,8 @@ struct VideoItem {
 
 struct VideoStream {
     QString id, title, uploader, url, quality;
+    QString audioUrl;                 // separate sound track (yt-dlp: video-only + audio-only, as FinTube)
+    QList<QPair<QByteArray, QByteArray>> headers; // HTTP headers the stream wants (yt-dlp's User-Agent …)
     bool hls = false;
     int seconds = 0;
 };

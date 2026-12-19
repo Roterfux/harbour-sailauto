@@ -385,6 +385,8 @@ private:
     // yt-dlp: second way when Piped fails (QSettings video/source: 0 automatic, 1 only Piped, 2 only yt-dlp)
     YtDlp m_ytdlp;
     int videoWay() const;
+    bool ytDlpFirst() const;
+    bool m_videoTriedOther = false, m_videoListTriedPiped = false; // this video/list: the other way (Piped / yt-dlp) was tried
     QString m_videoLastSearch, m_videoLastPlaylist; // repeated with yt-dlp if Piped fails
     void onVideoList(const QVector<VideoItem> &items, const QString &err, bool viaYtDlp);
     void onVideoStream(const VideoStream &st, const QString &err, bool viaYtDlp);

@@ -112,10 +112,10 @@ Page {
                         currentIndex: Number(controller.setting("video/source", 0))
                         description: (currentIndex === 1 ? qsTr("Nur Piped.")
                                       : currentIndex === 2 ? qsTr("Nur yt-dlp auf dem Telefon: Suche, Playlists, Abspielen. Keine Trends.")
-                                      : qsTr("Piped; antwortet Piped nicht, holt yt-dlp auf dem Telefon den Stream (und die Suche)."))
+                                      : qsTr("Wie FinTube: yt-dlp auf dem Telefon für Suche und Abspielen (Bild und Ton getrennt, bis 480p), Piped nur als Ersatz und für Trends."))
                                      + " " + (visible ? controller.ytDlpInfo() : "")
                         menu: ContextMenu {
-                            MenuItem { text: qsTr("Automatisch (Piped, sonst yt-dlp)") }
+                            MenuItem { text: qsTr("Automatisch (yt-dlp, sonst Piped)") }
                             MenuItem { text: qsTr("Nur Piped") }
                             MenuItem { text: qsTr("Nur yt-dlp") }
                         }

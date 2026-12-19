@@ -14,7 +14,18 @@
 
 namespace {
 QString localBin() { return QDir::homePath() + QStringLiteral("/.local/bin"); }
+
+// Folders that may hold yt-dlp (and deno, its JavaScript runtime for YouTube's
+// challenges): SailAuto's own, then the ones FinTube/FinTune keep up to date
+// (only run from there, never written), then ~/.local/bin and ~/.deno/bin.
+QStringList toolDirs()
+{
+    const QString share = QDir::homePath() + QStringLiteral("/.local/share/");
+    return {share + QStringLiteral("org.roterfux/harbour-sailauto/bin"), share + QStringLiteral("harbour-fintube/bin"),
+            share + QStringLiteral("harbour-fintune/bin"), share + QStringLiteral("harbour-youfish/bin"), localBin(),
+            QDir::homePath() + QStringLiteral("/.deno/bin")};
 }
+} // namespace
 
 YtDlp::YtDlp(QObject *parent) : QObject(parent) {}
 
@@ -22,16 +33,30 @@ QString YtDlp::program()
 {
     const QString env = QString::fromLocal8Bit(qgetenv("SAILAUTO_YTDLP"));
     if (!env.isEmpty()) return QFileInfo(env).isExecutable() ? env : QString();
-    const QString local = localBin() + QStringLiteral("/yt-dlp");
-    if (QFileInfo(local).isExecutable()) return local;
+    for (const QString &d : toolDirs()) {
+        const QString f = d + QStringLiteral("/yt-dlp");
+        if (QFileInfo(f).isExecutable()) return f;
+    }
     return QStandardPaths::findExecutable(QStringLiteral("yt-dlp"));
+}
+
+QString YtDlp::deno()
+{
+    for (const QString &d : toolDirs()) {
+        const QString f = d + QStringLiteral("/deno");
+        if (QFileInfo(f).isExecutable()) return f;
+    }
+    return QStandardPaths::findExecutable(QStringLiteral("deno"));
 }
 
 QProcess *YtDlp::start(const QStringList &args, int timeoutMs)
 {
     QProcess *p = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("PATH"), localBin() + QLatin1Char(':') + env.value(QStringLiteral("PATH"))); // deno next to it
+    QString path = env.value(QStringLiteral("PATH"));
+    const QString d = deno();
+    if (!d.isEmpty()) path = QFileInfo(d).absolutePath() + QLatin1Char(':') + path; // yt-dlp finds deno on PATH
+    env.insert(QStringLiteral("PATH"), localBin() + QLatin1Char(':') + path);
     p->setProcessEnvironment(env);
     p->start(program(), args);
     QTimer::singleShot(timeoutMs, p, [p]() { if (p->state() != QProcess::NotRunning) p->kill(); });
@@ -69,22 +94,58 @@ void YtDlp::stream(const VideoItem &v)
         emit streamReady(s, available() ? QStringLiteral("Video ist unter Dienste ausgeschaltet") : QStringLiteral("yt-dlp nicht installiert"));
         return;
     }
-    emit log(QStringLiteral("Video: frage yt-dlp …"));
-    // One file with picture and sound (GStreamer plays one address), up to 720p
-    const QStringList args = {QStringLiteral("-g"), QStringLiteral("--no-playlist"), QStringLiteral("--no-warnings"),
-                              QStringLiteral("-f"), QStringLiteral("best[height<=720][ext=mp4][vcodec!=none][acodec!=none]/18/best[height<=720][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]"),
-                              QStringLiteral("https://www.youtube.com/watch?v=") + v.id};
-    QProcess *p = start(args, 45000);
+    emit log(QStringLiteral("Video: frage yt-dlp%1 …").arg(deno().isEmpty() ? QString() : QStringLiteral(" (mit Deno)")));
+    // As FinTube: picture and sound as separate streams (YouTube hardly offers
+    // both in one file any more), the player runs both. The car screen is
+    // 800x480, so up to 480p, H.264 first (hardware decoder), then VP9; the old
+    // combined formats only as the last way.
+    const QString fmt = QStringLiteral("bv*[height<=480][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=480][vcodec^=avc1]+ba"
+                                       "/bv*[height<=480][vcodec^=vp9]+ba/b[height<=480][vcodec!=none][acodec!=none]/18/b");
+    const QStringList args = {QStringLiteral("-J"), QStringLiteral("--no-playlist"), QStringLiteral("--no-warnings"),
+                              QStringLiteral("-f"), fmt, QStringLiteral("https://www.youtube.com/watch?v=") + v.id};
+    QProcess *p = start(args, 60000);
     connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p, s](int code, QProcess::ExitStatus) mutable {
         p->deleteLater();
-        const QStringList out = QString::fromUtf8(p->readAllStandardOutput()).split(QLatin1Char('\n'), QString::SkipEmptyParts);
-        if (code == 0 && out.size() == 1 && out.first().startsWith(QStringLiteral("http"))) {
-            s.url = out.first().trimmed();
-            s.quality = QStringLiteral("yt-dlp");
-            emit streamReady(s, QString());
-        } else {
-            emit streamReady(s, code == 0 ? QStringLiteral("kein Stream mit Bild und Ton") : lastError(p->readAllStandardError()));
+        if (code != 0) {
+            emit streamReady(s, lastError(p->readAllStandardError()));
+            return;
         }
+        const QJsonObject o = QJsonDocument::fromJson(p->readAllStandardOutput()).object();
+        auto headersOf = [](const QJsonObject &f) {
+            QList<QPair<QByteArray, QByteArray>> h;
+            const QJsonObject hh = f.value(QStringLiteral("http_headers")).toObject();
+            for (auto it = hh.constBegin(); it != hh.constEnd(); ++it)
+                h.append(qMakePair(it.key().toUtf8(), it.value().toString().toUtf8()));
+            return h;
+        };
+        auto describe = [](const QJsonObject &f) {
+            const QString codec = f.value(QStringLiteral("vcodec")).toString().section(QLatin1Char('.'), 0, 0);
+            const int h = f.value(QStringLiteral("height")).toInt();
+            return h > 0 ? QStringLiteral("%1p %2").arg(h).arg(codec) : codec;
+        };
+        const QJsonArray parts = o.value(QStringLiteral("requested_formats")).toArray();
+        if (parts.size() == 2) { // picture + sound
+            for (const QJsonValue &pv : parts) {
+                const QJsonObject f = pv.toObject();
+                const bool video = f.value(QStringLiteral("vcodec")).toString() != QLatin1String("none");
+                if (video) {
+                    s.url = f.value(QStringLiteral("url")).toString();
+                    s.headers = headersOf(f);
+                    s.quality = QStringLiteral("yt-dlp, %1 + Ton getrennt").arg(describe(f));
+                } else {
+                    s.audioUrl = f.value(QStringLiteral("url")).toString();
+                }
+            }
+        } else {
+            s.url = o.value(QStringLiteral("url")).toString();
+            s.headers = headersOf(o);
+            s.quality = QStringLiteral("yt-dlp, %1").arg(describe(o));
+        }
+        if (!s.url.startsWith(QStringLiteral("http")) || (parts.size() == 2 && !s.audioUrl.startsWith(QStringLiteral("http")))) {
+            emit streamReady(s, QStringLiteral("yt-dlp gab keine Stream-Adresse"));
+            return;
+        }
+        emit streamReady(s, QString());
     });
     connect(p, &QProcess::errorOccurred, this, [this, p, s](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;

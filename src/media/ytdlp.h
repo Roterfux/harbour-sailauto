@@ -1,7 +1,7 @@
-// yt-dlp on the phone as a second way to YouTube when Piped does not answer.
-// Only used if the program is there (~/.local/bin/yt-dlp, PATH or
-// SAILAUTO_YTDLP). It asks YouTube directly; newer versions want a JavaScript
-// runtime (deno) for YouTube, also looked for in ~/.local/bin.
+// yt-dlp on the phone: the main way to YouTube (as in FinTube), Piped is the
+// fallback. Found in SailAuto's own bin folder, in FinTube's (its yt-dlp and
+// deno are kept up to date there; SailAuto only runs them), ~/.local/bin, PATH
+// or SAILAUTO_YTDLP. Newer versions want deno for YouTube's challenges.
 #pragma once
 
 #include "piped.h"
@@ -17,6 +17,7 @@ class YtDlp : public QObject
 public:
     explicit YtDlp(QObject *parent = nullptr);
     static QString program();   // empty: not installed
+    static QString deno();      // JavaScript runtime yt-dlp uses for YouTube (empty: none)
     QString version();          // "" if not installed (cached)
     bool available() { return !program().isEmpty(); }
     void stream(const VideoItem &v);     // -> streamReady

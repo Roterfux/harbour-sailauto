@@ -9,12 +9,15 @@
 #include <QImage>
 #include <QMutex>
 #include <QObject>
+#include <QList>
+#include <QPair>
 #include <QString>
 #include <QTimer>
 #include <atomic>
 
 typedef struct _GstElement GstElement;
 typedef struct _GstAppSink GstAppSink;
+typedef struct _GstPad GstPad;
 
 class VideoPlayer : public QObject
 {
@@ -23,7 +26,12 @@ public:
     explicit VideoPlayer(QObject *parent = nullptr);
     ~VideoPlayer() override;
 
-    void play(const QString &url, const QString &title);
+    // audioUrl: separate sound track (then two sources, as FinTube); headers: for both requests
+    void play(const QString &url, const QString &title, const QString &audioUrl = QString(),
+              const QList<QPair<QByteArray, QByteArray>> &headers = {});
+    // Called on the GStreamer thread
+    void onSourceSetup(GstElement *source);
+    void onPadAdded(GstElement *decoder, GstPad *pad);
     void pause();
     void resume();
     void toggle() { if (m_playing) pause(); else resume(); }
@@ -56,6 +64,8 @@ private:
     void pollBus();
     GstElement *m_pipe = nullptr;
     GstElement *m_sink = nullptr;
+    GstElement *m_vbin = nullptr, *m_abin = nullptr, *m_vdec = nullptr; // two-source pipeline
+    QList<QPair<QByteArray, QByteArray>> m_headers;
     QTimer m_busTimer;
     bool m_playing = false, m_buffering = false, m_decoderLogged = false;
     qint64 m_durationMs = 0;

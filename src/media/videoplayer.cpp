@@ -33,21 +33,111 @@ VideoPlayer::VideoPlayer(QObject *parent) : QObject(parent)
 
 VideoPlayer::~VideoPlayer() { stop(); }
 
-void VideoPlayer::play(const QString &url, const QString &title)
+static void sourceSetup(GstElement *, GstElement *source, gpointer self)
+{
+    static_cast<VideoPlayer *>(self)->onSourceSetup(source);
+}
+
+static void padAdded(GstElement *decoder, GstPad *pad, gpointer self)
+{
+    static_cast<VideoPlayer *>(self)->onPadAdded(decoder, pad);
+}
+
+// The HTTP source gets the headers the stream address was made for
+// (googlevideo answers 403 to another User-Agent).
+void VideoPlayer::onSourceSetup(GstElement *source)
+{
+    if (m_headers.isEmpty()) return;
+    GstStructure *extra = gst_structure_new_empty("extra-headers");
+    for (const auto &h : m_headers) {
+        if (h.first.compare("User-Agent", Qt::CaseInsensitive) == 0) {
+            if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "user-agent"))
+                g_object_set(source, "user-agent", h.second.constData(), nullptr);
+            continue;
+        }
+        gst_structure_set(extra, h.first.constData(), G_TYPE_STRING, h.second.constData(), nullptr);
+    }
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "extra-headers"))
+        g_object_set(source, "extra-headers", extra, nullptr);
+    gst_structure_free(extra);
+}
+
+// Two sources: picture pads go to the picture bin, sound pads to the sound bin,
+// anything else (a second track) into a fakesink so nothing stalls.
+void VideoPlayer::onPadAdded(GstElement *decoder, GstPad *pad)
+{
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    if (!caps) caps = gst_pad_query_caps(pad, nullptr);
+    const gchar *name = caps && gst_caps_get_size(caps) ? gst_structure_get_name(gst_caps_get_structure(caps, 0)) : "";
+    const bool video = g_str_has_prefix(name, "video/"), audio = g_str_has_prefix(name, "audio/");
+    if (caps) gst_caps_unref(caps);
+    GstElement *target = nullptr;
+    if (video && decoder == m_vdec) target = m_vbin;
+    else if (audio && decoder != m_vdec) target = m_abin;
+    GstPad *sinkPad = target ? gst_element_get_static_pad(target, "sink") : nullptr;
+    if (sinkPad && !gst_pad_is_linked(sinkPad) && gst_pad_link(pad, sinkPad) == GST_PAD_LINK_OK) {
+        gst_object_unref(sinkPad);
+        return;
+    }
+    if (sinkPad) gst_object_unref(sinkPad);
+    GstElement *fake = gst_element_factory_make("fakesink", nullptr);
+    if (!fake) return;
+    g_object_set(fake, "sync", FALSE, nullptr);
+    gst_bin_add(GST_BIN(m_pipe), fake);
+    gst_element_sync_state_with_parent(fake);
+    GstPad *fp = gst_element_get_static_pad(fake, "sink");
+    gst_pad_link(pad, fp);
+    gst_object_unref(fp);
+}
+
+void VideoPlayer::play(const QString &url, const QString &title, const QString &audioUrl,
+                       const QList<QPair<QByteArray, QByteArray>> &headers)
 {
     stop();
     if (!gst_is_initialized()) gst_init(nullptr, nullptr);
     m_title = title;
-    m_pipe = gst_element_factory_make("playbin", "sailauto-video");
+    m_headers = headers;
     GError *err = nullptr;
     // Picture: any size in, 640x360 BGRx out (borders keep the shape)
     GstElement *vbin = gst_parse_bin_from_description(
-        "videoconvert ! videoscale add-borders=true ! video/x-raw,format=BGRx,width=640,height=360,pixel-aspect-ratio=1/1 "
+        "queue max-size-time=3000000000 max-size-bytes=0 max-size-buffers=0 ! videoconvert ! videoscale add-borders=true "
+        "! video/x-raw,format=BGRx,width=640,height=360,pixel-aspect-ratio=1/1 "
         "! appsink name=vsink max-buffers=2 drop=true sync=true", TRUE, &err);
+    if (audioUrl.isEmpty()) { // one address: playbin does it all
+        m_pipe = gst_element_factory_make("playbin", "sailauto-video");
+        if (m_pipe && vbin) {
+            g_object_set(m_pipe, "video-sink", vbin, nullptr);
+            g_object_set(m_pipe, "uri", url.toUtf8().constData(), nullptr);
+            g_signal_connect(m_pipe, "source-setup", G_CALLBACK(sourceSetup), this);
+        }
+    } else { // picture and sound from two addresses
+        m_pipe = gst_pipeline_new("sailauto-video");
+        m_abin = gst_parse_bin_from_description(
+            "queue max-size-time=3000000000 max-size-bytes=0 max-size-buffers=0 ! audioconvert ! audioresample ! autoaudiosink",
+            TRUE, nullptr);
+        m_vdec = gst_element_factory_make("uridecodebin", "vsrc");
+        GstElement *adec = gst_element_factory_make("uridecodebin", "asrc");
+        if (m_pipe && vbin && m_abin && m_vdec && adec) {
+            m_vbin = vbin;
+            gst_bin_add_many(GST_BIN(m_pipe), m_vdec, adec, vbin, m_abin, nullptr);
+            for (GstElement *d : {m_vdec, adec}) {
+                g_object_set(d, "uri", (d == m_vdec ? url : audioUrl).toUtf8().constData(), "use-buffering", TRUE, nullptr);
+                g_signal_connect(d, "pad-added", G_CALLBACK(padAdded), this);
+                g_signal_connect(d, "source-setup", G_CALLBACK(sourceSetup), this);
+            }
+        } else {
+            for (GstElement *e : {m_abin, m_vdec, adec})
+                if (e) gst_object_unref(e);
+            m_abin = m_vdec = nullptr;
+            if (m_pipe) { gst_object_unref(m_pipe); m_pipe = nullptr; }
+        }
+    }
     if (!m_pipe || !vbin) {
-        emit error(QStringLiteral("GStreamer: %1").arg(err ? QString::fromUtf8(err->message) : QStringLiteral("playbin fehlt")));
+        emit error(QStringLiteral("GStreamer: %1").arg(err ? QString::fromUtf8(err->message) : QStringLiteral("playbin/uridecodebin fehlt")));
         if (err) g_error_free(err);
+        if (vbin && !m_pipe) gst_object_unref(vbin);
         if (m_pipe) { gst_object_unref(m_pipe); m_pipe = nullptr; }
+        m_vbin = m_abin = m_vdec = nullptr;
         return;
     }
     m_sink = gst_bin_get_by_name(GST_BIN(vbin), "vsink");
@@ -55,15 +145,13 @@ void VideoPlayer::play(const QString &url, const QString &title)
     cb.new_sample = newSample;
     gst_app_sink_set_callbacks(GST_APP_SINK(m_sink), &cb, this, nullptr);
     g_object_set(m_sink, "ts-offset", gint64(m_delayMs) * GST_MSECOND, nullptr);
-    g_object_set(m_pipe, "video-sink", vbin, nullptr);
-    g_object_set(m_pipe, "uri", url.toUtf8().constData(), nullptr);
     g_signal_connect(m_pipe, "deep-element-added", G_CALLBACK(elementAdded), this);
     m_decoderLogged = false;
     m_durationMs = 0;
     gst_element_set_state(m_pipe, GST_STATE_PLAYING);
     m_playing = true;
     m_busTimer.start();
-    emit log(QStringLiteral("Video: Start (Bild %1 ms später)").arg(m_delayMs));
+    emit log(QStringLiteral("Video: Start%1 (Bild %2 ms später)").arg(audioUrl.isEmpty() ? QString() : QStringLiteral(", Bild und Ton getrennt")).arg(m_delayMs));
     emit stateChanged();
 }
 
@@ -144,6 +232,7 @@ void VideoPlayer::stop()
     }
     m_pipe = nullptr;
     m_sink = nullptr;
+    m_vbin = m_abin = m_vdec = nullptr; // owned by the pipeline
     const bool was = m_playing;
     m_playing = false;
     m_buffering = false;
