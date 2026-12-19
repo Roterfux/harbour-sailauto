@@ -96,6 +96,9 @@ public:
     bool videoShowing() const { return m_page == VideoPage && m_videoView == 1; }
     bool videoFullscreen() const { return videoShowing() && m_videoFull && !m_videoKb; }
     void setParked(bool parked) { m_parked = parked; }
+    // Car's own radio (ExLAP radio text): shown on the music page while the phone plays nothing
+    void setCarRadio(const QString &station, const QString &artist, const QString &title, const QString &extra)
+    { m_radioStation = station; m_radioArtist = artist; m_radioSong = title; m_radioExtra = extra; }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
     // Traffic warning on the route (empty title = none); severe: red, else orange
@@ -402,6 +405,7 @@ private:
     void drawPhonePage(QPainter &p, const QRect &body);
     void phoneTap(const QPoint &pt);
     bool m_hasPlayer = false, m_mediaPlaying = false;
+    QString m_radioStation, m_radioArtist, m_radioSong, m_radioExtra; // m_radioSong: title
     QString m_player, m_title, m_artist, m_album;
     QImage m_art;
     qint64 m_posMs = 0, m_lenMs = 0;

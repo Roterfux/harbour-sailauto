@@ -269,6 +269,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
     });
     connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
+    connect(&m_exlap, &Exlap::radioChanged, this, &Controller::pushCarRadio);
+    connect(&m_exlap, &Exlap::changed, this, &Controller::pushCarRadio); // songs time out
     connect(&m_exlap, &Exlap::changed, this, &Controller::updateFuelMap);
     connect(&m_cams, &SpeedCams::log, this, &Controller::appendLog);
     connect(&m_carWatch, &CarWatch::log, this, &Controller::appendLog);
@@ -4167,4 +4169,10 @@ void Controller::onVideoStream(const VideoStream &st, const QString &err, bool v
     m_video.play(st.url, st.title.isEmpty() ? m_videoCurrent.title : st.title);
     if (!standing()) m_video.pause(); // starts when standing (tap ▶)
     pushVideoState();
+}
+
+void Controller::pushCarRadio()
+{
+    const Exlap::CarRadio r = m_exlap.carRadio(); // not logged: station and song stay out of the log
+    m_screen.setCarRadio(r.station, r.artist, r.title, r.extra);
 }

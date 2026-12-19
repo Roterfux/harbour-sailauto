@@ -3190,15 +3190,59 @@ void CarScreen::drawPage(QPainter &p)
             m_musicAppButtons.clear();
             const int note = body.height() / 4;
             QFont g = p.font();
-            g.setPixelSize(note);
-            p.setFont(g);
-            drawMdi(p, QRectF(body.center().x() - note / 2.0, body.top() + 5, note, note), QStringLiteral("music"), c.accent);
-            g.setPixelSize(bar / 2);
-            g.setBold(true);
-            p.setFont(g);
-            p.setPen(c.text);
-            p.drawText(QRect(body.left(), body.top() + note + 10, body.width(), bar * 2 / 3), Qt::AlignCenter,
-                       QStringLiteral("Gerade läuft keine Musik"));
+            if (!m_radioStation.isEmpty() || !m_radioSong.isEmpty()) {
+                // The car's own radio plays: what the RDS/DAB text says
+                const int pad = padding();
+                const QRect card(body.left() + bar * 4 + pad, body.top(), body.width() - bar * 4 - pad, note + 10 + bar * 2 / 3);
+                p.setPen(Qt::NoPen);
+                p.setBrush(c.panel);
+                p.drawRoundedRect(card, 14, 14);
+                const int is = qMin(card.height() - 2 * pad, bar * 3 / 2);
+                const QRect ir(card.left() + pad, card.center().y() - is / 2, is, is);
+                drawMdi(p, ir, QStringLiteral("radio"), c.accent);
+                const QRect tr(ir.right() + pad, card.top() + pad / 2, card.right() - ir.right() - 2 * pad, card.height() - pad);
+                g.setPixelSize(bar * 7 / 20);
+                g.setBold(false);
+                p.setFont(g);
+                p.setPen(c.dim);
+                const int l1 = bar / 2;
+                p.drawText(QRect(tr.left(), tr.top(), tr.width(), l1), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Autoradio"));
+                g.setPixelSize(bar * 3 / 5);
+                g.setBold(true);
+                p.setFont(g);
+                p.setPen(c.text);
+                const int l2 = bar * 3 / 4;
+                drawFit(p, QRect(tr.left(), tr.top() + l1, tr.width(), l2), Qt::AlignLeft | Qt::AlignVCenter,
+                        m_radioStation.isEmpty() ? QStringLiteral("Radio") : m_radioStation);
+                const int l3 = (tr.bottom() - tr.top() - l1 - l2) / 2;
+                g.setPixelSize(qMin(bar * 2 / 5, l3 * 9 / 10));
+                if (!m_radioSong.isEmpty()) { // title, artist below
+                    g.setBold(true);
+                    p.setFont(g);
+                    p.setPen(c.text);
+                    drawFit(p, QRect(tr.left(), tr.top() + l1 + l2, tr.width(), l3), Qt::AlignLeft | Qt::AlignVCenter, m_radioSong);
+                    g.setBold(false);
+                    p.setFont(g);
+                    p.setPen(c.dim);
+                    drawFit(p, QRect(tr.left(), tr.top() + l1 + l2 + l3, tr.width(), l3), Qt::AlignLeft | Qt::AlignVCenter, m_radioArtist);
+                } else if (!m_radioExtra.isEmpty()) {
+                    g.setBold(false);
+                    p.setFont(g);
+                    p.setPen(c.dim);
+                    p.drawText(QRect(tr.left(), tr.top() + l1 + l2, tr.width(), 2 * l3),
+                               Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_radioExtra);
+                }
+            } else {
+                g.setPixelSize(note);
+                p.setFont(g);
+                drawMdi(p, QRectF(body.center().x() - note / 2.0, body.top() + 5, note, note), QStringLiteral("music"), c.accent);
+                g.setPixelSize(bar / 2);
+                g.setBold(true);
+                p.setFont(g);
+                p.setPen(c.text);
+                p.drawText(QRect(body.left(), body.top() + note + 10, body.width(), bar * 2 / 3), Qt::AlignCenter,
+                           QStringLiteral("Gerade läuft keine Musik"));
+            }
             QVector<CarApp> media;
             for (const CarApp &a : m_apps)
                 if (a.media && media.size() < 4) media.append(a);

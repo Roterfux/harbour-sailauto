@@ -50,6 +50,10 @@ public:
     DriveStats driveStats() const { return m_drive; }
 
     QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
+    // Car radio (from the RDS/DAB text, Radio_Text): station, "Artist - Title", other text
+    struct CarRadio { QString station, artist, title, extra; };
+    CarRadio carRadio() const;
+    void radioText(const QString &text); // sorts one text in (public for tests)
     QString status() const { return m_status; }
     QString dumpFile() const { return m_file.fileName(); }
 
@@ -60,6 +64,7 @@ signals:
     void handNear(bool near); // car's proximity sensor at the display
     void log(const QString &line);
     void changed(); // a known value changed
+    void radioChanged();
 
 private:
     enum St { Pending, WaitConn, WaitInit, Caps, Challenge, AuthResult, Directory, Ready, Failed };
@@ -90,6 +95,8 @@ private:
     QSet<QString> m_asked;     // command descriptions asked for
     QHash<QString, QString> m_lastRaw;    // url -> last Dat (log only changes)
     QVariantMap m_values;
+    CarRadio m_radio;
+    QElapsedTimer m_radioStationSeen, m_radioSongClock;
     QSet<QString> m_seenUrls;
     double m_rangeKm = -1, m_tankPct = -1, m_outside = -999, m_yaw = -999;
     double m_cons = -1, m_consCycle = -1, m_consShort = -1, m_odo = -1, m_kmh = -1, m_tankLiters = 58;

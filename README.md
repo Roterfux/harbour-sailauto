@@ -194,6 +194,8 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.59.0 – Autoradio auf der Musik-Seite**: Läuft am Telefon keine Musik, zeigt die Musik-Seite jetzt eine Karte „Autoradio“ mit Sender, Titel und Interpret vom Radio des Autos. Die Daten kommen aus dem RDS-/DAB-Text (ExLAP `Radio_Text`), denn `Radio_Tuner` liefert beim Touran nichts. Der Text wechselt zwischen Sendername, „Interpret - Titel“ und Werbesprüchen; SailAuto sortiert das: kurzer Text in Großbuchstaben = Sender (bei Wechsel verschwindet das alte Lied), „ - “ = Lied (verschwindet nach 6 Minuten), Rest = Nebenzeile. Sender und Lieder kommen nicht ins Protokoll. Simulator: `--exlap-set 'URL=a||b||c'` wechselt den Wert alle 3 s.
+
 **0.58.0 – Spiele im Stand**: Neue App „Spiele“ (Apps-Seite) mit zwei ruhigen Spielen, nur im Stand (Parkstellung oder Fahrstatus „steht“); beim Losfahren pausiert das Spiel. *Kugel-Labyrinth*: Finger auf das Brett legen und ziehen – wie ein Joystick kippt das Brett, die Kugel rollt langsam ins Loch unten rechts; Zeit und Bestzeit. *Tresor knacken*: Drehscheibe mit dem Finger im Kreis drehen (oder mit dem Drehregler, falls das Auto ihn meldet), drei Zahlen abwechselnd rechts/links herum finden; bleibt die Scheibe kurz auf der richtigen Zahl stehen, klickt es im Lautsprecher und das Licht in der Mitte leuchtet (das Licht kommt ohne Verzögerung, der Ton etwas später). Bestzeiten werden gespeichert. Simulator: `--tap x,y>x2,y2~s:halten@t` (Ziehen), `--circle`, `--rotary`.
 
 **0.57.0 – Kippen nach Tempo, ruhigere 3D-Gebäude**: Die Karte kippt jetzt

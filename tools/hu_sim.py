@@ -394,7 +394,7 @@ class HeadUnit:
                    "RSE_L-CA2000": "T53Facvq51jO8vQJrBNx3MqLWmPcHf/hkow7yLu7SuA==",
                    "RSE_3-DE1400": "KozPo8iE0j72pkbWXKcP0QihpxgML3Opp8fNJZ0wN24==",
                    "ML_74-125000": "Fo7arEpPhAgMMznzxRlV8B7eeZgNDIYQcy0Gr7Ad1Fg=="}
-    EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange"],
+    EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange", "Radio_Text"],
                   "RSE_L-CA2000": ["vehicleSpeed", "totalRange"], "ML_74-125000": [], "Test_TB-105000": ["yawRate"]}
 
     def exlap_send(self, xml):
@@ -424,8 +424,11 @@ class HeadUnit:
                     self.exlap_send("<Status><Alive/></Status>")
                 el = time.time() - t0
                 for sid, url in list(self.ex_subs):
-                    if url in self.ex_set:
-                        body = self.ex_set[url]
+                    if url in self.ex_set:  # "a||b||c": the next one every 3 s
+                        parts = self.ex_set[url].split("||")
+                        body = parts[int(el / 3) % len(parts)]
+                    elif url == "Radio_Text":
+                        continue  # only with --exlap-set
                     elif url == "totalRange":
                         body = '<Abs name="range" val="%d"/><Txt name="unit" val="km"/>' % max(0, 95 - int(el * 2))
                     elif url == "tankLevelPrimary":
@@ -596,7 +599,7 @@ def main():
                     help="offer a VW ExLAP vendor channel with a fake ExLAP server (silent: no beacons)")
     ap.add_argument("--auth-fail", action="store_true",
                     help="answer the TLS handshake with a failed AUTH_COMPLETE (certificate refused)")
-    ap.add_argument("--exlap-set", action="append", default=[],
+    ap.add_argument("--exlap-set", action="append", default=[],  # value "a||b": changes every 3 s
                     help='ExLAP value: URL=XML, e.g. outsideTemperature=\'<Abs name="temperature" val="1.5"/>\' (repeatable), or @FILE with one per line')
     ap.add_argument("--gear-at", action="append", default=[],
                     help="send gear G at S seconds after focus: S:G (101 = P, 100 = D), repeatable")

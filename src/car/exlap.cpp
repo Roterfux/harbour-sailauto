@@ -103,6 +103,10 @@ void Exlap::attach(aap::Session *session)
     m_asked.clear();
     m_lastRaw.clear();
     m_seenUrls.clear();
+    if (!m_radio.station.isEmpty() || !m_radio.title.isEmpty() || !m_radio.extra.isEmpty()) {
+        m_radio = CarRadio();
+        emit radioChanged();
+    }
     m_partial.clear();
     m_closedCount = 0;
     m_drive = DriveStats();
@@ -415,6 +419,58 @@ void Exlap::feed(int idx, const QString &innerRaw)
     }
 }
 
+// The radio text changes between the station name ("HITRADIO OE3"), the song
+// ("Artist - Title") and slogans ("Online auf oe3.ORF.at"). The car sends no
+// tuner data, so the station is guessed: short, no dots or slashes, and either
+// in capitals (RDS name) or the first such text / one after 90 s without the old name.
+void Exlap::radioText(const QString &raw)
+{
+    QString t = raw;
+    t.replace(QLatin1String("&apos;"), QLatin1String("'")).replace(QLatin1String("&quot;"), QLatin1String("\""))
+     .replace(QLatin1String("&lt;"), QLatin1String("<")).replace(QLatin1String("&gt;"), QLatin1String(">"))
+     .replace(QLatin1String("&amp;"), QLatin1String("&"));
+    t = t.simplified();
+    if (t.isEmpty()) return;
+    const CarRadio before = m_radio;
+    const int dash = t.indexOf(QLatin1String(" - "));
+    if (dash > 0 && dash + 3 < t.size()) {
+        m_radio.artist = t.left(dash).trimmed();
+        m_radio.title = t.mid(dash + 3).trimmed();
+        m_radioSongClock.start();
+    } else {
+        const bool shortName = t.size() <= 16 && !t.contains(QLatin1Char('.')) && !t.contains(QLatin1Char('/'))
+                               && !t.contains(QLatin1Char(':'));
+        const bool capitals = t == t.toUpper() && t != t.toLower();
+        if (t == m_radio.station) {
+            m_radioStationSeen.start();
+        } else if (shortName && (capitals || m_radio.station.isEmpty()
+                                 || !m_radioStationSeen.isValid() || m_radioStationSeen.elapsed() > 90000)) {
+            if (!m_radio.station.isEmpty()) { // another station: old song and text are gone
+                m_radio.artist.clear();
+                m_radio.title.clear();
+                m_radio.extra.clear();
+            }
+            m_radio.station = t;
+            m_radioStationSeen.start();
+        } else {
+            m_radio.extra = t;
+        }
+    }
+    if (before.station != m_radio.station || before.artist != m_radio.artist || before.title != m_radio.title
+        || before.extra != m_radio.extra)
+        emit radioChanged();
+}
+
+Exlap::CarRadio Exlap::carRadio() const
+{
+    CarRadio r = m_radio;
+    if (!m_radioSongClock.isValid() || m_radioSongClock.elapsed() > 6 * 60 * 1000) { // songs end; the text may not say so
+        r.artist.clear();
+        r.title.clear();
+    }
+    return r;
+}
+
 void Exlap::handleDat(const QString &xml)
 {
     const QString url = attr(xml, QStringLiteral("Dat"), QStringLiteral("url"));
@@ -439,6 +495,7 @@ void Exlap::handleDat(const QString &xml)
         m_values.insert(url + QLatin1Char('/') + name, val);
     }
     if (!m_seenUrls.contains(url)) m_seenUrls.insert(url);
+    if (url == QLatin1String("Radio_Text")) radioText(vals.value(QStringLiteral("Text")));
     bool known = false;
     for (auto v = vals.constBegin(); v != vals.constEnd(); ++v) {
         bool ok = false;
