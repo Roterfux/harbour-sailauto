@@ -104,7 +104,13 @@ public:
     void setCarRadioVolume(int volume, int maxVolume, bool muted) { m_radioVol = volume; m_radioVolMax = maxVolume; m_radioMuted = muted; }
     void openCarRadio() { m_page = CarRadioPage; }
     void setCarRadioArt(const QImage &img, const QString &kind) { m_radioArt = img; m_radioArtKind = kind; }
-    void setCarRadioStations(const QStringList &names, const QString &searching) { m_radioStations = names; m_radioSearching = searching; }
+    // station list: names, second line (MHz), keys for carRadioCommand("tune:<key>"), current / searched key
+    void setCarRadioStations(const QStringList &names, const QStringList &subs, const QStringList &keys, const QString &current,
+                             const QString &searching, bool fromCar)
+    {
+        m_radioStations = names; m_radioStationSubs = subs; m_radioStationKeys = keys;
+        m_radioStationCur = current; m_radioSearching = searching; m_radioListFromCar = fromCar;
+    }
     // Pure Maps navigation; icon may be null (own arrow is drawn then).
     void setNav(const NavState &s, const QImage &icon);
     // Traffic warning on the route (empty title = none); severe: red, else orange
@@ -421,7 +427,11 @@ private:
     bool m_radioMuted = false;
     QImage m_radioArt;     // song cover or station logo, may be null
     QStringList m_radioStations; // heard stations (the car sends no list)
-    QString m_radioSearching;    // station being tuned to
+    QString m_radioSearching;    // key of the station being searched by stepping
+    QStringList m_radioStationSubs, m_radioStationKeys;
+    QString m_radioStationCur;
+    bool m_radioListFromCar = false;
+    int m_radioListPage = 0;
     bool m_radioListOn = false;
     void drawCarRadioList(QPainter &p, const QRect &body);
     QString m_radioArtKind; // "cover" / "logo"

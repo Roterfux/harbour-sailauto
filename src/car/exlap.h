@@ -51,12 +51,18 @@ public:
 
     QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
     // Car radio (from the RDS/DAB text, Radio_Text): station, "Artist - Title", other text
-    struct CarRadio { QString station, artist, title, extra; int volume = -1, maxVolume = 30; bool muted = false; };
+    struct CarRadio { QString station, artist, title, extra; int volume = -1, maxVolume = 30; bool muted = false;
+                      qint64 freq = 0; }; // freq: Hz of the station when known (list match / own tuning)
+    // Stations the car can receive (Radio_FMStations): RDS name, Hz, PI code
+    struct FmStation { QString name; qint64 freq = 0; int pi = 0; };
+    QVector<FmStation> fmStations() const { return m_fm; }
+    // Tune one of fmStations(): Radio_TuneStation, if refused Radio_TuneFrequency
+    bool tuneStation(const FmStation &st);
     CarRadio carRadio() const;
     void radioText(const QString &text); // sorts one text in (public for tests)
     // Commands to the car (ExLAP functions, e.g. "Radio_StationNext"); false: not offered
     bool canCall(const QString &url) const { return m_functions.contains(url); }
-    bool call(const QString &url);
+    bool call(const QString &url, const QString &params = QString()); // params: <Abs name=.. val=../> ...
     QString status() const { return m_status; }
     QString dumpFile() const { return m_file.fileName(); }
 
@@ -68,6 +74,7 @@ signals:
     void log(const QString &line);
     void changed(); // a known value changed
     void radioChanged();
+    void stationsChanged();
     // Sound_Volume from the car: which source the volume knob controls now, its level
     void soundVolume(const QString &source, int volume, bool muted);
 
@@ -105,7 +112,12 @@ private:
     CarRadio m_radio;
     QElapsedTimer m_radioStationSeen, m_radioSongClock;
     QStringList m_radioRecent;
-    QElapsedTimer m_radioTuned; // station command sent: the next short name is the new station // last texts that were not songs (the station name repeats)
+    QElapsedTimer m_radioTuned; // station command sent: the next short name is the new station
+    QVector<FmStation> m_fm;
+    QStringList m_radioExtras; // last texts that were neither station nor 'Artist - Title'
+    FmStation m_tuneFallback;   // Radio_TuneStation sent: retry as TuneFrequency if refused
+    static QString stationKey(const QString &name); // upper case letters/digits, Ö -> OE
+    int fmMatch(const QString &text) const;         // index in m_fm whose name is in text, -1
     QSet<QString> m_seenUrls;
     double m_rangeKm = -1, m_tankPct = -1, m_outside = -999, m_yaw = -999;
     double m_cons = -1, m_consCycle = -1, m_consShort = -1, m_odo = -1, m_kmh = -1, m_tankLiters = 58;

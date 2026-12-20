@@ -2643,10 +2643,12 @@ void CarScreen::touch(int action, int x, int y)
             for (const auto &b : m_radioBtns)
                 if (b.first.contains(m_touch)) {
                     const bool hold = m_pressClock.isValid() && m_pressClock.elapsed() > 700;
-                    if (b.second == QLatin1String("list")) m_radioListOn = true;
+                    if (b.second == QLatin1String("list")) { m_radioListOn = true; m_radioListPage = 0; }
                     else if (b.second == QLatin1String("listclose")) m_radioListOn = false;
+                    else if (b.second == QLatin1String("listpage")) ++m_radioListPage;
                     else if (b.second.startsWith(QLatin1String("tune:")))
-                        emit carRadioCommand(hold ? QStringLiteral("forget:") + b.second.mid(5) : b.second);
+                        emit carRadioCommand(hold && b.second.startsWith(QLatin1String("tune:h:")) ? QStringLiteral("forget:") + b.second.mid(5)
+                                                                                                    : b.second);
                     else if (m_radioCmds.contains(b.second)) emit carRadioCommand(b.second);
                     break;
                 }
@@ -4702,36 +4704,74 @@ void CarScreen::drawCarRadioList(QPainter &p, const QRect &body)
     g.setBold(false);
     p.setFont(g);
     p.setPen(c.dim);
-    const QString hint = !m_radioSearching.isEmpty() ? QStringLiteral("Suche %1 …").arg(m_radioSearching)
+    QString searchName;
+    const int si = m_radioStationKeys.indexOf(m_radioSearching);
+    if (si >= 0) searchName = m_radioStations.value(si);
+    const QString hint = !searchName.isEmpty() ? QStringLiteral("Suche %1 …").arg(searchName)
                          : m_radioStations.isEmpty() ? QString()
-                         : QStringLiteral("Tippen: Sender suchen · Halten: entfernen");
+                         : m_radioListFromCar ? QStringLiteral("Sender, die das Auto gerade empfängt")
+                                              : QStringLiteral("Tippen: Sender suchen · Halten: entfernen");
     const int hl = head.left() + titleW + pad * 3 / 2;
     drawFit(p, QRect(hl, head.top(), close.left() - pad - hl, head.height()), Qt::AlignLeft | Qt::AlignVCenter, hint);
     const QRect area(body.left(), head.bottom() + pad / 2, body.width(), body.bottom() - head.bottom() - pad / 2);
     if (m_radioStations.isEmpty()) {
         p.drawText(area.adjusted(0, pad, 0, 0), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                   QStringLiteral("Noch keine Sender. Das Auto schickt keine Senderliste – SailAuto merkt sich jeden Sender, "
+                   QStringLiteral("Noch keine Sender. Das Auto hat noch keine Senderliste geschickt – SailAuto merkt sich solange jeden Sender, "
                                   "der eine halbe Minute läuft. Dann hier antippen, und SailAuto schaltet weiter, bis er kommt."));
         return;
     }
-    const int cols = 3, rowH = bar * 4 / 5, gap = pad / 2;
+    const int cols = 4, rowH = bar * 4 / 5, gap = pad / 2;
     const int rows = qMax(1, (area.height() + gap) / (rowH + gap));
     const int cw = (area.width() - (cols - 1) * gap) / cols;
-    const int n = qMin(m_radioStations.size(), rows * cols);
+    const int total = m_radioStations.size();
+    const bool paged = total > rows * cols;
+    const int per = paged ? rows * cols - 1 : rows * cols; // last cell: next page
+    const int pages = (total + per - 1) / per;
+    if (m_radioListPage >= pages) m_radioListPage = 0;
+    const int first = m_radioListPage * per;
+    const int n = qMin(total - first, per);
+    auto cell = [&](int i) {
+        return QRect(area.left() + (i % cols) * (cw + gap), area.top() + (i / cols) * (rowH + gap), cw, rowH);
+    };
     for (int i = 0; i < n; ++i) {
-        const QString &name = m_radioStations.at(i);
-        const QRect r(area.left() + (i % cols) * (cw + gap), area.top() + (i / cols) * (rowH + gap), cw, rowH);
-        const bool cur = name.compare(m_radioStation, Qt::CaseInsensitive) == 0;
-        const bool searching = name == m_radioSearching;
+        const int k = first + i;
+        const QString &name = m_radioStations.at(k);
+        const QString key = m_radioStationKeys.value(k);
+        const QString sub = m_radioStationSubs.value(k);
+        const QRect r = cell(i);
+        const bool cur = !m_radioStationCur.isEmpty() && key == m_radioStationCur;
+        const bool searching = key == m_radioSearching;
         const bool down = down0 && r.contains(m_touch);
         p.setPen(searching ? QPen(c.accent, 3) : Qt::NoPen);
         p.setBrush(down ? c.panelPressed : cur ? c.accent : c.panel);
         p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rowH / 4.0, rowH / 4.0);
-        g.setPixelSize(bar * 2 / 5);
+        const QRect in = r.adjusted(pad / 2, 2, -pad / 2, -2);
+        g.setPixelSize(bar * 7 / 20);
         g.setBold(true);
         p.setFont(g);
         p.setPen(cur ? c.bg : c.text);
-        drawFit(p, r.adjusted(pad / 2, 0, -pad / 2, 0), Qt::AlignCenter, name);
-        m_radioBtns.append(qMakePair(r, QStringLiteral("tune:") + name));
+        if (sub.isEmpty()) {
+            drawFit(p, in, Qt::AlignCenter, name);
+        } else {
+            drawFit(p, QRect(in.left(), in.top(), in.width(), in.height() * 3 / 5), Qt::AlignHCenter | Qt::AlignBottom, name);
+            g.setPixelSize(bar * 9 / 40);
+            g.setBold(false);
+            p.setFont(g);
+            p.setPen(cur ? c.bg : c.dim);
+            p.drawText(QRect(in.left(), in.top() + in.height() * 3 / 5, in.width(), in.height() * 2 / 5), Qt::AlignHCenter | Qt::AlignTop, sub);
+        }
+        m_radioBtns.append(qMakePair(r, QStringLiteral("tune:") + key));
+    }
+    if (paged) {
+        const QRect r = cell(per);
+        p.setPen(Qt::NoPen);
+        p.setBrush(down0 && r.contains(m_touch) ? c.panelPressed : c.panel);
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rowH / 4.0, rowH / 4.0);
+        g.setPixelSize(bar * 7 / 20);
+        g.setBold(true);
+        p.setFont(g);
+        p.setPen(c.accent);
+        p.drawText(r, Qt::AlignCenter, QStringLiteral("Seite %1/%2 ›").arg(m_radioListPage + 1).arg(pages));
+        m_radioBtns.append(qMakePair(r, QStringLiteral("listpage")));
     }
 }

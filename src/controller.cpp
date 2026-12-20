@@ -303,12 +303,25 @@ Controller::Controller(QObject *parent) : QObject(parent)
     m_radioTuneTimer.setInterval(1000);
     connect(&m_radioTuneTimer, &QTimer::timeout, this, &Controller::radioTuneStep);
     connect(&m_screen, &CarScreen::carRadioCommand, this, [this](const QString &cmd) {
-        if (cmd.startsWith(QLatin1String("tune:"))) {
-            radioTune(cmd.mid(5));
+        if (cmd.startsWith(QLatin1String("tune:f:"))) { // station from the car's list: tune directly
+            const qint64 hz = cmd.mid(7).toLongLong();
+            m_radioTarget.clear();
+            m_radioTuneTimer.stop();
+            for (const Exlap::FmStation &st : m_exlap.fmStations())
+                if (st.freq == hz) {
+                    if (m_exlap.tuneStation(st)) appendLog(QStringLiteral("Autoradio: Sender aus der Liste des Autos gewählt"));
+                    else radioTune(st.name); // no direct tuning offered: step through
+                    break;
+                }
+            pushRadioStations();
             return;
         }
-        if (cmd.startsWith(QLatin1String("forget:"))) {
-            m_radioStations.removeAll(cmd.mid(7));
+        if (cmd.startsWith(QLatin1String("tune:h:"))) {
+            radioTune(cmd.mid(7));
+            return;
+        }
+        if (cmd.startsWith(QLatin1String("forget:h:"))) {
+            m_radioStations.removeAll(cmd.mid(9));
             QSettings().setValue(QStringLiteral("carradio/stations"), m_radioStations);
             pushRadioStations();
             return;
@@ -320,6 +333,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
                                       QStringLiteral("Das Auto nimmt den Befehl nicht an (ExLAP nicht verbunden)."));
     });
     connect(&m_exlap, &Exlap::changed, this, &Controller::pushCarRadio); // songs time out
+    connect(&m_exlap, &Exlap::stationsChanged, this, &Controller::pushRadioStations);
     connect(&m_radioArt, &RadioArt::changed, this, [this] {
         m_screen.setCarRadioArt(m_radioArt.image(), m_radioArt.kind());
     });
@@ -4299,7 +4313,28 @@ void Controller::pushCarRadio()
 
 void Controller::pushRadioStations()
 {
-    m_screen.setCarRadioStations(m_radioStations, m_radioTarget);
+    // the car's list of receivable stations, else the ones SailAuto has heard
+    QStringList names, subs, keys;
+    QString cur;
+    const QVector<Exlap::FmStation> fm = m_exlap.fmStations();
+    const Exlap::CarRadio r = m_exlap.carRadio();
+    if (!fm.isEmpty()) {
+        for (const Exlap::FmStation &st : fm) {
+            names << (st.name.isEmpty() ? QStringLiteral("UKW") : st.name);
+            subs << QString::number(st.freq / 1e6, 'f', 1) + QStringLiteral(" MHz");
+            keys << QStringLiteral("f:%1").arg(st.freq);
+            if (r.freq == st.freq) cur = keys.last();
+        }
+    } else {
+        for (const QString &n : m_radioStations) {
+            names << n;
+            subs << QString();
+            keys << QStringLiteral("h:") + n;
+            if (n.compare(r.station, Qt::CaseInsensitive) == 0) cur = keys.last();
+        }
+    }
+    m_screen.setCarRadioStations(names, subs, keys, cur, m_radioTarget.isEmpty() ? QString() : QStringLiteral("h:") + m_radioTarget,
+                                 !fm.isEmpty());
 }
 
 // Tap in the station list: step "next station" until the radio text names it.

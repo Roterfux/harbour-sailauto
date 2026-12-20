@@ -394,12 +394,25 @@ class HeadUnit:
                    "RSE_L-CA2000": "T53Facvq51jO8vQJrBNx3MqLWmPcHf/hkow7yLu7SuA==",
                    "RSE_3-DE1400": "KozPo8iE0j72pkbWXKcP0QihpxgML3Opp8fNJZ0wN24==",
                    "ML_74-125000": "Fo7arEpPhAgMMznzxRlV8B7eeZgNDIYQcy0Gr7Ad1Fg=="}
-    EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange", "Radio_Text", "Sound_Volume"],
+    EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange", "Radio_Text", "Sound_Volume",
+                                   "Radio_FMStations"],
                   "RSE_L-CA2000": ["vehicleSpeed", "totalRange"], "ML_74-125000": [], "Test_TB-105000": ["yawRate"]}
 
     EXLAP_RADIO_FUNCS = ["Radio_StationNext", "Radio_StationPrevious", "Radio_SeekForward", "Radio_SeekBackward",
-                         "Sound_IncreaseVolume", "Sound_DecreaseVolume", "Sound_Mute", "Sound_Unmute"]
+                         "Sound_IncreaseVolume", "Sound_DecreaseVolume", "Sound_Mute", "Sound_Unmute",
+                         "Radio_TuneStation", "Radio_TuneFrequency"]
     EXLAP_STATIONS = ["HITRADIO OE3", "ANTENNE STMK", "FM4", "RADIO STMK"]
+    # receivable stations like the Touran sends them (RDS name, Hz, PI); the first four are EXLAP_STATIONS
+    EXLAP_FM = [("OE 3", 89200000, 41763), ("ANTENNE", 99100000, 43331), ("FM4", 101700000, 41796), ("RADIO-ST", 95400000, 41730),
+                ("'Servus", 89600000, 41952), ("AKTUAL", 104800000, 37916), ("kronehit", 107500000, 41985), ("OE 1", 91200000, 41761)]
+
+    def exlap_fm(self, sid):
+        elems = "".join('<Elem><Abs name="Frequency" val="%.4gE+7"/><Abs name="PICode" val="%d"/><Abs name="ServiceId" state="nodata"/>'
+                        '<Act name="RDS" val="true"/><Enm name="Band_Type" val="FM"/><Txt name="Name" val="%s"/>'
+                        '<Txt name="ShortName" state="nodata"/></Elem>' % (f / 1e7, pi, n.replace("'", "&apos;"))
+                        for n, f, pi in self.EXLAP_FM)
+        self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Radio_FMStations"><List name="Stations">%s</List></Dat></ExlapStatement>'
+                        % (sid, elems))
 
     def exlap_volume(self, sid):
         v, m = getattr(self, "ex_vol", 5), getattr(self, "ex_mute", False)
@@ -408,7 +421,10 @@ class HeadUnit:
                         % (sid, v, "true" if m else "false"))
 
     def exlap_radio(self, sid):
-        name = self.EXLAP_STATIONS[getattr(self, "ex_station", 0) % len(self.EXLAP_STATIONS)]
+        if getattr(self, "ex_extra", False):  # tuned to a list station without own text: its RDS name
+            name = self.EXLAP_FM[self.ex_station][0].replace("'", "&apos;")
+        else:
+            name = self.EXLAP_STATIONS[getattr(self, "ex_station", 0) % len(self.EXLAP_STATIONS)]
         self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Radio_Text"><Txt name="Text" val="%s"/></Dat></ExlapStatement>' % (sid, name))
 
     def exlap_send(self, xml):
@@ -441,7 +457,7 @@ class HeadUnit:
                     if url in self.ex_set:  # "a||b||c": the next one every 3 s
                         parts = self.ex_set[url].split("||")
                         body = parts[int(el / 3) % len(parts)]
-                    elif url in ("Radio_Text", "Sound_Volume"):
+                    elif url in ("Radio_Text", "Sound_Volume", "Radio_FMStations"):
                         continue  # only on change
                     elif url == "totalRange":
                         body = '<Abs name="range" val="%d"/><Txt name="unit" val="km"/>' % max(0, 95 - int(el * 2))
@@ -547,6 +563,8 @@ class HeadUnit:
                 self.exlap_radio(sid)
             if url == "Sound_Volume":
                 self.exlap_volume(sid)
+            if url == "Radio_FMStations":
+                self.exlap_fm(sid)
         elif body.startswith("<Interface"):
             url = re.search(r'url="([^"]+)"', body).group(1)
             rsp('<Function url="%s"><In/><Out/></Function>' % url)
@@ -565,7 +583,19 @@ class HeadUnit:
                     if u == "Sound_Volume":
                         self.exlap_volume(s2)
                 return
-            self.ex_station = getattr(self, "ex_station", 0) + (1 if url.endswith(("Next", "Forward")) else -1)
+            if url in ("Radio_TuneStation", "Radio_TuneFrequency"):
+                m = re.search(r'<Abs name="Frequency" val="(\d+)"/>', body)
+                hz = int(m.group(1)) if m else 0
+                idx = [i for i, (n, f, pi) in enumerate(self.EXLAP_FM) if f == hz]
+                self.log("exlap tune", url, hz, "band FM" if '<Enm name="Band" val="FM"/>' in body else "NO BAND")
+                if not idx:
+                    self.errors.append("exlap tune to unknown frequency %r" % body)
+                    return
+                self.ex_station = idx[0]
+                self.ex_extra = idx[0] >= len(self.EXLAP_STATIONS)
+            else:
+                self.ex_station = getattr(self, "ex_station", 0) + (1 if url.endswith(("Next", "Forward")) else -1)
+                self.ex_extra = False
             for s2, u in self.ex_subs:
                 if u == "Radio_Text":
                     self.exlap_radio(s2)

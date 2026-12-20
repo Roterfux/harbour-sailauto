@@ -331,6 +331,14 @@ void Exlap::feed(int idx, const QString &innerRaw)
             emit log(st.isEmpty() || st == QLatin1String("ok")
                          ? QStringLiteral("ExLAP: Befehl %1 angenommen").arg(url)
                          : QStringLiteral("ExLAP: Befehl %1 abgelehnt (%2%3)").arg(url, st, msg.isEmpty() ? QString() : QStringLiteral(": ") + msg.left(80)));
+            const bool ok = st.isEmpty() || st == QLatin1String("ok");
+            if (url == QLatin1String("Radio_TuneStation")) {
+                const FmStation f = m_tuneFallback;
+                m_tuneFallback = FmStation();
+                if (!ok && f.freq > 0 && canCall(QStringLiteral("Radio_TuneFrequency")))
+                    call(QStringLiteral("Radio_TuneFrequency"),
+                         QStringLiteral("<Abs name=\"Frequency\" val=\"%1\"/><Enm name=\"Band\" val=\"FM\"/>").arg(f.freq));
+            }
             if (inner.contains(QLatin1String("<Dat "))) handleDat(inner);
             return;
         }
@@ -465,22 +473,48 @@ void Exlap::radioText(const QString &raw)
         // the station name comes back again and again, slogans and news less so
         const bool repeats = m_radioRecent.count(t) >= 2 && m_radioRecent.count(t) > m_radioRecent.count(m_radio.station);
         const bool tuned = m_radioTuned.isValid() && m_radioTuned.elapsed() < 8000;
+        // Song parts come as their own texts too ("beyonce", "texas hold 'em"): a name has capitals,
+        // and it is in the car's station list, all capitals, or keeps coming back
+        const bool hasUpper = t != t.toLower();
+        const int fm = shortName ? fmMatch(t) : -1;
         if (t == m_radio.station) {
             m_radioStationSeen.start();
-        } else if (shortName && (tuned || capitals || repeats || m_radio.station.isEmpty()
-                                 || !m_radioStationSeen.isValid() || m_radioStationSeen.elapsed() > 90000)) {
+        } else if (fm >= 0 && m_radio.freq == m_fm[fm].freq) { // same station, other wording
+            if (m_radio.station == m_fm[fm].name) m_radio.station = t; // list name (own tuning) -> the radio's own name
+            m_radioStationSeen.start();
+        } else if (shortName && hasUpper && (fm >= 0 || (m_fm.isEmpty() && (capitals || tuned || repeats)))) {
             if (!m_radio.station.isEmpty()) { // another station: old song and text are gone
                 m_radio.artist.clear();
                 m_radio.title.clear();
                 m_radio.extra.clear();
             }
             m_radio.station = t;
+            m_radio.freq = fm >= 0 ? m_fm[fm].freq : 0;
             m_radioStationSeen.start();
             m_radioTuned.invalidate();
             m_radioRecent.clear();
             m_radioRecent.append(t);
+            m_radioExtras.clear();
         } else {
             m_radio.extra = t;
+            // some stations send artist and title as two texts in turn ("beyonce", "texas hold 'em"):
+            // two short texts alternating = a song; the longer one is taken as the title
+            static const QRegularExpression notSong(QStringLiteral("[,.:/@!?]|www|http"), QRegularExpression::CaseInsensitiveOption);
+            m_radioExtras.append(t);
+            while (m_radioExtras.size() > 4) m_radioExtras.removeFirst();
+            const QStringList two = QStringList(m_radioExtras).toSet().toList();
+            if (m_radioExtras.size() == 4 && two.size() == 2 && m_radioExtras.count(two[0]) == 2) {
+                bool ok = true;
+                for (const QString &x : two)
+                    ok = ok && x.size() <= 30 && x.split(QLatin1Char(' '), QString::SkipEmptyParts).size() <= 5 && !notSong.match(x).hasMatch();
+                if (ok) {
+                    const bool firstLonger = two[0].size() >= two[1].size();
+                    m_radio.title = firstLonger ? two[0] : two[1];
+                    m_radio.artist = firstLonger ? two[1] : two[0];
+                    m_radio.extra.clear();
+                    m_radioSongClock.start();
+                }
+            }
         }
     }
     if (before.station != m_radio.station || before.artist != m_radio.artist || before.title != m_radio.title
@@ -488,15 +522,70 @@ void Exlap::radioText(const QString &raw)
         emit radioChanged();
 }
 
-bool Exlap::call(const QString &url)
+bool Exlap::call(const QString &url, const QString &params)
 {
     const int idx = m_functions.value(url, -1);
     if (idx < 0 || idx >= m_sess.size() || m_sess[idx].st != Ready) return false;
-    m_calls.insert(request(idx, QStringLiteral("<Call url=\"%1\"/>").arg(esc(url))), url);
+    m_calls.insert(request(idx, params.isEmpty() ? QStringLiteral("<Call url=\"%1\"/>").arg(esc(url))
+                                                 : QStringLiteral("<Call url=\"%1\">%2</Call>").arg(esc(url), params)), url);
     if (url.startsWith(QLatin1String("Radio_Station")) || url.startsWith(QLatin1String("Radio_Seek")) || url.startsWith(QLatin1String("Radio_Tune")))
         m_radioTuned.start();
     emit log(QStringLiteral("ExLAP: sende Befehl %1").arg(url));
     return true;
+}
+
+bool Exlap::tuneStation(const FmStation &st)
+{
+    if (st.freq <= 0) return false;
+    bool sent = false;
+    if (canCall(QStringLiteral("Radio_TuneStation"))) {
+        QString p = QStringLiteral("<Abs name=\"Frequency\" val=\"%1\"/>").arg(st.freq);
+        if (st.pi > 0) p += QStringLiteral("<Abs name=\"PICode\" val=\"%1\"/>").arg(st.pi);
+        p += QStringLiteral("<Enm name=\"Band\" val=\"FM\"/><Txt name=\"Name\" val=\"%1\"/>").arg(esc(st.name));
+        sent = call(QStringLiteral("Radio_TuneStation"), p);
+        if (sent) m_tuneFallback = st;
+    } else if (canCall(QStringLiteral("Radio_TuneFrequency"))) {
+        sent = call(QStringLiteral("Radio_TuneFrequency"),
+                    QStringLiteral("<Abs name=\"Frequency\" val=\"%1\"/><Enm name=\"Band\" val=\"FM\"/>").arg(st.freq));
+    }
+    if (sent) { // show the list name until the radio text names the station
+        m_radio.station = st.name.trimmed();
+        m_radio.freq = st.freq;
+        m_radio.artist.clear();
+        m_radio.title.clear();
+        m_radio.extra.clear();
+        m_radioRecent.clear();
+        m_radioStationSeen.start();
+        emit radioChanged();
+    }
+    return sent;
+}
+
+QString Exlap::stationKey(const QString &name)
+{
+    QString k = name.toUpper();
+    k.replace(QChar(0xD6), QLatin1String("OE")).replace(QChar(0xC4), QLatin1String("AE")).replace(QChar(0xDC), QLatin1String("UE"))
+     .replace(QChar(0xDF), QLatin1String("SS"));
+    QString out;
+    for (const QChar ch : k)
+        if ((ch >= QLatin1Char('A') && ch <= QLatin1Char('Z')) || ch.isDigit()) out += ch;
+    return out;
+}
+
+int Exlap::fmMatch(const QString &text) const
+{
+    const QString t = stationKey(text);
+    if (t.size() < 3) return -1;
+    int best = -1, bestLen = 0;
+    for (int i = 0; i < m_fm.size(); ++i) {
+        const QString k = stationKey(m_fm[i].name);
+        if (k.size() < 3) continue;
+        if (t.contains(k) && k.size() > bestLen) {
+            best = i;
+            bestLen = k.size();
+        }
+    }
+    return best;
 }
 
 Exlap::CarRadio Exlap::carRadio() const
@@ -534,6 +623,29 @@ void Exlap::handleDat(const QString &xml)
     }
     if (!m_seenUrls.contains(url)) m_seenUrls.insert(url);
     if (url == QLatin1String("Radio_Text")) radioText(vals.value(QStringLiteral("Text")));
+    if (url == QLatin1String("Radio_FMStations")) { // <Elem> Frequency, PICode, Name per receivable station
+        QVector<FmStation> list;
+        static const QRegularExpression el(QStringLiteral("<Elem>(.*?)</Elem>"), QRegularExpression::DotMatchesEverythingOption);
+        static const QRegularExpression fRe(QStringLiteral("name=\"Frequency\" val=\"([^\"]+)\""));
+        static const QRegularExpression pRe(QStringLiteral("name=\"PICode\" val=\"(\\d+)\""));
+        static const QRegularExpression nRe(QStringLiteral("<Txt name=\"Name\" val=\"([^\"]*)\""));
+        auto ei = el.globalMatch(xml);
+        while (ei.hasNext()) {
+            const QString e = ei.next().captured(1);
+            FmStation st;
+            st.freq = qRound64(fRe.match(e).captured(1).toDouble());
+            st.pi = pRe.match(e).captured(1).toInt();
+            st.name = nRe.match(e).captured(1);
+            st.name.replace(QLatin1String("&apos;"), QLatin1String("'")).replace(QLatin1String("&quot;"), QLatin1String("\""))
+                .replace(QLatin1String("&lt;"), QLatin1String("<")).replace(QLatin1String("&gt;"), QLatin1String(">"))
+                .replace(QLatin1String("&amp;"), QLatin1String("&"));
+            st.name = st.name.simplified();
+            if (st.freq > 0) list.append(st);
+        }
+        std::sort(list.begin(), list.end(), [](const FmStation &a, const FmStation &b) { return a.freq < b.freq; });
+        m_fm = list;
+        emit stationsChanged();
+    }
     if (url == QLatin1String("Sound_Volume"))
         emit soundVolume(vals.value(QStringLiteral("Source")), vals.value(QStringLiteral("Volume"), QStringLiteral("-1")).toInt(),
                          vals.value(QStringLiteral("EntertainmentMuted")) == QLatin1String("true"));
