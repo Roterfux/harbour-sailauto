@@ -78,6 +78,7 @@ signals:
     void changed(); // a known value changed
     void radioChanged();
     void stationsChanged();
+    void nightDesign(bool night); // the car's display design (light sensor), on change
     // Sound_Volume from the car: which source the volume knob controls now, its level
     void soundVolume(const QString &source, int volume, bool muted);
 
@@ -126,6 +127,7 @@ private:
     QElapsedTimer m_radioTuned; // station command sent: the next short name is the new station
     QVector<FmStation> m_fm;
     QStringList m_radioExtras;
+    int m_nightDesign = -1;
     QElapsedTimer m_radioStationSince, m_radioSongStart; // song start: only when seen (station on for a while)
     bool m_radioSongStartKnown = false;
     void radioSongChanged(const QString &oldArtist, const QString &oldTitle); // last texts that were neither station nor 'Artist - Title'

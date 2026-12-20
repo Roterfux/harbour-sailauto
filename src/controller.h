@@ -304,6 +304,8 @@ private:
     bool m_carNightStable = false;   // car signal after it stayed the same a while
     QTimer m_carNightTimer;          // debounce of the car signal
     int m_carNightChanges = 0;
+    bool m_exlapNightKnown = false;  // the car's display design via ExLAP (light sensor), beats the AA signal
+    void carNightSignal(bool night, bool fromExlap);
     double m_sunLat = 999, m_sunLon = 0;
     int m_sunNight = -1;             // with hysteresis: -1 unknown
     int m_shownNight = -1;

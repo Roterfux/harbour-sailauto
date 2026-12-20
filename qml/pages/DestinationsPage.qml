@@ -262,12 +262,12 @@ Page {
             IconSection { text: qsTr("Anzeige im Auto"); icon: "night" }
             ComboBox {
                 label: qsTr("Aussehen")
-                description: [qsTr("Hell am Tag, dunkel ab der Dämmerung am Ort. Schaltet das Auto selbst länger um (Tunnel, über 10 s), gilt das auch."),
+                description: [qsTr("Wie das Display des Autos (Lichtsensor, alle 3 s gelesen): dunkel nach 3 s, hell nach 8 s. Ohne Signal vom Auto nach dem Sonnenstand."),
                               qsTr("Immer die helle Anzeige."),
                               qsTr("Immer die dunkle Anzeige."),
                               qsTr("Nur nach dem Sonnenstand am Ort, das Licht-Signal des Autos zählt nicht."),
                               qsTr("Nur nach dem Signal des Autos (Licht, Sensor); kurzes Flackern wird übergangen.")][currentIndex]
-                             + qsTr(" Karte und Tasten wechseln gemeinsam, höchstens alle 30 s.")
+                             + qsTr(" Karte und Tasten wechseln gemeinsam, höchstens alle 10 s.")
                 currentIndex: controller.setting("ui/theme", 0)
                 menu: ContextMenu {
                     MenuItem { text: qsTr("Automatisch") }

@@ -185,6 +185,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_sunLon = st.value(QStringLiteral("daynight/lon")).toDouble();
         }
     }
+    connect(&m_exlap, &Exlap::nightDesign, this, [this](bool n) { carNightSignal(n, true); });
     m_carNightTimer.setSingleShot(true);
     connect(&m_carNightTimer, &QTimer::timeout, this, [this]() {
         if (m_carNightStable == m_carNight) return;
@@ -2692,20 +2693,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     connect(m_session, &aap::Session::audioReady, this, [this](int type) {
         if (type == 3 && m_encoder.running()) startRouter();
     });
-    connect(m_session, &aap::Session::nightModeChanged, this, [this](bool n) {
-        if (!m_carNightKnown || n != m_carNight)
-            appendLog(n ? QStringLiteral("Auto meldet: Nacht") : QStringLiteral("Auto meldet: Tag"));
-        m_carNight = n;
-        if (!m_carNightKnown) { // first value counts at once
-            m_carNightKnown = true;
-            m_carNightStable = n;
-            updateDayNight();
-            return;
-        }
-        // Short flickers (headlights, bridges) are ignored: dark after 10 s, light after 30 s
-        if (n == m_carNightStable) m_carNightTimer.stop();
-        else if (!m_carNightTimer.isActive()) m_carNightTimer.start(n ? 10000 : 30000);
-    });
+    connect(m_session, &aap::Session::nightModeChanged, this, [this](bool n) { carNightSignal(n, false); });
     connect(m_session, &aap::Session::closed, this, &Controller::onSessionClosed);
     connect(m_session, &aap::Session::authRefused, this, &Controller::certRejected);
     connect(m_session, &aap::Session::locationChanged, this, &Controller::onCarLocation);
@@ -2972,6 +2960,9 @@ void Controller::flush()
 void Controller::onSessionClosed(const QString &reason)
 {
     if (!m_session) return;
+    m_carNightKnown = m_exlapNightKnown = false; // next drive: the car decides anew
+    m_carNightChanges = 0;
+    m_carNightTimer.stop();
     m_exlap.detach();
     m_carWatch.detach();
     m_fuelLog.detach();
@@ -3128,9 +3119,33 @@ double Controller::sunElevation(double lat, double lon, const QDateTime &utc)
     return std::asin(std::sin(la) * std::sin(dec) + std::cos(la) * std::cos(dec) * std::cos(lha)) / rad;
 }
 
-// Look: 0 automatic (sun; the car's signal when it really switches, e.g. in a
-// tunnel), 1 always light, 2 always dark, 3 sun only, 4 car only. A car that
-// always sends the same value (headlights on all day) does not decide alone.
+// The car's day/night: its display design from the light sensor (ExLAP
+// displayNightDesign / System_DayNight, read every 3 s), else the Android
+// Auto night signal. Short flickers (bridges) are ignored: dark after 3 s,
+// light after 8 s.
+void Controller::carNightSignal(bool n, bool fromExlap)
+{
+    if (fromExlap) {
+        if (!m_exlapNightKnown) appendLog(QStringLiteral("Auto: Tag/Nacht kommt jetzt vom Lichtsensor (ExLAP)"));
+        m_exlapNightKnown = true;
+    } else if (m_exlapNightKnown) {
+        return; // the display design decides
+    }
+    if (!m_carNightKnown || n != m_carNight)
+        appendLog(n ? QStringLiteral("Auto meldet: Nacht") : QStringLiteral("Auto meldet: Tag"));
+    m_carNight = n;
+    if (!m_carNightKnown) { // first value counts at once
+        m_carNightKnown = true;
+        m_carNightStable = n;
+        updateDayNight();
+        return;
+    }
+    if (n == m_carNightStable) m_carNightTimer.stop();
+    else if (!m_carNightTimer.isActive()) m_carNightTimer.start(n ? 3000 : 8000);
+}
+
+// Look: 0 automatic (the car's light sensor; the sun while the car says
+// nothing), 1 always light, 2 always dark, 3 sun only, 4 car only.
 void Controller::updateDayNight()
 {
     QSettings st;
@@ -3145,16 +3160,12 @@ void Controller::updateDayNight()
     bool night = remembered;
     QString why = QStringLiteral("zuletzt");
     const bool sunKnown = m_sunNight >= 0;
-    if (theme == 4 && m_carNightKnown) {
+    if ((theme == 4 || theme == 0) && m_carNightKnown) {
         night = m_carNightStable;
-        why = QStringLiteral("Auto");
+        why = m_exlapNightKnown ? QStringLiteral("Lichtsensor Auto") : QStringLiteral("Auto");
     } else if (sunKnown) {
         night = m_sunNight;
         why = m_darkWhy;
-        if (theme == 0 && !night && m_carNightChanges > 0 && m_carNightStable) {
-            night = true;
-            why = QStringLiteral("Auto meldet Nacht");
-        }
     } else if (theme != 3 && m_carNightKnown) {
         night = m_carNightStable;
         why = QStringLiteral("Auto, noch keine Position");
@@ -3164,12 +3175,12 @@ void Controller::updateDayNight()
     const bool dark = night;
     m_screen.setNightReason(why);
     if (int(dark) == m_shownNight) return;
-    // Automatic switches at most every 30 s (no flicker at dusk); a new setting at once
+    // Automatic switches at most every 10 s (no flicker at dusk); a new setting at once
     if (m_shownNight >= 0 && (theme == 0 || theme >= 3) && m_darkSwitchClock.isValid()
-        && m_darkSwitchClock.elapsed() < 30000) {
+        && m_darkSwitchClock.elapsed() < 10000) {
         if (!m_darkRecheck) {
             m_darkRecheck = true;
-            QTimer::singleShot(int(30000 - m_darkSwitchClock.elapsed()) + 50, this, [this]() {
+            QTimer::singleShot(int(10000 - m_darkSwitchClock.elapsed()) + 50, this, [this]() {
                 m_darkRecheck = false;
                 updateDayNight();
             });

@@ -52,4 +52,5 @@ private:
     QString m_artist, m_title;
     QElapsedTimer m_songClock;
     bool m_songStartSeen = false;
+    QElapsedTimer m_offline; // network failed: no new search for 5 minutes
 };

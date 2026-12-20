@@ -54,6 +54,10 @@ void RadioNow::follow(const RadioArt::Station &station)
     setSong(QString(), QString());
     m_songStartSeen = false;
     if (!on) return;
+    if (!m_streams.contains(key) && m_offline.isValid() && m_offline.elapsed() < 5 * 60 * 1000) {
+        m_key.clear(); // try again on a later follow()
+        return;
+    }
     if (m_streams.contains(key)) {
         m_url = m_streams.value(key);
         if (!m_url.isEmpty()) {
@@ -102,7 +106,8 @@ void RadioNow::findNext(const QStringList &tries)
         r->deleteLater();
         if (key != m_key) return; // station changed meanwhile
         if (r->error() != QNetworkReply::NoError && r->error() < QNetworkReply::ContentAccessDenied) {
-            m_key.clear(); // no network: try again with the next follow()
+            m_key.clear(); // no network: try again in 5 minutes
+            m_offline.start();
             return;
         }
         // a plain stream (no HLS playlist), a name that starts like ours first

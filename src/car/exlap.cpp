@@ -107,6 +107,7 @@ void Exlap::attach(aap::Session *session)
     m_seenUrls.clear();
     m_functions.clear();
     m_calls.clear();
+    m_nightDesign = -1;
     m_callQueue.clear();
     m_callParams.clear();
     if (!m_radio.station.isEmpty() || !m_radio.title.isEmpty() || !m_radio.extra.isEmpty()) {
@@ -679,6 +680,14 @@ void Exlap::handleDat(const QString &xml)
     }
     if (!m_seenUrls.contains(url)) m_seenUrls.insert(url);
     if (url == QLatin1String("Radio_Text")) radioText(vals.value(QStringLiteral("Text")));
+    if (url == QLatin1String("displayNightDesign") || url == QLatin1String("System_DayNight")) {
+        const QString v = url == QLatin1String("System_DayNight") ? vals.value(QStringLiteral("State")) : vals.value(QStringLiteral("nightDesign"));
+        const int n = v == QLatin1String("true") || v == QLatin1String("NightMode") ? 1 : v == QLatin1String("false") || v == QLatin1String("DayMode") ? 0 : -1;
+        if (n >= 0 && n != m_nightDesign) {
+            m_nightDesign = n;
+            emit nightDesign(n == 1);
+        }
+    }
     if (url == QLatin1String("System_activeSource")) {
         const QString src = vals.value(QStringLiteral("SourceContext"));
         if (src != m_radio.source) {
