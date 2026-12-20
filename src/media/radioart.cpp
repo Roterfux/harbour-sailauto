@@ -154,6 +154,8 @@ void RadioArt::loadImage(const QString &key, const QString &url, const QString &
 
 QString RadioArt::logoKey(const Station &s)
 {
+    // the PI code names the station; a frequency is another station elsewhere
+    if (s.pi > 0) return QStringLiteral("p:%1").arg(s.pi);
     if (s.freq > 0) return QStringLiteral("f:%1").arg(s.freq / 100000); // 0.1 MHz
     return QStringLiteral("n:") + compact(s.fullName.isEmpty() ? s.name : s.fullName);
 }
@@ -268,8 +270,9 @@ void RadioArt::logoSearch(const QString &key, const QStringList &tries)
     QNetworkReply *r = m_net->get(req(u));
     connect(r, &QNetworkReply::finished, this, [this, r, key, tries, name]() {
         r->deleteLater();
-        if (r->error() != QNetworkReply::NoError && r->error() < QNetworkReply::ContentAccessDenied) {
-            logoFailed(key); // no network: try again later, remember nothing
+        if (r->error() != QNetworkReply::NoError
+            && (r->error() < QNetworkReply::ContentAccessDenied || r->error() >= QNetworkReply::InternalServerError)) {
+            logoFailed(key); // no network or server trouble: try again later, remember nothing
             return;
         }
         const QString want = compact(name);
@@ -293,6 +296,11 @@ void RadioArt::logoSearch(const QString &key, const QStringList &tries)
         QNetworkReply *ir = m_net->get(req(QUrl(icon)));
         connect(ir, &QNetworkReply::finished, this, [this, ir, key, tries]() {
             ir->deleteLater();
+            const QNetworkReply::NetworkError e = ir->error();
+            if (e != QNetworkReply::NoError && e < QNetworkReply::ContentAccessDenied) {
+                logoFailed(key); // the connection broke: not "no logo", try again later
+                return;
+            }
             QImage img;
             img.loadFromData(ir->readAll());
             if (img.isNull()) {

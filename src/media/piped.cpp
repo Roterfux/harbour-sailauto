@@ -13,6 +13,30 @@
 #include <QUrlQuery>
 
 namespace {
+// German words for the car screen; Qt's own text is English and may hold the address
+QString netText(QNetworkReply::NetworkError e)
+{
+    switch (e) {
+    case QNetworkReply::OperationCanceledError:
+    case QNetworkReply::TimeoutError: return QStringLiteral("Zeitüberschreitung");
+    case QNetworkReply::HostNotFoundError: return QStringLiteral("Server nicht gefunden");
+    case QNetworkReply::ConnectionRefusedError:
+    case QNetworkReply::RemoteHostClosedError: return QStringLiteral("Server lehnt ab");
+    case QNetworkReply::ProxyConnectionRefusedError:
+    case QNetworkReply::ProxyConnectionClosedError:
+    case QNetworkReply::ProxyNotFoundError:
+    case QNetworkReply::ProxyTimeoutError:
+    case QNetworkReply::ProxyAuthenticationRequiredError: return QStringLiteral("Proxy blockiert");
+    case QNetworkReply::SslHandshakeFailedError: return QStringLiteral("Zertifikat abgelehnt");
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::UnknownNetworkError: return QStringLiteral("kein Netz");
+    default: return QStringLiteral("Netzfehler %1").arg(int(e));
+    }
+}
+}
+
+namespace {
 // Public API instances (docs: content/docs/public-instances); not checked by Piped itself
 const char *kInstances[] = {"https://pipedapi.kavin.rocks", "https://pipedapi.leptons.xyz", "https://api.piped.private.coffee",
                             "https://pipedapi.adminforge.de", "https://api.piped.yt"};
@@ -48,7 +72,7 @@ void PipedClient::get(const QString &path, int attempt, std::function<void(const
             // No address in the text: it may hold the search words (the log is shared)
             const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             err = http > 0 ? QStringLiteral("HTTP %1").arg(http)
-                           : r->errorString().replace(QRegularExpression(QStringLiteral("https?://\\S+")), QUrl(base).host());
+                           : netText(r->error());
         }
         else if (QJsonDocument::fromJson(body).isNull()) err = QStringLiteral("keine gültige Antwort");
         else if (QJsonDocument::fromJson(body).object().contains(QStringLiteral("error")))

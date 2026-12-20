@@ -3160,7 +3160,10 @@ void Controller::updateDayNight()
     bool night = remembered;
     QString why = QStringLiteral("zuletzt");
     const bool sunKnown = m_sunNight >= 0;
-    if ((theme == 4 || theme == 0) && m_carNightKnown) {
+    // automatic: the light sensor (ExLAP), or the AA signal once it really switched;
+    // a car that sends the same value all day (headlights on) does not decide alone
+    const bool carDecides = m_carNightKnown && (theme == 4 || (theme == 0 && (m_exlapNightKnown || m_carNightChanges > 0)));
+    if (carDecides) {
         night = m_carNightStable;
         why = m_exlapNightKnown ? QStringLiteral("Lichtsensor Auto") : QStringLiteral("Auto");
     } else if (sunKnown) {
@@ -4317,8 +4320,8 @@ void Controller::pushCarRadio()
         if (r.freq > 0 && st.freq == r.freq) {
             cur = radioStation(st);
             cur.fullName = r.station;
-            if (!r.station.isEmpty() && r.station != st.name && m_radioNames.value(st.freq) != r.station) {
-                m_radioNames.insert(st.freq, r.station);
+            if (!r.station.isEmpty() && r.station != st.name && m_radioNames.value(radioNameKey(st)) != r.station) {
+                m_radioNames.insert(radioNameKey(st), r.station);
                 QStringList l;
                 for (auto it = m_radioNames.cbegin(); it != m_radioNames.cend(); ++it) l << QStringLiteral("%1=%2").arg(it.key()).arg(it.value());
                 QSettings().setValue(QStringLiteral("carradio/names"), l);
@@ -4363,7 +4366,7 @@ RadioArt::Station Controller::radioStation(const Exlap::FmStation &st) const
 {
     RadioArt::Station s;
     s.name = st.name;
-    s.fullName = m_radioNames.value(st.freq);
+    s.fullName = m_radioNames.value(radioNameKey(st));
     s.freq = st.freq;
     s.pi = st.pi;
     return s;

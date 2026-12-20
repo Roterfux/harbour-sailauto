@@ -339,11 +339,12 @@ void Exlap::feed(int idx, const QString &innerRaw)
             const bool ok = st.isEmpty() || st == QLatin1String("ok");
             const QPair<QString, QString> sent = m_callParams.take(id);
             const bool wasResent = m_callResent.remove(id);
-            if (!ok && msg.contains(QLatin1String("too_fast")) && !wasResent && !sent.first.isEmpty()) {
+            const bool again = !ok && msg.contains(QLatin1String("too_fast")) && !wasResent && !sent.first.isEmpty();
+            if (again) {
                 m_callQueue.prepend(qMakePair(QLatin1Char('!') + sent.first, sent.second)); // once more, a bit later
                 m_callTimer.start(500);
             }
-            if (url == QLatin1String("Radio_TuneStation")) {
+            if (url == QLatin1String("Radio_TuneStation") && !again) { // a resend keeps its fallback for its own answer
                 const FmStation f = m_tuneFallback;
                 m_tuneFallback = FmStation();
                 if (!ok && f.freq > 0 && canCall(QStringLiteral("Radio_TuneFrequency")))

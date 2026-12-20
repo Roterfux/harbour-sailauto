@@ -428,7 +428,9 @@ private:
     void radioTune(const QString &name);
     void radioTuneStep();
     void pushRadioStations();
-    QHash<qint64, QString> m_radioNames; // frequency -> full name from the radio text ("HITRADIO OE3"), for logos
+    QHash<qint64, QString> m_radioNames; // station -> full name from the radio text ("HITRADIO OE3"), for logos
+    // PI code (as a negative number) when known: frequencies belong to other stations elsewhere
+    static qint64 radioNameKey(const Exlap::FmStation &st) { return st.pi > 0 ? -qint64(st.pi) : st.freq; }
     RadioArt::Station radioStation(const Exlap::FmStation &st) const;
     TuneBridgeSource m_tb;
     QVector<QueueItem> m_tbQueue;   // shown TuneBridge songs (playable ones)

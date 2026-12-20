@@ -29,16 +29,55 @@ static void drawFit(QPainter &p, const QRect &r, int flags, const QString &t)
 {
     p.save();
     QFont f = p.font();
-    int px = f.pixelSize() > 0 ? f.pixelSize() : 16;
-    const int minPx = qMax(9, px * 55 / 100);
-    for (; px > minPx; --px) {
+    const int orig = f.pixelSize() > 0 ? f.pixelSize() : 16;
+    const int minPx = qMax(9, orig * 55 / 100);
+    auto oneLine = [&](int px) {
         f.setPixelSize(px);
-        if (QFontMetrics(f).width(t) <= r.width()) break;
+        return QFontMetrics(f).width(t) <= r.width();
+    };
+    auto wrapped = [&](int px) { // room for more lines, and the wrapped text fits
+        f.setPixelSize(px);
+        const QFontMetrics m(f);
+        return r.height() >= m.height() * 2
+               && m.boundingRect(r, (flags | Qt::TextWordWrap) & ~Qt::AlignVertical_Mask, t).height() <= r.height()
+               && m.boundingRect(r, Qt::TextWordWrap, t).width() <= r.width();
+    };
+    // a little smaller on one line first; then wrap at a readable size
+    // rather than shrinking to a single tiny line
+    int px = orig;
+    bool wrap = false, done = false;
+    for (int q = orig; q >= orig * 4 / 5 && !done; --q)
+        if (oneLine(q)) { px = q; done = true; }
+    for (int q = orig; q > minPx && !done; --q) {
+        if (oneLine(q)) { px = q; done = true; }
+        else if (wrapped(q)) { px = q; wrap = done = true; }
+    }
+    if (!done) { // too long even small: as many lines as fit, the last one cut with "…"
+        f.setPixelSize(minPx);
+        p.setFont(f);
+        const QFontMetrics fm(f);
+        const int n = qMax(1, r.height() / fm.lineSpacing());
+        QStringList lines;
+        QString rest = t.simplified();
+        while (!rest.isEmpty() && lines.size() < n) {
+            if (lines.size() == n - 1 || fm.width(rest) <= r.width()) {
+                lines << fm.elidedText(rest, Qt::ElideRight, r.width());
+                break;
+            }
+            int cut = rest.length();
+            while (cut > 1 && fm.width(rest.left(cut)) > r.width()) --cut;
+            const int sp = rest.lastIndexOf(QLatin1Char(' '), cut);
+            if (sp > 0) cut = sp;
+            lines << rest.left(cut).trimmed();
+            rest = rest.mid(cut).trimmed();
+        }
+        p.drawText(r, (flags & ~Qt::TextWordWrap), lines.join(QLatin1Char('\n')));
+        p.restore();
+        return;
     }
     f.setPixelSize(px);
     p.setFont(f);
-    const QFontMetrics fm(f);
-    if (fm.width(t) > r.width() && r.height() >= fm.height() * 2) flags |= Qt::TextWordWrap;
+    if (wrap) flags |= Qt::TextWordWrap;
     p.drawText(r, flags, t);
     p.restore();
 }
@@ -2707,7 +2746,7 @@ void CarScreen::drawRail(QPainter &p)
     static const char *names[] = {"Start", "Karte", "Musik", "Telefon", "Apps"};
     for (int i = 0; i < m_railItems.size(); ++i) {
         const RailItem &it = m_railItems[i];
-        const bool on = it.page == m_page;
+        const bool on = it.page == railPage(m_page);
         if (on) {
             p.setPen(Qt::NoPen);
             p.setBrush(c.panelPressed);
@@ -2819,7 +2858,7 @@ void CarScreen::drawBottomBar(QPainter &p)
     static const char *names[] = {"Start", "Karte", "Musik", "Telefon", "Apps"};
     for (int i = 0; i < m_railItems.size(); ++i) {
         const RailItem &it = m_railItems[i];
-        const bool on = it.page == m_page;
+        const bool on = it.page == railPage(m_page);
         if (on) {
             p.setPen(Qt::NoPen);
             p.setBrush(c.panelPressed);
@@ -3044,13 +3083,15 @@ void CarScreen::drawHomeSplit(QPainter &p)
             f.setBold(true);
             p.setFont(f);
             p.setPen(c.text);
-            drawFit(p, QRect(tr.left(), tr.top(), tr.width(), tr.height() * 3 / 5), Qt::AlignLeft | Qt::AlignBottom | Qt::TextWordWrap,
-                    m_radioSong.isEmpty() ? m_radioStation : m_radioSong);
+            const QString head = m_radioSong.isEmpty() ? m_radioStation : m_radioSong;
+            // a one-line title leaves the line below room for artist and station on two lines
+            const int split = QFontMetrics(f).width(head) <= tr.width() ? tr.height() * 2 / 5 : tr.height() * 3 / 5;
+            drawFit(p, QRect(tr.left(), tr.top(), tr.width(), split), Qt::AlignLeft | Qt::AlignBottom | Qt::TextWordWrap, head);
             f.setPixelSize(h * 16 / 480);
             f.setBold(false);
             p.setFont(f);
             p.setPen(c.dim);
-            drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 3 / 5 + 2, tr.width(), tr.height() * 2 / 5 - 2), Qt::AlignLeft | Qt::AlignTop,
+            drawFit(p, QRect(tr.left(), tr.top() + split + 2, tr.width(), tr.height() - split - 2), Qt::AlignLeft | Qt::AlignTop,
                     m_radioSong.isEmpty() ? QStringLiteral("Autoradio")
                                           : (m_radioStation.isEmpty() ? m_radioArtist : m_radioArtist + QStringLiteral(" · ") + m_radioStation));
             const int top = cr.bottom() + cp;

@@ -218,6 +218,13 @@ signals:
 
 public:
     enum Page { Home, Navigation, Music, Apps, Phone, Info, WeatherPage, NotesPage, VideoPage, GamesPage, CarRadioPage };
+    // rail button that stands for a page: app pages light Apps, the car radio lights Musik
+    static Page railPage(Page pg)
+    {
+        if (pg == CarRadioPage) return Music;
+        if (pg == Info || pg == WeatherPage || pg == NotesPage || pg == VideoPage || pg == GamesPage) return Apps;
+        return pg;
+    }
 
 private:
     struct Tile { QRect rect; Page page; QString title; QString glyph; };

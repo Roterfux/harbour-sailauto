@@ -119,11 +119,13 @@ void RadioNow::findNext(const QStringList &tries)
             if (url.isEmpty()) url = o.value(QStringLiteral("url")).toString();
             if (!url.startsWith(QLatin1String("http")) || url.contains(QLatin1String(".m3u8")) || o.value(QStringLiteral("hls")).toInt() == 1)
                 continue;
-            if (compactName(o.value(QStringLiteral("name")).toString()).startsWith(want)) {
+            const QString got = compactName(o.value(QStringLiteral("name")).toString());
+            if (got.startsWith(want)) {
                 best = url;
                 break;
             }
-            if (loose.isEmpty()) loose = url;
+            // only a related name: another station's songs must never show as ours
+            if (loose.isEmpty() && want.size() >= 3 && got.size() >= 3 && (got.contains(want) || want.contains(got))) loose = url;
         }
         if (best.isEmpty()) best = loose;
         if (best.isEmpty()) {

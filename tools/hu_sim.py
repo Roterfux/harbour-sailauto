@@ -356,6 +356,11 @@ class HeadUnit:
             self.video_bytes += len(data)
             if self.out and not self.out.closed:
                 self.out.write(data)
+                if msg_id == AV_MEDIA_TS:  # frame times (s since start) for screenshots: <out>.ts
+                    if not hasattr(self, "ts_out"):
+                        self.ts_out = open(self.args.out + ".ts", "w")
+                    self.ts_out.write("%.3f\n" % (time.time() - self.t0))
+                    self.ts_out.flush()
             self.send(self.ch_video, AV_ACK, f_varint(1, self.session or 0) + f_varint(2, 1))
         elif msg_id == AV_STOP:
             self.log("video stop")
