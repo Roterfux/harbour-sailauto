@@ -23,6 +23,7 @@ const Info kInfo[Count] = {
     {"speedcams", "Blitzer (OpenStreetMap)", "https://overpass-api.de/api/interpreter", ""},
     {"restareas", "Rastplätze (OpenStreetMap)", "https://overpass-api.de/api/interpreter", ""},
     {"covers", "Cover fürs Autoradio (iTunes-Suche)", "https://itunes.apple.com/search", ""},
+    {"radionow", "Liedtitel fürs Autoradio (Internetstream des Senders)", "https://all.api.radio-browser.info", ""},
 };
 
 int rawMode(Kind k)
@@ -111,7 +112,7 @@ QString probeUrl(Kind k)
     if (k == Search) u += QStringLiteral("?q=Berlin&limit=1");
     if (k == Places) u += QStringLiteral("?lat=52.52&lon=13.40");
     if (k == Weather) u += QStringLiteral("?latitude=52.5&longitude=13.4&current=temperature_2m");
-    if (k == Radio) u += QStringLiteral("/json/stats");
+    if (k == Radio || k == RadioNow) u += QStringLiteral("/json/stats");
     if (k == Video) u += QStringLiteral("/trending?region=AT");
     if (k == Covers) u += QStringLiteral("?term=test&entity=song&limit=1");
     if (k == SpeedCams || k == RestAreas) u += QStringLiteral("?data=%5Bout%3Ajson%5D%3Bnode(47.0%2C9.5%2C47.001%2C9.501)%3Bout%3B");

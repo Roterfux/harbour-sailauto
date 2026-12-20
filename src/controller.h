@@ -37,6 +37,7 @@
 #include "media/videoplayer.h"
 #include "media/ytdlp.h"
 #include "media/radioart.h"
+#include "media/radionow.h"
 #include "nav/speedcams.h"
 
 #include <QDateTime>
@@ -386,6 +387,7 @@ private:
     // yt-dlp: second way when Piped fails (QSettings video/source: 0 automatic, 1 only Piped, 2 only yt-dlp)
     YtDlp m_ytdlp;
     RadioArt m_radioArt; // cover / station logo for the Autoradio
+    RadioNow m_radioNow; // song from the station's internet stream when the radio text has none
     int videoWay() const;
     bool ytDlpFirst() const;
     bool m_videoTriedOther = false, m_videoListTriedPiped = false; // this video/list: the other way (Piped / yt-dlp) was tried

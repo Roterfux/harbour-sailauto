@@ -344,9 +344,11 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_exlap, &Exlap::stationsChanged, this, &Controller::pushRadioStations);
     connect(&m_radioArt, &RadioArt::changed, this, [this] {
         m_screen.setCarRadioArt(m_radioArt.image(), m_radioArt.kind());
-        m_screen.setCarRadioProgress(m_exlap.carRadio().songMs, m_radioArt.durationMs());
+        pushCarRadio(); // the song length may be new
     });
     connect(&m_radioArt, &RadioArt::logosChanged, this, &Controller::pushRadioStations);
+    connect(&m_radioNow, &RadioNow::changed, this, &Controller::pushCarRadio);
+    connect(&m_radioNow, &RadioNow::log, this, &Controller::appendLog);
     connect(&m_exlap, &Exlap::changed, this, &Controller::updateFuelMap);
     connect(&m_cams, &SpeedCams::log, this, &Controller::appendLog);
     connect(&m_carWatch, &CarWatch::log, this, &Controller::appendLog);
@@ -4294,9 +4296,9 @@ void Controller::onVideoStream(const VideoStream &st, const QString &err, bool v
 
 void Controller::pushCarRadio()
 {
-    const Exlap::CarRadio r = m_exlap.carRadio(); // not logged: station and song stay out of the log
-    m_screen.setCarRadio(r.station, r.artist, r.title, r.extra);
+    Exlap::CarRadio r = m_exlap.carRadio(); // not logged: station and song stay out of the log
     m_screen.setCarRadioVolume(r.volume, r.maxVolume, r.muted);
+    const bool radioOn = r.source.isEmpty() || r.source.compare(QLatin1String("radio"), Qt::CaseInsensitive) == 0;
     // the station as far as known (list entry by frequency + name from the text), for its logo
     RadioArt::Station cur;
     cur.fullName = r.station;
@@ -4311,6 +4313,14 @@ void Controller::pushCarRadio()
                 QSettings().setValue(QStringLiteral("carradio/names"), l);
             }
         }
+    // no song in the radio text: ask the station's internet stream
+    m_radioNow.follow(radioOn && r.title.isEmpty() && !r.station.isEmpty() ? cur : RadioArt::Station());
+    if (r.title.isEmpty() && !m_radioNow.title().isEmpty()) {
+        r.artist = m_radioNow.artist();
+        r.title = m_radioNow.title();
+        r.songMs = m_radioNow.songMs();
+    }
+    m_screen.setCarRadio(r.station, r.artist, r.title, r.extra);
     m_radioArt.want(cur, r.artist, r.title);
     m_screen.setCarRadioProgress(r.songMs, m_radioArt.durationMs());
     // remember a station once its name stayed 30 s (slogans come and go)

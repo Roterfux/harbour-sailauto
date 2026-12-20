@@ -31,6 +31,10 @@ public:
     qint64 durationMs() const { return m_durationMs; } // length of the wanted song (iTunes), 0 unknown
     // Logo for the station list: cached picture or null (then fetched, logosChanged follows)
     QImage logo(const Station &station);
+    // search helpers (also for RadioNow): names to try, country from the PI code
+    static QStringList logoNames(const Station &s);
+    static QString country(int pi);
+    static QString logoKey(const Station &s);
 
 signals:
     void changed();
@@ -41,9 +45,6 @@ private:
     void loadImage(const QString &key, const QString &url, const QString &kind);
     void show(const QString &key);
     // logos: one search at a time, several name variants per station
-    static QString logoKey(const Station &s);
-    static QStringList logoNames(const Station &s);
-    static QString country(int pi);
     void queueLogo(const Station &s);
     void nextLogo();
     void logoSearch(const QString &key, const QStringList &tries); // "CC|name" each, CC may be empty

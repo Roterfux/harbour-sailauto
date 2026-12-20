@@ -56,6 +56,7 @@ desktop {
 
 HEADERS += \
     src/media/radioart.h \
+    src/media/radionow.h \
     src/games/minigames.h \
     src/trips/triplog.h \
     src/car/exlap.h \
@@ -105,6 +106,7 @@ HEADERS += \
 
 SOURCES += \
     src/media/radioart.cpp \
+    src/media/radionow.cpp \
     src/games/minigames.cpp \
     src/trips/triplog.cpp \
     src/car/exlap.cpp \
