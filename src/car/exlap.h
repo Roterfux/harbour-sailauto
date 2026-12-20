@@ -53,7 +53,9 @@ public:
     // Car radio (from the RDS/DAB text, Radio_Text): station, "Artist - Title", other text
     struct CarRadio { QString station, artist, title, extra; int volume = -1, maxVolume = 30; bool muted = false;
                       qint64 freq = 0;      // Hz of the station when known (list match / own tuning)
-                      qint64 songMs = -1; }; // how long the song plays, -1: its start was not seen
+                      qint64 songMs = -1;   // how long the song plays, -1: its start was not seen
+                      QString source;       // System_activeSource ("radio", ...), "" unknown
+                      bool traffic = false; }; // traffic announcement running (Radio_TA)
     // Stations the car can receive (Radio_FMStations): RDS name, Hz, PI code
     struct FmStation { QString name; qint64 freq = 0; int pi = 0; };
     QVector<FmStation> fmStations() const { return m_fm; }
@@ -102,6 +104,14 @@ private:
     quint16 m_frameId = 0;
     int m_badFrames = 0;
     QTimer m_probe;         // no beacon from the car: try the framings ourselves
+    // commands go out at most every 400 ms (the car answers "request_too_fast" otherwise)
+    QList<QPair<QString, QString>> m_callQueue; // url, params
+    QElapsedTimer m_lastCall;
+    QTimer m_callTimer;
+    QHash<int, QPair<QString, QString>> m_callParams; // request id -> url, params (resent once when too fast)
+    QSet<int> m_callResent;
+    bool sendCall(const QString &url, const QString &params, bool resent);
+    void pumpCalls();
     int m_probeStep = 0;
     int m_ready = 0;
     QSet<QString> m_subscribed;

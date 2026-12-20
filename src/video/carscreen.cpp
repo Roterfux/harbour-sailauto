@@ -4630,6 +4630,42 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
         p.drawText(QRect(col.left(), y, col.width(), bar * 6 / 5), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, t);
     }
 
+    // the car plays something else (or a traffic announcement runs): say so, offer "Radio an"
+    const bool otherSource = !m_radioSource.isEmpty() && m_radioSource.compare(QLatin1String("radio"), Qt::CaseInsensitive) != 0;
+    if (otherSource || m_radioTraffic) {
+        const int nh = bar * 5 / 8;
+        const int big0 = qMin(bar * 5 / 4, col.width() / 4);
+        const QRect note(col.left(), col.bottom() - big0 - pad / 2 - nh, col.width(), nh);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_radioTraffic ? QColor(240, 170, 40) : c.panel);
+        p.drawRoundedRect(note, nh / 2.0, nh / 2.0);
+        font(bar * 3 / 10, true);
+        QString t;
+        if (m_radioTraffic) {
+            t = QStringLiteral("Verkehrsfunk läuft");
+        } else {
+            static const QHash<QString, QString> names = {
+                {QStringLiteral("media"), QStringLiteral("Medien")}, {QStringLiteral("phone"), QStringLiteral("Telefon")},
+                {QStringLiteral("tv"), QStringLiteral("TV")}, {QStringLiteral("navigation"), QStringLiteral("Navigation")}};
+            t = QStringLiteral("Im Auto läuft: ") + names.value(m_radioSource.toLower(), m_radioSource);
+        }
+        QRect tr = note.adjusted(nh / 2, 0, -nh / 2, 0);
+        if (otherSource && !m_radioTraffic && m_radioCmds.contains(QStringLiteral("radioon"))) {
+            const QString bt = QStringLiteral("Radio an");
+            const int bw = p.fontMetrics().width(bt) + nh;
+            const QRect br(note.right() - bw - 2, note.top() + 3, bw, nh - 6);
+            const bool down = down0 && br.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2).contains(m_touch);
+            p.setBrush(down ? c.panelPressed : c.accent);
+            p.drawRoundedRect(br, br.height() / 2.0, br.height() / 2.0);
+            p.setPen(c.bg);
+            p.drawText(br, Qt::AlignCenter, bt);
+            m_radioBtns.append(qMakePair(br.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2), QStringLiteral("radioon")));
+            tr.setRight(br.left() - pad / 2);
+        }
+        p.setPen(m_radioTraffic ? QColor(30, 30, 30) : c.text);
+        drawFit(p, tr, Qt::AlignLeft | Qt::AlignVCenter, t);
+    }
+
     // round buttons under the text: seek back, station back, station next, seek on
     auto roundButton = [&](const QRect &r, const QString &cmd, bool accent, const std::function<void(const QRectF &, const QColor &)> &icon) {
         const bool on = m_radioCmds.contains(cmd);

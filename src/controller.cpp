@@ -328,6 +328,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
             pushRadioStations();
             return;
         }
+        if (cmd == QLatin1String("radioon")) { // the car plays something else: switch to FM
+            if (!m_exlap.call(QStringLiteral("Radio_ActivateBand"), QStringLiteral("<Enm name=\"Band\" val=\"FM\"/>")))
+                m_screen.showNotification(QStringLiteral("Autoradio"), QStringLiteral("Radio einschalten geht nicht"),
+                                          QStringLiteral("Das Auto nimmt den Befehl nicht an."));
+            return;
+        }
         if (cmd == QLatin1String("next") || cmd == QLatin1String("previous")) m_radioTarget.clear(); // by hand: stop searching
         const QString url = carRadioUrl(cmd);
         if (url.isEmpty() || !m_exlap.call(url))
@@ -4327,6 +4333,8 @@ void Controller::pushCarRadio()
     QStringList cmds;
     for (const char *c : {"previous", "next", "seekback", "seekfwd", "volup", "voldown", "mute"})
         if (!carRadioUrl(QLatin1String(c)).isEmpty()) cmds << QLatin1String(c);
+    if (m_exlap.canCall(QStringLiteral("Radio_ActivateBand"))) cmds << QStringLiteral("radioon");
+    m_screen.setCarRadioSource(r.source, r.traffic);
     m_screen.setCarRadioCmds(cmds);
 }
 

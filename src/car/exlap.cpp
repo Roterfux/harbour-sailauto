@@ -65,6 +65,8 @@ QString esc(const QString &s)
 
 Exlap::Exlap(QObject *parent) : QObject(parent)
 {
+    m_callTimer.setSingleShot(true);
+    connect(&m_callTimer, &QTimer::timeout, this, &Exlap::pumpCalls);
     m_probe.setSingleShot(true);
     connect(&m_probe, &QTimer::timeout, this, [this]() {
         if (m_framing >= 0 || !m_session || !m_session->vendorOpen()) return;
@@ -105,6 +107,8 @@ void Exlap::attach(aap::Session *session)
     m_seenUrls.clear();
     m_functions.clear();
     m_calls.clear();
+    m_callQueue.clear();
+    m_callParams.clear();
     if (!m_radio.station.isEmpty() || !m_radio.title.isEmpty() || !m_radio.extra.isEmpty()) {
         m_radio = CarRadio();
         emit radioChanged();
@@ -332,6 +336,12 @@ void Exlap::feed(int idx, const QString &innerRaw)
                          ? QStringLiteral("ExLAP: Befehl %1 angenommen").arg(url)
                          : QStringLiteral("ExLAP: Befehl %1 abgelehnt (%2%3)").arg(url, st, msg.isEmpty() ? QString() : QStringLiteral(": ") + msg.left(80)));
             const bool ok = st.isEmpty() || st == QLatin1String("ok");
+            const QPair<QString, QString> sent = m_callParams.take(id);
+            const bool wasResent = m_callResent.remove(id);
+            if (!ok && msg.contains(QLatin1String("too_fast")) && !wasResent && !sent.first.isEmpty()) {
+                m_callQueue.prepend(qMakePair(QLatin1Char('!') + sent.first, sent.second)); // once more, a bit later
+                m_callTimer.start(500);
+            }
             if (url == QLatin1String("Radio_TuneStation")) {
                 const FmStation f = m_tuneFallback;
                 m_tuneFallback = FmStation();
@@ -531,11 +541,38 @@ bool Exlap::call(const QString &url, const QString &params)
 {
     const int idx = m_functions.value(url, -1);
     if (idx < 0 || idx >= m_sess.size() || m_sess[idx].st != Ready) return false;
-    m_calls.insert(request(idx, params.isEmpty() ? QStringLiteral("<Call url=\"%1\"/>").arg(esc(url))
-                                                 : QStringLiteral("<Call url=\"%1\">%2</Call>").arg(esc(url), params)), url);
     if (url.startsWith(QLatin1String("Radio_Station")) || url.startsWith(QLatin1String("Radio_Seek")) || url.startsWith(QLatin1String("Radio_Tune")))
         m_radioTuned.start();
-    emit log(QStringLiteral("ExLAP: sende Befehl %1").arg(url));
+    if (m_callQueue.isEmpty() && (!m_lastCall.isValid() || m_lastCall.elapsed() >= 400)) return sendCall(url, params, false);
+    m_callQueue.append(qMakePair(url, params));
+    if (!m_callTimer.isActive()) m_callTimer.start(qMax<qint64>(10, 400 - (m_lastCall.isValid() ? m_lastCall.elapsed() : 400)));
+    return true;
+}
+
+void Exlap::pumpCalls()
+{
+    if (m_callQueue.isEmpty()) return;
+    if (m_lastCall.isValid() && m_lastCall.elapsed() < 400) {
+        m_callTimer.start(400 - m_lastCall.elapsed());
+        return;
+    }
+    const QPair<QString, QString> c = m_callQueue.takeFirst();
+    const bool resent = c.first.startsWith(QLatin1Char('!'));
+    sendCall(resent ? c.first.mid(1) : c.first, c.second, resent);
+    if (!m_callQueue.isEmpty()) m_callTimer.start(400);
+}
+
+bool Exlap::sendCall(const QString &url, const QString &params, bool resent)
+{
+    const int idx = m_functions.value(url, -1);
+    if (idx < 0 || idx >= m_sess.size() || m_sess[idx].st != Ready) return false;
+    const int id = request(idx, params.isEmpty() ? QStringLiteral("<Call url=\"%1\"/>").arg(esc(url))
+                                                 : QStringLiteral("<Call url=\"%1\">%2</Call>").arg(esc(url), params));
+    m_calls.insert(id, url);
+    m_callParams.insert(id, qMakePair(url, params));
+    if (resent) m_callResent.insert(id);
+    m_lastCall.start();
+    emit log(QStringLiteral("ExLAP: sende Befehl %1%2").arg(url, resent ? QStringLiteral(" (nochmal)") : QString()));
     return true;
 }
 
@@ -642,6 +679,20 @@ void Exlap::handleDat(const QString &xml)
     }
     if (!m_seenUrls.contains(url)) m_seenUrls.insert(url);
     if (url == QLatin1String("Radio_Text")) radioText(vals.value(QStringLiteral("Text")));
+    if (url == QLatin1String("System_activeSource")) {
+        const QString src = vals.value(QStringLiteral("SourceContext"));
+        if (src != m_radio.source) {
+            m_radio.source = src;
+            emit radioChanged();
+        }
+    }
+    if (url == QLatin1String("Radio_TA")) {
+        const bool on = vals.value(QStringLiteral("Active")) == QLatin1String("true");
+        if (on != m_radio.traffic) {
+            m_radio.traffic = on;
+            emit radioChanged();
+        }
+    }
     if (url == QLatin1String("Radio_FMStations")) { // <Elem> Frequency, PICode, Name per receivable station
         QVector<FmStation> list;
         static const QRegularExpression el(QStringLiteral("<Elem>(.*?)</Elem>"), QRegularExpression::DotMatchesEverythingOption);

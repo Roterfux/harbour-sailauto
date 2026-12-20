@@ -400,7 +400,7 @@ class HeadUnit:
 
     EXLAP_RADIO_FUNCS = ["Radio_StationNext", "Radio_StationPrevious", "Radio_SeekForward", "Radio_SeekBackward",
                          "Sound_IncreaseVolume", "Sound_DecreaseVolume", "Sound_Mute", "Sound_Unmute",
-                         "Radio_TuneStation", "Radio_TuneFrequency"]
+                         "Radio_TuneStation", "Radio_TuneFrequency", "Radio_ActivateBand"]
     EXLAP_STATIONS = ["HITRADIO OE3", "ANTENNE STMK", "FM4", "RADIO STMK"]
     # receivable stations like the Touran sends them (RDS name, Hz, PI); the first four are EXLAP_STATIONS
     EXLAP_FM = [("OE 3", 89200000, 41763), ("ANTENNE", 99100000, 43331), ("FM4", 101700000, 41796), ("RADIO-ST", 95400000, 41730),
@@ -516,8 +516,9 @@ class HeadUnit:
             self.log("exlap: ?", x[:80]); return
         sid, rid, body = m.group(1), m.group(2), m.group(3)
         st = self.ex_sessions.setdefault(sid, {})
-        def rsp(inner="", status=None):
+        def rsp(inner="", status=None, msg=None):
             a = ' status="%s"' % status if status else ""
+            a += ' msg="%s"' % msg if msg else ""
             self.exlap_send('<ExlapStatement session_id="%s"><Rsp id="%s"%s>%s</Rsp></ExlapStatement>' % (sid, rid, a, inner))
         if body.startswith("<Protocol"):
             st["proto"] = True
@@ -574,7 +575,18 @@ class HeadUnit:
             if url not in self.EXLAP_RADIO_FUNCS:
                 rsp(status="noSuchUrl")
                 return
+            # like the Touran: commands closer than 300 ms are refused
+            now = time.time()
+            if now - getattr(self, "ex_last_call", 0) < 0.3:
+                self.ex_last_call = now
+                self.ex_too_fast = getattr(self, "ex_too_fast", 0) + 1
+                rsp(status="error", msg="request_too_fast")
+                return
+            self.ex_last_call = now
             rsp()
+            if url == "Radio_ActivateBand":
+                self.log("exlap band", "FM" if '<Enm name="Band" val="FM"/>' in body else "NO BAND")
+                return
             if url.startswith("Sound_"):
                 v = getattr(self, "ex_vol", 5)
                 self.ex_vol = min(30, v + 1) if url == "Sound_IncreaseVolume" else max(0, v - 1) if url == "Sound_DecreaseVolume" else v

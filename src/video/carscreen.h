@@ -105,6 +105,7 @@ public:
     void openCarRadio() { m_page = CarRadioPage; }
     void setCarRadioArt(const QImage &img, const QString &kind) { m_radioArt = img; m_radioArtKind = kind; }
     void setCarRadioLogos(const QList<QImage> &logos) { m_radioLogos = logos; }
+    void setCarRadioSource(const QString &source, bool traffic) { m_radioSource = source; m_radioTraffic = traffic; }
     // song progress estimate: ms since the song started (-1 unknown), length from the cover search (0 unknown)
     void setCarRadioProgress(qint64 songMs, qint64 lengthMs)
     {
@@ -439,6 +440,8 @@ private:
     bool m_radioListFromCar = false;
     int m_radioListPage = 0;
     QList<QImage> m_radioLogos;
+    QString m_radioSource; // what the car plays (System_activeSource), "radio" or else
+    bool m_radioTraffic = false;
     qint64 m_radioSongMs = -1, m_radioSongLen = 0;
     QElapsedTimer m_radioSongClock;
     qint64 radioSongNow() const // -1 unknown
