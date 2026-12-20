@@ -104,6 +104,12 @@ public:
     void setCarRadioVolume(int volume, int maxVolume, bool muted) { m_radioVol = volume; m_radioVolMax = maxVolume; m_radioMuted = muted; }
     void openCarRadio() { m_page = CarRadioPage; }
     void setCarRadioArt(const QImage &img, const QString &kind) { m_radioArt = img; m_radioArtKind = kind; }
+    void setCarRadioLogos(const QList<QImage> &logos) { m_radioLogos = logos; }
+    // song progress estimate: ms since the song started (-1 unknown), length from the cover search (0 unknown)
+    void setCarRadioProgress(qint64 songMs, qint64 lengthMs)
+    {
+        m_radioSongMs = songMs; m_radioSongLen = lengthMs; m_radioSongClock.start();
+    }
     // station list: names, second line (MHz), keys for carRadioCommand("tune:<key>"), current / searched key
     void setCarRadioStations(const QStringList &names, const QStringList &subs, const QStringList &keys, const QString &current,
                              const QString &searching, bool fromCar)
@@ -432,6 +438,15 @@ private:
     QString m_radioStationCur;
     bool m_radioListFromCar = false;
     int m_radioListPage = 0;
+    QList<QImage> m_radioLogos;
+    qint64 m_radioSongMs = -1, m_radioSongLen = 0;
+    QElapsedTimer m_radioSongClock;
+    qint64 radioSongNow() const // -1 unknown
+    {
+        if (m_radioSongMs < 0 || m_radioSong.isEmpty()) return -1;
+        const qint64 t = m_radioSongMs + (m_radioSongClock.isValid() ? m_radioSongClock.elapsed() : 0);
+        return m_radioSongLen > 0 && t > m_radioSongLen + 60000 ? -1 : t; // long over: the text is stale
+    }
     bool m_radioListOn = false;
     void drawCarRadioList(QPainter &p, const QRect &body);
     QString m_radioArtKind; // "cover" / "logo"

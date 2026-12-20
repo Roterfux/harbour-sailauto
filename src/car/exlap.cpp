@@ -463,6 +463,7 @@ void Exlap::radioText(const QString &raw)
         m_radio.artist = t.left(dash).trimmed();
         m_radio.title = t.mid(dash + 3).trimmed();
         m_radioSongClock.start();
+        radioSongChanged(before.artist, before.title);
     } else {
         m_radioRecent.append(t);
         while (m_radioRecent.size() > 12) m_radioRecent.removeFirst();
@@ -479,6 +480,7 @@ void Exlap::radioText(const QString &raw)
         const int fm = shortName ? fmMatch(t) : -1;
         if (t == m_radio.station) {
             m_radioStationSeen.start();
+            if (m_radio.freq == 0 && fm >= 0) m_radio.freq = m_fm[fm].freq;
         } else if (fm >= 0 && m_radio.freq == m_fm[fm].freq) { // same station, other wording
             if (m_radio.station == m_fm[fm].name) m_radio.station = t; // list name (own tuning) -> the radio's own name
             m_radioStationSeen.start();
@@ -491,6 +493,8 @@ void Exlap::radioText(const QString &raw)
             m_radio.station = t;
             m_radio.freq = fm >= 0 ? m_fm[fm].freq : 0;
             m_radioStationSeen.start();
+            m_radioStationSince.start();
+            m_radioSongStartKnown = false;
             m_radioTuned.invalidate();
             m_radioRecent.clear();
             m_radioRecent.append(t);
@@ -513,6 +517,7 @@ void Exlap::radioText(const QString &raw)
                     m_radio.artist = firstLonger ? two[1] : two[0];
                     m_radio.extra.clear();
                     m_radioSongClock.start();
+                    radioSongChanged(before.artist, before.title);
                 }
             }
         }
@@ -556,6 +561,8 @@ bool Exlap::tuneStation(const FmStation &st)
         m_radio.extra.clear();
         m_radioRecent.clear();
         m_radioStationSeen.start();
+        m_radioStationSince.start();
+        m_radioSongStartKnown = false;
         emit radioChanged();
     }
     return sent;
@@ -588,9 +595,21 @@ int Exlap::fmMatch(const QString &text) const
     return best;
 }
 
+// A new song text: its start counts as seen when the station has been on for
+// 45 s already (else we came in somewhere in the middle of the song)
+void Exlap::radioSongChanged(const QString &oldArtist, const QString &oldTitle)
+{
+    if (m_radio.title == oldTitle && m_radio.artist == oldArtist) return;
+    if (m_radio.title.compare(oldArtist, Qt::CaseInsensitive) == 0 && m_radio.artist.compare(oldTitle, Qt::CaseInsensitive) == 0)
+        return; // same pair, other order
+    m_radioSongStart.start();
+    m_radioSongStartKnown = m_radioStationSince.isValid() && m_radioStationSince.elapsed() > 45000;
+}
+
 Exlap::CarRadio Exlap::carRadio() const
 {
     CarRadio r = m_radio;
+    r.songMs = m_radioSongStartKnown && !r.title.isEmpty() ? m_radioSongStart.elapsed() : -1;
     if (!m_radioSongClock.isValid() || m_radioSongClock.elapsed() > 6 * 60 * 1000) { // songs end; the text may not say so
         r.artist.clear();
         r.title.clear();
@@ -644,6 +663,13 @@ void Exlap::handleDat(const QString &xml)
         }
         std::sort(list.begin(), list.end(), [](const FmStation &a, const FmStation &b) { return a.freq < b.freq; });
         m_fm = list;
+        if (m_radio.freq == 0 && !m_radio.station.isEmpty()) { // station named before the list came
+            const int i = fmMatch(m_radio.station);
+            if (i >= 0) {
+                m_radio.freq = m_fm[i].freq;
+                emit radioChanged();
+            }
+        }
         emit stationsChanged();
     }
     if (url == QLatin1String("Sound_Volume"))

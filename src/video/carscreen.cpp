@@ -1201,6 +1201,11 @@ void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
                     QStringLiteral("radio"), c.accent);
         }
         p.restore();
+        const qint64 now = radioSongNow();
+        if (now >= 0 && m_radioSongLen > 0) {
+            p.fillRect(QRect(cover.left(), cover.bottom() - 3, cover.width(), 4), QColor(0, 0, 0, 120));
+            p.fillRect(QRect(cover.left(), cover.bottom() - 3, int(cover.width() * qMin(1.0, double(now) / m_radioSongLen)), 4), c.accent);
+        }
         m_navButtons.append({QRect(r.left(), r.top(), cover.right() - r.left() + in / 2, r.height()), QStringLiteral("openradio"), QString()});
         const int bs = r.height() - 2 * in - 6;
         const QRect nx(r.right() - in - bs - 2, r.center().y() - bs / 2, bs, bs);
@@ -4589,6 +4594,32 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
         font(bar * 2 / 5, false);
         p.setPen(c.dim);
         drawFit(p, QRect(col.left(), y, col.width(), bar / 2), Qt::AlignLeft | Qt::AlignVCenter, m_radioArtist);
+        y += bar / 2 + pad / 3;
+        // how far the song is: estimate (song start seen in the radio text, length from the cover search)
+        const qint64 now = radioSongNow();
+        auto mmss = [](qint64 ms) { return QStringLiteral("%1:%2").arg(ms / 60000).arg((ms / 1000) % 60, 2, 10, QLatin1Char('0')); };
+        QString label;
+        if (now >= 0 && m_radioSongLen > 0) label = QStringLiteral("ca. %1 / %2").arg(mmss(qMin(now, m_radioSongLen)), mmss(m_radioSongLen));
+        else if (now >= 0) label = QStringLiteral("läuft seit ca. %1").arg(mmss(now));
+        else if (m_radioSongLen > 0) label = QStringLiteral("Länge %1").arg(mmss(m_radioSongLen));
+        if (!label.isEmpty()) {
+            font(bar * 3 / 10, false);
+            const int lw = p.fontMetrics().width(label) + pad / 2;
+            const bool bar2 = now >= 0 && m_radioSongLen > 0;
+            if (bar2) {
+                const int th = qMax(4, bar / 12);
+                const QRect track(col.left(), y + bar * 3 / 20 - th / 2, col.width() - lw - pad / 2, th);
+                p.setPen(Qt::NoPen);
+                p.setBrush(c.panel);
+                p.drawRoundedRect(track, th / 2.0, th / 2.0);
+                p.setBrush(c.accent);
+                p.drawRoundedRect(QRect(track.left(), track.top(), int(track.width() * qMin(1.0, double(now) / m_radioSongLen)), th),
+                                  th / 2.0, th / 2.0);
+            }
+            p.setPen(c.dim);
+            p.drawText(QRect(bar2 ? col.right() - lw + 1 : col.left(), y, bar2 ? lw : col.width(), bar * 3 / 10),
+                       (bar2 ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, label);
+        }
     } else {
         font(bar * 2 / 5, false);
         p.setPen(c.dim);
@@ -4745,7 +4776,19 @@ void CarScreen::drawCarRadioList(QPainter &p, const QRect &body)
         p.setPen(searching ? QPen(c.accent, 3) : Qt::NoPen);
         p.setBrush(down ? c.panelPressed : cur ? c.accent : c.panel);
         p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rowH / 4.0, rowH / 4.0);
-        const QRect in = r.adjusted(pad / 2, 2, -pad / 2, -2);
+        QRect in = r.adjusted(pad / 2, 2, -pad / 2, -2);
+        const QImage logo = m_radioLogos.value(k);
+        if (!logo.isNull()) { // logo on a white tile left, text beside it
+            const int ls = rowH - 10;
+            const QRect lr(r.left() + 5, r.top() + 5, ls, ls);
+            p.setPen(Qt::NoPen);
+            p.setBrush(Qt::white);
+            p.drawRoundedRect(lr, ls / 5.0, ls / 5.0);
+            const QSizeF sz = QSizeF(logo.size()).scaled(QSizeF(ls - 4, ls - 4), Qt::KeepAspectRatio);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            p.drawImage(QRectF(lr.center().x() + 0.5 - sz.width() / 2, lr.center().y() + 0.5 - sz.height() / 2, sz.width(), sz.height()), logo);
+            in.setLeft(lr.right() + pad / 3);
+        }
         g.setPixelSize(bar * 7 / 20);
         g.setBold(true);
         p.setFont(g);

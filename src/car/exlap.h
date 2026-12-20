@@ -52,7 +52,8 @@ public:
     QVariantMap values() const { return m_values; }       // "url/name" -> value (for the info page)
     // Car radio (from the RDS/DAB text, Radio_Text): station, "Artist - Title", other text
     struct CarRadio { QString station, artist, title, extra; int volume = -1, maxVolume = 30; bool muted = false;
-                      qint64 freq = 0; }; // freq: Hz of the station when known (list match / own tuning)
+                      qint64 freq = 0;      // Hz of the station when known (list match / own tuning)
+                      qint64 songMs = -1; }; // how long the song plays, -1: its start was not seen
     // Stations the car can receive (Radio_FMStations): RDS name, Hz, PI code
     struct FmStation { QString name; qint64 freq = 0; int pi = 0; };
     QVector<FmStation> fmStations() const { return m_fm; }
@@ -114,7 +115,10 @@ private:
     QStringList m_radioRecent;
     QElapsedTimer m_radioTuned; // station command sent: the next short name is the new station
     QVector<FmStation> m_fm;
-    QStringList m_radioExtras; // last texts that were neither station nor 'Artist - Title'
+    QStringList m_radioExtras;
+    QElapsedTimer m_radioStationSince, m_radioSongStart; // song start: only when seen (station on for a while)
+    bool m_radioSongStartKnown = false;
+    void radioSongChanged(const QString &oldArtist, const QString &oldTitle); // last texts that were neither station nor 'Artist - Title'
     FmStation m_tuneFallback;   // Radio_TuneStation sent: retry as TuneFrequency if refused
     static QString stationKey(const QString &name); // upper case letters/digits, Ö -> OE
     int fmMatch(const QString &text) const;         // index in m_fm whose name is in text, -1

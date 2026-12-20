@@ -300,6 +300,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_volSource = source;
     });
     m_radioStations = QSettings().value(QStringLiteral("carradio/stations")).toStringList();
+    for (const QString &l : QSettings().value(QStringLiteral("carradio/names")).toStringList())
+        if (l.contains(QLatin1Char('='))) m_radioNames.insert(l.section(QLatin1Char('='), 0, 0).toLongLong(), l.section(QLatin1Char('='), 1));
     m_radioTuneTimer.setInterval(1000);
     connect(&m_radioTuneTimer, &QTimer::timeout, this, &Controller::radioTuneStep);
     connect(&m_screen, &CarScreen::carRadioCommand, this, [this](const QString &cmd) {
@@ -336,7 +338,9 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_exlap, &Exlap::stationsChanged, this, &Controller::pushRadioStations);
     connect(&m_radioArt, &RadioArt::changed, this, [this] {
         m_screen.setCarRadioArt(m_radioArt.image(), m_radioArt.kind());
+        m_screen.setCarRadioProgress(m_exlap.carRadio().songMs, m_radioArt.durationMs());
     });
+    connect(&m_radioArt, &RadioArt::logosChanged, this, &Controller::pushRadioStations);
     connect(&m_exlap, &Exlap::changed, this, &Controller::updateFuelMap);
     connect(&m_cams, &SpeedCams::log, this, &Controller::appendLog);
     connect(&m_carWatch, &CarWatch::log, this, &Controller::appendLog);
@@ -4287,7 +4291,22 @@ void Controller::pushCarRadio()
     const Exlap::CarRadio r = m_exlap.carRadio(); // not logged: station and song stay out of the log
     m_screen.setCarRadio(r.station, r.artist, r.title, r.extra);
     m_screen.setCarRadioVolume(r.volume, r.maxVolume, r.muted);
-    m_radioArt.want(r.station, r.artist, r.title);
+    // the station as far as known (list entry by frequency + name from the text), for its logo
+    RadioArt::Station cur;
+    cur.fullName = r.station;
+    for (const Exlap::FmStation &st : m_exlap.fmStations())
+        if (r.freq > 0 && st.freq == r.freq) {
+            cur = radioStation(st);
+            cur.fullName = r.station;
+            if (!r.station.isEmpty() && r.station != st.name && m_radioNames.value(st.freq) != r.station) {
+                m_radioNames.insert(st.freq, r.station);
+                QStringList l;
+                for (auto it = m_radioNames.cbegin(); it != m_radioNames.cend(); ++it) l << QStringLiteral("%1=%2").arg(it.key()).arg(it.value());
+                QSettings().setValue(QStringLiteral("carradio/names"), l);
+            }
+        }
+    m_radioArt.want(cur, r.artist, r.title);
+    m_screen.setCarRadioProgress(r.songMs, m_radioArt.durationMs());
     // remember a station once its name stayed 30 s (slogans come and go)
     if (r.station != m_radioHeld) {
         m_radioHeld = r.station;
@@ -4311,10 +4330,21 @@ void Controller::pushCarRadio()
     m_screen.setCarRadioCmds(cmds);
 }
 
+RadioArt::Station Controller::radioStation(const Exlap::FmStation &st) const
+{
+    RadioArt::Station s;
+    s.name = st.name;
+    s.fullName = m_radioNames.value(st.freq);
+    s.freq = st.freq;
+    s.pi = st.pi;
+    return s;
+}
+
 void Controller::pushRadioStations()
 {
     // the car's list of receivable stations, else the ones SailAuto has heard
     QStringList names, subs, keys;
+    QList<QImage> logos;
     QString cur;
     const QVector<Exlap::FmStation> fm = m_exlap.fmStations();
     const Exlap::CarRadio r = m_exlap.carRadio();
@@ -4323,6 +4353,7 @@ void Controller::pushRadioStations()
             names << (st.name.isEmpty() ? QStringLiteral("UKW") : st.name);
             subs << QString::number(st.freq / 1e6, 'f', 1) + QStringLiteral(" MHz");
             keys << QStringLiteral("f:%1").arg(st.freq);
+            logos << m_radioArt.logo(radioStation(st));
             if (r.freq == st.freq) cur = keys.last();
         }
     } else {
@@ -4330,9 +4361,13 @@ void Controller::pushRadioStations()
             names << n;
             subs << QString();
             keys << QStringLiteral("h:") + n;
+            RadioArt::Station s;
+            s.fullName = n;
+            logos << m_radioArt.logo(s);
             if (n.compare(r.station, Qt::CaseInsensitive) == 0) cur = keys.last();
         }
     }
+    m_screen.setCarRadioLogos(logos);
     m_screen.setCarRadioStations(names, subs, keys, cur, m_radioTarget.isEmpty() ? QString() : QStringLiteral("h:") + m_radioTarget,
                                  !fm.isEmpty());
 }
