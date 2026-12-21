@@ -136,6 +136,7 @@ private:
     QStringList m_radioRecent;
     QElapsedTimer m_radioTuned; // station command sent: the next short name is the new station
     QVector<FmStation> m_fm;
+    QElapsedTimer m_fmLogged;
     QStringList m_radioExtras;
     int m_nightDesign = -1;
     QElapsedTimer m_radioStationSince, m_radioSongStart; // song start: only when seen (station on for a while)

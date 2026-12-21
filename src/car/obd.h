@@ -112,6 +112,8 @@ private:
     bool m_can = false;
     int m_cycle = 0, m_pos = 0;
     int m_noData = 0;
+    bool m_gotBytes = false;   // anything at all from the adapter since start()
+    int m_silentRounds = 0;    // BLE rounds without a single byte
     QElapsedTimer m_dtcAge;
     QVariantMap m_values;
     QStringList m_dtcs;

@@ -194,6 +194,15 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.79.0 – Hauptprotokoll vom 21.12. 17:22 und 17:46: OBD-Pause, Suche, weniger Protokoll-Rauschen**:
+- **OBD (XTOOL AD20)**: Der Adapter verbindet sich, schickt aber auf keinem Kanal ein einziges Byte. Gekoppelt werden will er auch nicht („AuthFailed“). SailAuto versuchte es trotzdem alle 30 s, die ganze Fahrt lang.
+  - Jetzt pausiert OBD nach 3 Runden ohne ein Byte bis zur nächsten Fahrt. Im Protokoll steht dann „spricht vermutlich kein ELM327“.
+  - Der AD20 spricht wohl nur das eigene Protokoll der XTOOL-App. Ein ELM327-Adapter (z. B. vLinker, OBDLink) würde gehen.
+  - Meldet BlueZ „Not connected“, gibt SailAuto die Verbindung gleich auf, statt ins Leere zu schreiben.
+- **Navigation**: Die Suche am Telefon (OSM Scout Server) fand 3× nichts („0 Treffer“). Dann fragt SailAuto jetzt zusätzlich online (Photon).
+- **Autoradio**: „Senderliste vom Auto: N UKW-Sender“ stand während der Fahrt alle 15 s im Protokoll. Jetzt steht es höchstens alle 5 Minuten da.
+- Testwerkzeuge: Fake-BlueZ kennt den stummen Adapter (Layout „silent“).
+
 **0.78.0 – Protokoll vom 21.12. 17:46: Senderwahl, wenn das Radio nicht läuft**:
 - **Autoradio**: Das Auto nimmt die Senderwahl jetzt an. Der Tuner blieb aber auf dem alten Sender. Im Auto lief gerade eine andere Quelle („media“), und das Radio war stumm.
   - Jetzt schaltet SailAuto zuerst UKW auf (Radio_ActivateBand), wenn eine andere Quelle läuft. Dann wartet es, bis das Radio die Quelle ist (höchstens 4 s), und wählt erst danach den Sender.

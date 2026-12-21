@@ -56,6 +56,10 @@ void GeoSearch::search(const QString &text)
             g.lon = o.value(QStringLiteral("lng")).toDouble();
             if (!g.title.isEmpty()) out.append(g);
         }
+        if (out.isEmpty() && Services::allowOnline(Services::Search)) { // the offline map may not cover it
+            searchPhoton(text, QString());
+            return;
+        }
         emit finished(text, out, QString());
     });
 }

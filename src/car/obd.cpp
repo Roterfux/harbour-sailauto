@@ -202,6 +202,8 @@ void Obd::start(Mode mode, const QString &target)
     stop();
     m_mode = mode;
     m_target = target.trimmed();
+    m_gotBytes = false;
+    m_silentRounds = 0;
     if (m_mode == Off || (m_target.isEmpty() && m_mode != Ble)) { setStatus(QStringLiteral("aus")); return; }
     connectNow();
 }
@@ -355,6 +357,14 @@ void Obd::disconnectNow(const QString &why)
     m_buf.clear();
     m_loggedPolling = false;
     if (!m_values.isEmpty()) { m_values.clear(); emit changed(); }
+    // the XTOOL AD20 connects fine but never sends a byte: no ELM327 inside. Trying every
+    // 30 s only keeps the phone's Bluetooth busy (the car's audio runs over it as well)
+    if (m_mode == Ble && !m_gotBytes && why == QLatin1String("keine Antwort mehr") && ++m_silentRounds >= 3) {
+        emit log(QStringLiteral("OBD: Adapter schickt nach 3 Versuchen kein einziges Byte – spricht vermutlich kein ELM327 "
+                                "(eigenes Protokoll des Herstellers). OBD pausiert bis zur nächsten Fahrt."));
+        setStatus(QStringLiteral("Adapter spricht kein ELM327"));
+        return;
+    }
     if (!why.isEmpty() && was) {
         emit log(QStringLiteral("OBD: %1, neuer Versuch in 30 s").arg(why));
         setStatus(why);
@@ -595,6 +605,10 @@ void Obd::bleChecked(const QString &path, const QString &iface, const QString &m
             ++m_bleErrors;
             emit log(QStringLiteral("OBD BLE: %1 abgelehnt (%2)").arg(what, err));
         }
+        if ((err.contains(QLatin1String("NotConnected")) || err.contains(QLatin1String("Not connected"))) && m_state != Idle) {
+            disconnectNow(QStringLiteral("Adapter nicht verbunden")); // writing on would only fail again
+            return;
+        }
         // encrypted characteristic: pair once (no PIN on these adapters), then switch notify on again
         if (bleNeedsPairing(err) && !m_blePairTried && !m_bleDev.isEmpty()) {
             m_blePairTried = true;
@@ -664,6 +678,7 @@ void Obd::send(const QString &cmd)
 
 void Obd::onData(const QByteArray &data)
 {
+    if (!data.isEmpty()) m_gotBytes = true;
     m_buf += data;
     if (m_buf.size() > 8192) m_buf = m_buf.right(4096);
     const int prompt = m_buf.indexOf('>');

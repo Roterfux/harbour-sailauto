@@ -974,8 +974,12 @@ void Exlap::handleDat(const QString &xml)
             if (st.freq > 0) list.append(st);
         }
         std::sort(list.begin(), list.end(), [](const FmStation &a, const FmStation &b) { return a.freq < b.freq; });
-        if (list.size() != m_fm.size()) // count only: station names stay out of the log
+        // count only: station names stay out of the log. While driving the list changes every
+        // 15 s: once at the start, then at most every 5 minutes
+        if (list.size() != m_fm.size() && (!m_fmLogged.isValid() || m_fmLogged.elapsed() > 5 * 60 * 1000)) {
+            m_fmLogged.start();
             emit log(QStringLiteral("Autoradio: Senderliste vom Auto: %1 UKW-Sender").arg(list.size()));
+        }
         m_fm = list;
         if (m_radio.freq == 0 && !m_radio.station.isEmpty()) { // station named before the list came
             const int i = fmMatch(m_radio.station);

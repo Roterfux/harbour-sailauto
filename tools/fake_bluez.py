@@ -207,7 +207,7 @@ class World:
         self.add(DEV + "/service0001/char0002", Char(self, uuid16("2a00"), DEV + "/service0001", ["read"]))
         if self.layout == "nochan":
             return
-        if self.layout == "nus":
+        if self.layout in ("nus", "silent"):  # silent: like the XTOOL AD20, never a byte back
             nus = lambda n: "6e40000%d-b5a3-f393-e0a9-e50e24dcca9e" % n
             svc = DEV + "/service0010"
             self.add(svc, Service(nus(1)))
@@ -226,6 +226,8 @@ class World:
                                          ["write-without-response", "write"], self.on_write))
 
     def on_write4(self, data):
+        if self.layout == "silent":
+            return
         for ans in self.elm.feed(data):
             self.ch4.notify(ans.encode())
 
@@ -260,7 +262,7 @@ class World:
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--layout", default="elm", choices=["elm", "xtool", "nochan", "secure", "nus"])
+    ap.add_argument("--layout", default="elm", choices=["elm", "xtool", "nochan", "secure", "nus", "silent"])
     ap.add_argument("--name", default="IOS-Vlink")
     args = ap.parse_args()
     bus = await MessageBus().connect()
