@@ -4,7 +4,41 @@ import "../components"
 
 // Home and work address for the car's navigation page ("Zuhause", "Arbeit").
 Page {
+    id: page
     allowedOrientations: Orientation.All
+    property string currentDest: ""
+    onStatusChanged: if (status === PageStatus.Activating) currentDest = controller.currentDestination()
+
+    function saveCurrent() {
+        if (controller.addCurrentDestinationAsFavorite(destName.text)) {
+            destName.text = ""
+            destName.focus = false
+        } else {
+            currentDest = controller.currentDestination() // the route has ended meanwhile
+        }
+    }
+
+    Component {
+        id: renameDialog
+        Dialog {
+            property int idx: -1
+            property alias name: nameField.text
+            canAccept: nameField.text.trim().length > 0
+            onAccepted: controller.renameFavorite(idx, nameField.text)
+            Column {
+                width: parent.width
+                DialogHeader { acceptText: qsTr("Umbenennen") }
+                TextField {
+                    id: nameField
+                    width: parent.width
+                    label: qsTr("Name des Favoriten")
+                    focus: true
+                    EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                    EnterKey.onClicked: accept()
+                }
+            }
+        }
+    }
 
     SilicaFlickable {
         anchors.fill: parent
@@ -46,6 +80,7 @@ Page {
                     width: col.width
                     contentHeight: Theme.itemSizeMedium
                     menu: ContextMenu {
+                        MenuItem { text: qsTr("Umbenennen"); onClicked: pageStack.push(renameDialog, { idx: index, name: modelData.name }) }
                         MenuItem { text: qsTr("Löschen"); onClicked: favItem.remorseDelete(function() { controller.removeFavorite(index) }) }
                     }
                     Column {
@@ -78,10 +113,29 @@ Page {
                 EnterKey.iconSource: "image://theme/icon-m-add"
                 EnterKey.onClicked: { controller.addFavorite(favName.text, text); favName.text = ""; text = ""; focus = false }
             }
+            SectionHeader { text: qsTr("Aktuelles Ziel merken") }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                wrapMode: Text.Wrap
+                color: page.currentDest ? Theme.highlightColor : Theme.secondaryColor
+                text: page.currentDest ? page.currentDest : qsTr("Gerade kein Ziel (Route in SailAuto starten)")
+            }
+            TextField {
+                id: destName
+                width: parent.width
+                visible: page.currentDest !== ""
+                label: qsTr("Name, z. B. Oma, Büro Linz")
+                placeholderText: qsTr("Name für dieses Ziel")
+                EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                EnterKey.onClicked: page.saveCurrent()
+            }
             Button {
+                id: saveDest
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Aktuelles Ziel merken")
-                onClicked: if (!controller.addCurrentDestinationAsFavorite()) text = qsTr("Gerade kein Ziel")
+                visible: page.currentDest !== ""
+                text: destName.text.trim() ? qsTr("Als „%1“ merken").arg(destName.text.trim()) : qsTr("Aktuelles Ziel merken")
+                onClicked: page.saveCurrent()
             }
             Label {
                 x: Theme.horizontalPageMargin

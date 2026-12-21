@@ -1187,6 +1187,16 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
         p.drawEllipse(stopR);
         drawMdi(p, QRectF(stopR).adjusted(sb / 4.0, sb / 4.0, -sb / 4.0, -sb / 4.0), QStringLiteral("close"), QColor(235, 75, 60));
         m_navButtons.append({stopR.adjusted(-8, -8, 8, 8), QStringLiteral("stopnav"), QString()}); // easier to hit
+        // below it: keep this destination as a favourite (once; renamed on the phone)
+        bool destIsFav = m_navDestTitle.isEmpty();
+        for (const auto &fv : m_favorites) if (fv.first == m_navDestTitle || fv.second == m_navDestTitle) destIsFav = true;
+        if (!destIsFav) {
+            const QRect favR = stopR.translated(0, stopR.height() + sb / 3);
+            p.setBrush(card);
+            p.drawEllipse(favR);
+            drawMdi(p, QRectF(favR).adjusted(sb / 4.0, sb / 4.0, -sb / 4.0, -sb / 4.0), QStringLiteral("star"), c.accent);
+            m_navButtons.append({favR.adjusted(-8, -4, 8, 8), QStringLiteral("savedest"), QString()});
+        }
         return;
     }
     // No route: "Ziel" (choose destination) and, if Pure Maps has one, start.
@@ -1703,6 +1713,8 @@ void CarScreen::navButtonTapped(const NavButton &b)
         emit navSearch(b.value);
     } else if (b.kind == QLatin1String("fuel")) {
         openFuel();
+    } else if (b.kind == QLatin1String("savedest")) {
+        emit navSaveDest();
     } else if (b.kind == QLatin1String("fav")) {
         m_navView = 3;
         m_searching = true;

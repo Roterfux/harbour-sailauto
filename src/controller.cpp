@@ -450,6 +450,13 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_tripLog.destination(name);
         if (m_carFix.valid) m_ownNav.updatePosition(m_carFix.lat, m_carFix.lon, -1, -1);
     });
+    connect(&m_screen, &CarScreen::navSaveDest, this, [this]() {
+        if (addCurrentDestinationAsFavorite()) {
+            appendLog(QStringLiteral("Navigation: aktuelles Ziel als Favorit gemerkt"));
+            m_screen.showNotification(QStringLiteral("Navigation"), QStringLiteral("Ziel gemerkt"),
+                                      QStringLiteral("Am Telefon unter SailAuto → Ziele umbenennen"));
+        }
+    });
     connect(&m_screen, &CarScreen::navFavorite, this, [this](int i) {
         const QVariantList fl = favorites();
         if (i < 0 || i >= fl.size()) return;
@@ -1720,6 +1727,7 @@ void Controller::pushTraffic()
 
 void Controller::pushNav()
 {
+    m_screen.setNavDestTitle(currentDestination()); // the car can save it as a favourite
     if (m_ownNav.active()) {
         NavState n = m_ownNav.state();
         // Time lost in jams on the route ahead (TomTom): into remaining time and arrival
@@ -1765,7 +1773,14 @@ QVariant Controller::setting(const QString &key, const QVariant &fallback) const
 
 void Controller::setSetting(const QString &key, const QVariant &value)
 {
-    QSettings().setValue(key, value);
+    QSettings st;
+    // pages write their values when they open: nothing changed, nothing to apply
+    if (st.contains(key)) {
+        const QVariant old = st.value(key);
+        if (old == value || (!value.toString().isEmpty() && old.toString() == value.toString())) return;
+    }
+    st.setValue(key, value);
+    st.sync();
     applySettings();
 }
 
@@ -1786,9 +1801,13 @@ void Controller::applySettings()
     m_screen.setBarPos(st.value(QStringLiteral("ui/barPos"), st.value(QStringLiteral("ui/barBottom"), false).toBool() ? 1 : 0).toInt());
     m_map.setPrefetch(st.value(QStringLiteral("map/prefetch"), true).toBool());
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
-    m_screen.setThemeChoice(st.value(QStringLiteral("ui/theme"), 0).toInt());
+    const int theme = st.value(QStringLiteral("ui/theme"), 0).toInt();
+    m_screen.setThemeChoice(theme);
     refreshCarSettings();
-    m_shownNight = -1;
+    if (theme != m_appliedTheme) { // a new look applies at once, not after the 10 s pause
+        m_appliedTheme = theme;
+        m_shownNight = -1;
+    }
     updateDayNight();
     {
         const Services::Mode mm = Services::mode(Services::Map);
@@ -4009,12 +4028,27 @@ void Controller::removeFavorite(int index)
     saveFavorites(l);
 }
 
-bool Controller::addCurrentDestinationAsFavorite()
+QString Controller::currentDestination() const
+{
+    return m_ownNav.active() ? m_ownNav.destTitle() : QString();
+}
+
+void Controller::renameFavorite(int index, const QString &name)
+{
+    QVariantList l = favorites();
+    if (index < 0 || index >= l.size() || name.trimmed().isEmpty()) return;
+    QVariantMap m = l[index].toMap();
+    m.insert(QStringLiteral("name"), name.trimmed());
+    l[index] = m;
+    saveFavorites(l);
+}
+
+bool Controller::addCurrentDestinationAsFavorite(const QString &name)
 {
     if (!m_ownNav.active() || m_ownNav.destTitle().isEmpty()) return false;
     QVariantList l = favorites();
     QVariantMap m;
-    m.insert(QStringLiteral("name"), m_ownNav.destTitle());
+    m.insert(QStringLiteral("name"), name.trimmed().isEmpty() ? m_ownNav.destTitle() : name.trimmed());
     m.insert(QStringLiteral("address"), m_ownNav.destTitle());
     m.insert(QStringLiteral("lat"), m_ownNav.destLat());
     m.insert(QStringLiteral("lon"), m_ownNav.destLon());

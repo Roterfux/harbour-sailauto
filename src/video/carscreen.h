@@ -154,6 +154,7 @@ public:
     { m_home = home; m_work = work; m_recentDest = recent; }
     // Favourites (name, address) on the "Ziel wählen" page, above the recent ones
     void setFavorites(const QVector<QPair<QString, QString>> &f) { m_favorites = f; }
+    void setNavDestTitle(const QString &t) { m_navDestTitle = t; } // the route's destination, empty without one
     void closeNavChooser() { m_navView = 0; m_navChoosing = false; m_navSearchSent = true; }
     // Phone call: ringing = full screen with 4 buttons; silenced/active = strip at the bottom.
     void setCall(const CallInfo &c, bool silenced);
@@ -196,6 +197,7 @@ signals:
     void navStop();
     void navFuel();  // "Tanken": fuel stations around, cheapest first
     void navFavorite(int index);          // a favourite tapped
+    void navSaveDest();                   // "save the current destination" tapped
     void navVia(int index);               // a result as a stop on the way (route keeps its destination)
     void readRequested();                 // bell: read the notifications aloud (or stop)
     void readOne(const QString &app, const QString &title, const QString &body); // banner tapped
@@ -340,6 +342,7 @@ private:
     QString m_home, m_work;
     QStringList m_recentDest;
     QVector<QPair<QString, QString>> m_favorites;
+    QString m_navDestTitle;
     bool m_navSearchSent = false;
     MapView *m_map = nullptr;
     MiniGames m_games;

@@ -125,7 +125,9 @@ public:
     Q_INVOKABLE QVariantList favorites() const;
     Q_INVOKABLE void addFavorite(const QString &name, const QString &address);
     Q_INVOKABLE void removeFavorite(int index);
-    Q_INVOKABLE bool addCurrentDestinationAsFavorite();     // month, records, style, when you drive, forecasts
+    Q_INVOKABLE bool addCurrentDestinationAsFavorite(const QString &name = QString()); // name empty: the destination's own
+    Q_INVOKABLE void renameFavorite(int index, const QString &name);
+    Q_INVOKABLE QString currentDestination() const; // empty without a route     // month, records, style, when you drive, forecasts
     Q_INVOKABLE void testService(const QString &key);
     Q_INVOKABLE QVariantList dependencies() const;
     // Simple settings for the settings page (stored in QSettings, applied at once):
@@ -309,6 +311,7 @@ private:
     double m_sunLat = 999, m_sunLon = 0;
     int m_sunNight = -1;             // with hysteresis: -1 unknown
     int m_shownNight = -1;
+    int m_appliedTheme = -1;
     int m_pendingDark = -1;          // waits for the map to have its new colours
     QElapsedTimer m_darkSwitchClock; // the screen switched last (no flicker)
     QElapsedTimer m_darkWaitClock;
