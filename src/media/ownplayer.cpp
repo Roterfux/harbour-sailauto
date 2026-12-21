@@ -97,7 +97,7 @@ QString radioApi()
 
 // ---------------------------------------------------------------- player
 
-OwnPlayer::OwnPlayer(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this))
+OwnPlayer::OwnPlayer(QObject *parent) : QObject(parent), m_net(Services::newNet(this))
 {
     if (!gst_is_initialized()) gst_init(nullptr, nullptr);
     new MprisRoot(this);

@@ -46,7 +46,7 @@ QString compact(const QString &s)
 }
 } // namespace
 
-RadioArt::RadioArt(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+RadioArt::RadioArt(QObject *parent) : QObject(parent), m_net(Services::newNet(this)) {}
 
 void RadioArt::want(const Station &station, const QString &artist, const QString &title)
 {

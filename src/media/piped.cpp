@@ -43,7 +43,7 @@ const char *kInstances[] = {"https://pipedapi.kavin.rocks", "https://pipedapi.le
 const int kCount = int(sizeof(kInstances) / sizeof(kInstances[0]));
 }
 
-PipedClient::PipedClient(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+PipedClient::PipedClient(QObject *parent) : QObject(parent), m_net(Services::newNet(this)) {}
 
 QString PipedClient::instance() const
 {

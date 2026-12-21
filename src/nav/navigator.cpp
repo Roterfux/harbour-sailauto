@@ -68,7 +68,7 @@ QString routeUrl(bool online)
 }
 } // namespace
 
-Navigator::Navigator(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+Navigator::Navigator(QObject *parent) : QObject(parent), m_net(Services::newNet(this)) {}
 
 void Navigator::setWaypoint(const QString &title, double lat, double lon)
 {

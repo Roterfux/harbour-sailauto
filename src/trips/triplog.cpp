@@ -177,7 +177,7 @@ void TripLog::lookupPlace(const QString &startIso, bool isStart, double lat, dou
     q.addQueryItem(QStringLiteral("lon"), QString::number(lon, 'f', 5));
     q.addQueryItem(QStringLiteral("lang"), QStringLiteral("de"));
     url.setQuery(q);
-    if (!m_net) m_net = new QNetworkAccessManager(this);
+    if (!m_net) m_net = Services::newNet(this);
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     QNetworkReply *r = m_net->get(req);

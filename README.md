@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.76.0 – Protokoll vom 21.12. 13:11: Internet nach WLAN-Wechsel, ExLAP, OBD-Kanäle**:
+- **Internet im Auto**: Tanken, Tempolimit und Blitzer liefen 30 s in die Zeitgrenze („abgebrochen“), als das Telefon beim Wegfahren das Heim-WLAN verlor.
+  - Ursache: Die offen gehaltenen Verbindungen hingen am toten WLAN.
+  - Jetzt verwirft jeder Netzzugang nach einer Zeitüberschreitung oder einem Verbindungsfehler seine alten Verbindungen.
+  - Bei einem Wechsel des Telefon-Netzes (WLAN da/weg, connman) baut SailAuto alle neu auf. Im Protokoll steht dann „Telefon-Netz: WLAN weg, Mobilfunk, baue Internetverbindungen neu auf“.
+- **ExLAP**: Das Auto antwortete diesmal gar nicht (Fahrt direkt nach dem Start, im Rückwärtsgang), und SailAuto gab nach 24 s auf. Jetzt fragt es 10 Minuten lang alle 20 s weiter, abwechselnd in beiden Formaten.
+- **OBD BLE**: Der XTOOL AD20 hat im Nordic-UART-Dienst einen dritten Kanal (6e400004: schreiben + benachrichtigen). SailAuto hört jetzt auf allen Kanälen des Dienstes mit.
+  - Kommt kein Byte zurück, probiert es den nächsten Schreibkanal und danach einmal gekoppelt.
+  - Im Test mit einem nachgebauten Adapter, der nur auf 6e400004 antwortet, kamen danach alle Werte.
+
 **0.75.0 – Wetter im Auto, YouTube-Abbrüche**:
 - **Wetter**: Lief zuhause, im Auto über Mobilfunk nur noch „Socket operation timed out“ bzw. „abgebrochen“, jede Minute (schon im Protokoll vom 21.12.).
   - Ursache: Die Netzverbindung blieb nach dem Wechsel von WLAN auf Mobilfunk hängen.

@@ -3357,7 +3357,7 @@ void Controller::testService(const QString &key)
         emit serviceTested(key, false, QStringLiteral("ist aus"));
         return;
     }
-    if (!m_probeNet) m_probeNet = new QNetworkAccessManager(this);
+    if (!m_probeNet) m_probeNet = Services::newNet(this);
     QNetworkRequest req{QUrl(url)};
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     QNetworkReply *r = m_probeNet->get(req);

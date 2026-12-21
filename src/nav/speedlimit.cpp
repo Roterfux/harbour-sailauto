@@ -40,7 +40,7 @@ int validLimit(const QJsonValue &v)
 }
 } // namespace
 
-SpeedLimit::SpeedLimit(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+SpeedLimit::SpeedLimit(QObject *parent) : QObject(parent), m_net(Services::newNet(this)) {}
 
 QString SpeedLimit::encodePolyline6(const QVector<QPointF> &latlon)
 {

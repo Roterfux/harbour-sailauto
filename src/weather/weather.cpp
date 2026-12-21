@@ -103,7 +103,7 @@ QString WeatherData::rainSentence() const
     return s;
 }
 
-WeatherClient::WeatherClient(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this))
+WeatherClient::WeatherClient(QObject *parent) : QObject(parent), m_net(Services::newNet(this))
 {
     // one retry timer: each failure restarts it (no new chain per failed attempt)
     m_retry.setSingleShot(true);
@@ -154,7 +154,7 @@ void WeatherClient::fetch()
                 || e == QNetworkReply::TemporaryNetworkFailureError || e == QNetworkReply::RemoteHostClosedError
                 || e == QNetworkReply::HostNotFoundError) {
                 m_net->deleteLater();
-                m_net = new QNetworkAccessManager(this);
+                m_net = Services::newNet(this);
             }
             m_retry.start();
             return;

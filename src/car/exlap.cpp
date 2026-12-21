@@ -76,8 +76,19 @@ Exlap::Exlap(QObject *parent) : QObject(parent)
         // The car sent no beacon: try plain XML, then with a message id
         ++m_probeStep;
         if (m_probeStep > 2) {
-            setStatus(QStringLiteral("keine Antwort vom Auto"));
-            emit log(QStringLiteral("ExLAP: das Auto antwortet nicht (beide Formate versucht)"));
+            // the car's data service can start late (car just started, MIB still booting):
+            // keep asking every 20 s, both formats in turn, for about 10 minutes
+            if (m_probeStep == 3) {
+                setStatus(QStringLiteral("keine Antwort vom Auto"));
+                emit log(QStringLiteral("ExLAP: das Auto antwortet nicht (beide Formate versucht), frage alle 20 s weiter"));
+            }
+            if (m_probeStep > 32) {
+                emit log(QStringLiteral("ExLAP: gebe auf, das Auto antwortet nicht"));
+                return;
+            }
+            resetSessions();
+            startNext();
+            m_probe.start(20000);
             return;
         }
         emit log(QStringLiteral("ExLAP: kein Signal vom Auto, versuche %1")
@@ -222,7 +233,7 @@ void Exlap::sendXml(const QString &xml)
     if (!m_session) return;
     dump(QStringLiteral(">>"), xml);
     // until the car showed its format: the one being probed (1 = plain first)
-    const bool prefixed = m_framing == 1 || (m_framing < 0 && m_probeStep == 2);
+    const bool prefixed = m_framing == 1 || (m_framing < 0 && m_probeStep >= 2 && m_probeStep % 2 == 0);
     m_session->sendVendor(xml.toUtf8(), prefixed, m_frameId);
 }
 

@@ -1,5 +1,7 @@
 #include "appsources.h"
 
+#include "../net/services.h"
+
 #include <QDir>
 #include <QStandardPaths>
 #include <QLocale>
@@ -21,7 +23,7 @@
 #include <QUrl>
 #include <QXmlStreamReader>
 
-AppSources::AppSources(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+AppSources::AppSources(QObject *parent) : QObject(parent), m_net(Services::newNet(this)) {}
 
 QString AppSources::findLocalStorage(const QString &dbName)
 {
@@ -318,7 +320,7 @@ void AppSources::fetchFeed(int i, const QUrl &url, int depth)
             }
             if (session) { // broken network session after a network change: next load starts fresh
                 m_net->deleteLater();
-                m_net = new QNetworkAccessManager(this);
+                m_net = Services::newNet(this);
             }
             emit podcastsLoaded();
         }

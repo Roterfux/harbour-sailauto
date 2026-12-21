@@ -218,7 +218,7 @@ void CarWatch::findRestArea(double lat, double lon, double bearing)
     url.setQuery(uq);
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    if (!m_net) m_net = new QNetworkAccessManager(this);
+    if (!m_net) m_net = Services::newNet(this);
     QNetworkReply *r = m_net->get(req);
     QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); });
     connect(r, &QNetworkReply::finished, this, [this, r, lat, lon, bearing, driven]() {

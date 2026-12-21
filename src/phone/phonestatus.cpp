@@ -1,5 +1,7 @@
 #include "phonestatus.h"
 
+#include "../net/services.h"
+
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -116,9 +118,16 @@ void PhoneStatus::poll()
                           !s.btOn ? QStringLiteral("aus") : s.btConnected ? QStringLiteral("an, %1 verbunden").arg(s.btConnected) : QStringLiteral("an")));
     }
     if (s != m_state) {
+        // WLAN came or went (home -> road): connections kept open on the old network are dead
+        if (m_polled && (s.wifi != m_state.wifi || (s.signal < 0) != (m_state.signal < 0))) {
+            emit log(QStringLiteral("Telefon-Netz: %1, baue Internetverbindungen neu auf")
+                         .arg(s.wifi ? QStringLiteral("WLAN da") : s.signal >= 0 ? QStringLiteral("WLAN weg, Mobilfunk") : QStringLiteral("kein Netz")));
+            Services::networkChanged();
+        }
         m_state = s;
         emit changed();
     }
+    m_polled = true;
 }
 
 void PhoneStatus::readBattery(PhoneState &s) const

@@ -49,4 +49,5 @@ private:
     QTimer m_timer;
     PhoneState m_state;
     bool m_logged = false;
+    bool m_polled = false; // a state to compare with
 };

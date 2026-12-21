@@ -50,7 +50,7 @@ const int kMaxPending = 6;        // OSM Scout Server renders one by one
 
 MapView::MapView(QObject *parent) : QObject(parent)
 {
-    m_net = new QNetworkAccessManager(this);
+    m_net = Services::newNet(this);
     auto *cache = new QNetworkDiskCache(this);
     cache->setCacheDirectory(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/tiles"));
     cache->setMaximumCacheSize(80 * 1024 * 1024);
@@ -715,7 +715,7 @@ void MapView::startPrefetch()
 {
     // Only for the online source (OSM Scout Server has all offline anyway)
     if (m_prefetch.isEmpty() || m_vtSource != 1 || m_vtOnline.isEmpty()) return;
-    if (!m_prefetchNet) m_prefetchNet = new QNetworkAccessManager(this);
+    if (!m_prefetchNet) m_prefetchNet = Services::newNet(this);
     while (m_prefetchRunning < 2 && !m_prefetch.isEmpty()) {
         const QPoint t = m_prefetch.takeFirst();
         QString url = m_vtOnline;
@@ -780,7 +780,7 @@ void MapView::fetchTileJson()
     // version, so it comes from the TileJSON.
     if (m_tilejsonBusy) return;
     m_tilejsonBusy = true;
-    if (!m_placesNet) m_placesNet = new QNetworkAccessManager(this);
+    if (!m_placesNet) m_placesNet = Services::newNet(this);
     const QString tj = Services::onlineUrl(Services::Map, "SAILAUTO_TILEJSON_URL");
     QNetworkRequest req{QUrl(tj)};
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
@@ -1729,7 +1729,7 @@ void MapView::fetchPlaces(double lat, double lon)
     url.setQuery(uq);
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    if (!m_placesNet) m_placesNet = new QNetworkAccessManager(this); // m_net routes every reply to the tile handler
+    if (!m_placesNet) m_placesNet = Services::newNet(this); // m_net routes every reply to the tile handler
     QNetworkReply *r = m_placesNet->get(req);
     QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); });
     connect(r, &QNetworkReply::finished, this, [this, r]() {

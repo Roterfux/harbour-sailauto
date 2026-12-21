@@ -26,7 +26,7 @@ QString compactName(const QString &s)
 }
 } // namespace
 
-RadioNow::RadioNow(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this))
+RadioNow::RadioNow(QObject *parent) : QObject(parent), m_net(Services::newNet(this))
 {
     m_poll.setInterval(kPollMs);
     connect(&m_poll, &QTimer::timeout, this, &RadioNow::poll);

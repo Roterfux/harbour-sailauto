@@ -12,7 +12,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
-GeoSearch::GeoSearch(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+GeoSearch::GeoSearch(QObject *parent) : QObject(parent), m_net(Services::newNet(this)) {}
 
 void GeoSearch::search(const QString &text)
 {

@@ -1,6 +1,9 @@
 #include "services.h"
 
+#include <QNetworkAccessManager>
+#include <QNetworkConfigurationManager>
 #include <QNetworkReply>
+#include <QPointer>
 #include <QSettings>
 #include <QVariantMap>
 
@@ -139,6 +142,51 @@ QString errorText(QNetworkReply *r)
     case QNetworkReply::NetworkSessionFailedError: return QStringLiteral("kein Netz");
     default: return QStringLiteral("Netzwerkfehler %1").arg(int(r->error()));
     }
+}
+
+namespace {
+QList<QPointer<QNetworkAccessManager>> &allNets()
+{
+    static QList<QPointer<QNetworkAccessManager>> l;
+    return l;
+}
+bool deadConnection(QNetworkReply::NetworkError e)
+{
+    return e == QNetworkReply::TimeoutError || e == QNetworkReply::OperationCanceledError
+           || e == QNetworkReply::RemoteHostClosedError || e == QNetworkReply::TemporaryNetworkFailureError
+           || e == QNetworkReply::NetworkSessionFailedError || e == QNetworkReply::UnknownNetworkError
+           || e == QNetworkReply::HostNotFoundError;
+}
+} // namespace
+
+void networkChanged()
+{
+    QList<QPointer<QNetworkAccessManager>> &l = allNets();
+    for (int i = l.size() - 1; i >= 0; --i) {
+        if (!l[i]) { l.removeAt(i); continue; }
+        l[i]->clearAccessCache();
+    }
+}
+
+QNetworkAccessManager *newNet(QObject *parent)
+{
+    // one watcher for the whole app: connman tells when the network changes
+    static QNetworkConfigurationManager *watch = nullptr;
+    if (!watch) {
+        watch = new QNetworkConfigurationManager();
+        QObject::connect(watch, &QNetworkConfigurationManager::onlineStateChanged, [](bool) { networkChanged(); });
+        QObject::connect(watch, &QNetworkConfigurationManager::configurationChanged,
+                         [](const QNetworkConfiguration &c) {
+            if (c.state() & QNetworkConfiguration::Active) networkChanged(); // a network came up (or went)
+        });
+        QObject::connect(watch, &QNetworkConfigurationManager::configurationRemoved, [](const QNetworkConfiguration &) { networkChanged(); });
+    }
+    QNetworkAccessManager *n = new QNetworkAccessManager(parent);
+    allNets().append(n);
+    QObject::connect(n, &QNetworkAccessManager::finished, n, [n](QNetworkReply *r) {
+        if (deadConnection(r->error())) n->clearAccessCache(); // next request: a fresh connection
+    });
+    return n;
 }
 
 } // namespace Services

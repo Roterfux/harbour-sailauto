@@ -3,7 +3,9 @@
 #include <QString>
 #include <QVariantList>
 
+class QNetworkAccessManager;
 class QNetworkReply;
+class QObject;
 
 // Which outside servers SailAuto may talk to. Every service has a mode the
 // user picks on the "Dienste" page; "Nur offline" turns all internet off.
@@ -34,5 +36,13 @@ QString probeUrl(Kind k);
 // Error text for the log without the address (Qt puts the full URL with the
 // query - search text, position, keys - into errorString() on HTTP errors)
 QString errorText(QNetworkReply *r);
+
+// A network manager that heals itself: after a time-out or a dropped
+// connection, and whenever the phone changes network (WLAN at home -> mobile
+// data in the car), its kept-open connections are thrown away. Without that,
+// every request in the car hung on the dead WLAN connection until the time-out.
+QNetworkAccessManager *newNet(QObject *parent);
+// Throw away the kept-open connections of all managers (network changed)
+void networkChanged();
 
 } // namespace Services

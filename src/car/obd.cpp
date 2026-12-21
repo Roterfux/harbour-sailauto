@@ -176,6 +176,7 @@ Obd::Obd(QObject *parent) : QObject(parent)
             m_notElmLogged = true;
             emit log(QStringLiteral("OBD: Adapter antwortet, aber nicht wie ein ELM327 (eigenes Protokoll?) – Rohdaten stehen oben im Protokoll"));
         }
+        if (cmd == QLatin1String("ATZ") && m_buf.isEmpty() && m_mode == Ble && bleTryNext()) return;
         if (cmd == QLatin1String("ATZ") && m_buf.isEmpty() && m_mode == Ble && !m_notElmLogged) {
             m_notElmLogged = true;
             emit log(QStringLiteral("OBD BLE: kein einziges Byte vom Adapter (Benachrichtigung %1, Fehler oben?)")
@@ -324,6 +325,11 @@ void Obd::disconnectNow(const QString &why)
     m_readN = m_writeN = nullptr;
     if (m_fd >= 0) { ::close(m_fd); m_fd = -1; }
     m_bleTimer.stop();
+    for (const QString &x : m_bleExtraNotify)
+        bleBus().disconnect(QLatin1String(kBluez), x, QStringLiteral("org.freedesktop.DBus.Properties"),
+                            QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
+    m_bleExtraNotify.clear();
+    m_bleWriteAlts.clear();
     if (!m_bleNotify.isEmpty()) {
         bleBus().disconnect(QLatin1String(kBluez), m_bleNotify, QStringLiteral("org.freedesktop.DBus.Properties"),
                             QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
@@ -502,8 +508,66 @@ void Obd::bleStep()
                       dev.value(QStringLiteral("Paired")).toBool() ? QStringLiteral("gekoppelt") : QStringLiteral("nicht gekoppelt")));
     bleBus().connect(QLatin1String(kBluez), m_bleNotify, QStringLiteral("org.freedesktop.DBus.Properties"),
                      QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
+    m_blePaired = dev.value(QStringLiteral("Paired")).toBool();
+    // the other channels of these services: listen on all, write to the next one if no byte comes back
+    m_bleWriteAlts.clear();
+    m_bleExtraNotify.clear();
+    for (const Ch &c : chars) {
+        if (c.path == nt->path || c.path == wr->path) continue;
+        if (c.service == nt->service && canNotify(c)) {
+            m_bleExtraNotify << c.path;
+            bleBus().connect(QLatin1String(kBluez), c.path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                             QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
+            bleChecked(c.path, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("StartNotify"), QVariantList(),
+                       QStringLiteral("Benachrichtigung %1").arg(c.uuid));
+        }
+        if (c.service == wr->service && canWrite(c))
+            m_bleWriteAlts.append(BleAlt{c.path, c.uuid, !c.flags.contains(QStringLiteral("write"))});
+    }
     m_bleTimer.stop();
     bleStartNotify();
+}
+
+bool Obd::bleTryNext()
+{
+    if (!m_bleWriteAlts.isEmpty()) {
+        const BleAlt a = m_bleWriteAlts.takeFirst();
+        emit log(QStringLiteral("OBD BLE: keine Antwort, versuche Merkmal %1 zum Schreiben").arg(a.uuid));
+        m_bleWrite = a.path;
+        m_bleWriteCmd = a.cmd;
+        bleRestartInit();
+        return true;
+    }
+    if (!m_blePaired && !m_blePairTried && !m_bleDev.isEmpty()) {
+        m_blePairTried = true;
+        emit log(QStringLiteral("OBD BLE: keine Antwort, versuche es gekoppelt …"));
+        m_pending.clear();
+        bleChecked(m_bleDev, QStringLiteral("org.bluez.Device1"), QStringLiteral("Pair"), QVariantList(),
+                   QStringLiteral("Koppeln"), [this]() {
+            m_blePaired = true;
+            emit log(QStringLiteral("OBD BLE: gekoppelt"));
+            bleStartNotify();
+            bleRestartInit();
+        });
+        // pairing failed (error in the log): give up this round, the 30 s retry follows
+        QTimer::singleShot(30000, this, [this]() {
+            if (m_mode == Ble && m_state == Init && m_pending.isEmpty() && m_buf.isEmpty()) disconnectNow(QStringLiteral("keine Antwort mehr"));
+        });
+        return true;
+    }
+    return false;
+}
+
+void Obd::bleRestartInit()
+{
+    m_pending.clear();
+    m_buf.clear();
+    m_noData = 0;
+    m_state = Init;
+    m_initCmds = QStringList() << QStringLiteral("ATZ") << QStringLiteral("ATE0") << QStringLiteral("ATL0")
+                               << QStringLiteral("ATS0") << QStringLiteral("ATH0") << QStringLiteral("ATAT1")
+                               << QStringLiteral("ATSP0");
+    QTimer::singleShot(300, this, &Obd::next);
 }
 
 bool Obd::bleNeedsPairing(const QString &error)

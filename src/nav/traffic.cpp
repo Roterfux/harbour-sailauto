@@ -31,7 +31,7 @@ double metres(const QPointF &a, const QPointF &b)
 QString monthKey() { return QStringLiteral("traffic/requests/") + QDate::currentDate().toString(QStringLiteral("yyyy-MM")); }
 } // namespace
 
-TrafficService::TrafficService(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this))
+TrafficService::TrafficService(QObject *parent) : QObject(parent), m_net(Services::newNet(this))
 {
     m_timer.setInterval(300000); // 5 min: ~12 requests per hour of navigation
     connect(&m_timer, &QTimer::timeout, this, &TrafficService::query);

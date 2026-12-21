@@ -10,6 +10,7 @@ Needs dbus-next (pip install dbus-next).
 --layout xtool  : unknown own protocol: answers every write with binary bytes
 --layout nochan : only standard services (no data channel)
 --layout secure : ELM327, but notify only after pairing (NotPermitted before)
+--layout nus    : Nordic UART like the XTOOL AD20: 6e400002 is silent, ELM327 answers on 6e400004
 """
 import argparse
 import asyncio
@@ -206,6 +207,16 @@ class World:
         self.add(DEV + "/service0001/char0002", Char(self, uuid16("2a00"), DEV + "/service0001", ["read"]))
         if self.layout == "nochan":
             return
+        if self.layout == "nus":
+            nus = lambda n: "6e40000%d-b5a3-f393-e0a9-e50e24dcca9e" % n
+            svc = DEV + "/service0010"
+            self.add(svc, Service(nus(1)))
+            self.notify_char = Char(self, nus(3), svc, ["notify"])
+            self.add(svc + "/char0011", self.notify_char)
+            self.add(svc + "/char0013", Char(self, nus(2), svc, ["write-without-response", "write"], lambda d: None))
+            self.ch4 = Char(self, nus(4), svc, ["write-without-response", "write", "notify"], self.on_write4)
+            self.add(svc + "/char0015", self.ch4)
+            return
         svc = DEV + "/service0010"
         self.add(svc, Service(uuid16("fff0") if self.layout in ("elm", "secure") else "e7810a71-73ae-499d-8c15-faa9aef0c3f2"))
         notify = Char(self, uuid16("fff1") if self.layout in ("elm", "secure") else "0000ae02" + BASE, svc, ["notify"])
@@ -213,6 +224,10 @@ class World:
         self.add(svc + "/char0011", notify)
         self.add(svc + "/char0013", Char(self, uuid16("fff2") if self.layout in ("elm", "secure") else "0000ae01" + BASE, svc,
                                          ["write-without-response", "write"], self.on_write))
+
+    def on_write4(self, data):
+        for ans in self.elm.feed(data):
+            self.ch4.notify(ans.encode())
 
     def on_write(self, data):
         if self.layout == "secure" and not self.paired:
@@ -245,7 +260,7 @@ class World:
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--layout", default="elm", choices=["elm", "xtool", "nochan", "secure"])
+    ap.add_argument("--layout", default="elm", choices=["elm", "xtool", "nochan", "secure", "nus"])
     ap.add_argument("--name", default="IOS-Vlink")
     args = ap.parse_args()
     bus = await MessageBus().connect()

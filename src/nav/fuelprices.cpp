@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cmath>
 
-FuelPrices::FuelPrices(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+FuelPrices::FuelPrices(QObject *parent) : QObject(parent), m_net(Services::newNet(this)) {}
 
 QString FuelPrices::fuelName(const QString &type)
 {

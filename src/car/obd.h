@@ -80,6 +80,13 @@ private:
     int m_bleErrors = 0;
     bool m_blePairTried = false;
     bool m_bleNotifyOn = false;
+    bool m_blePaired = false;
+    // test mode: further channels of the same service (some adapters answer on another one)
+    struct BleAlt { QString path, uuid; bool cmd; };
+    QVector<BleAlt> m_bleWriteAlts;
+    QStringList m_bleExtraNotify;
+    bool bleTryNext();      // no byte back: next write channel, then pairing; false = nothing left
+    void bleRestartInit();
     QStringList m_bleWriteFlags, m_bleNotifyFlags;
     QString m_bleDev, m_bleWrite, m_bleNotify;
     bool m_bleWriteCmd = false;   // write without response
