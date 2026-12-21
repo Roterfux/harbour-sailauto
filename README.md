@@ -194,6 +194,17 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.80.0 – Looks für die Anzeige im Auto**:
+- **Looks**: Unter Ziele & Anzeige gibt es „Look“, auch in den Einstellungen im Auto. Jeder Look hat eine helle und eine dunkle Variante. Wann hell oder dunkel gilt, bleibt wie bisher („Aussehen“).
+  - **Standard**: die bisherigen Farben.
+  - **VW Blau**: hell grau mit VW-Blau, nachts schwarz mit Eisblau.
+  - **Sailfish**: wie Standard, hell und dunkel leicht in der Farbe deiner Ambience getönt.
+  - **Retro**: beige mit Orange, nachts braun mit Bernstein.
+- **Ambience**: Die Akzentfarbe folgt der Ambience des Telefons (Standard und Sailfish), alle 30 s gelesen. Schalter „Farbe der Ambience“ zum Ausschalten. Im Protokoll steht „Look: Ambience-Farbe des Telefons #…“. Ist sie nicht lesbar, gilt die Standardfarbe.
+- **Senderlogo**: Auf der Autoradio-Seite und in der Senderliste färbt die Hauptfarbe des Senderlogos den Akzent (graue Logos ändern nichts).
+- **Lesbarkeit**: Jede Akzentfarbe wird bei Bedarf aufgehellt oder abgedunkelt (Kontrast mindestens 3:1). `tools/theme_contrast.cpp` prüft alle Looks, hell und dunkel, mit fünf Ambience-Farben: Text 4,5:1, Akzent 3:1.
+- Noch nicht umgefärbt: die Karte selbst und Sonderfarben (Rot/Grün bei Tempo und Tank, Spiele, Wetter-Symbole).
+
 **0.79.0 – Hauptprotokoll vom 21.12. 17:22 und 17:46: OBD-Pause, Suche, weniger Protokoll-Rauschen**:
 - **OBD (XTOOL AD20)**: Der Adapter verbindet sich, schickt aber auf keinem Kanal ein einziges Byte. Gekoppelt werden will er auch nicht („AuthFailed“). SailAuto versuchte es trotzdem alle 30 s, die ganze Fahrt lang.
   - Jetzt pausiert OBD nach 3 Runden ohne ein Byte bis zur nächsten Fahrt. Im Protokoll steht dann „spricht vermutlich kein ELM327“.

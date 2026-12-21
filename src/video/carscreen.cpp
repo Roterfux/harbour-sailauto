@@ -1,4 +1,5 @@
 #include "carscreen.h"
+#include "themes.h"
 #include "../ui/mdi.h"
 
 #include <QOffscreenSurface>
@@ -82,21 +83,6 @@ static void drawFit(QPainter &p, const QRect &r, int flags, const QString &t)
     p.restore();
 }
 
-namespace {
-struct Palette { QColor bg, panel, panelPressed, text, dim, accent; };
-Palette palette(bool night)
-{
-    if (night)
-        return {QColor(8, 10, 16), QColor(28, 32, 44), QColor(52, 60, 84), QColor(220, 224, 235), QColor(120, 128, 150), QColor(0, 170, 200)};
-    return {QColor(18, 22, 32), QColor(40, 48, 68), QColor(70, 84, 120), QColor(245, 247, 252), QColor(150, 160, 185), QColor(0, 200, 230)};
-}
-// Light (day) look: bright background, dark text, deeper turquoise for contrast
-Palette lightPalette()
-{
-    return {QColor(236, 239, 244), QColor(255, 255, 255), QColor(204, 222, 236), QColor(24, 28, 38), QColor(100, 108, 126), QColor(0, 140, 185)};
-}
-}
-
 CarScreen::CarScreen(QObject *parent) : QObject(parent)
 {
     setGeometry(800, 480, 0, 0);
@@ -111,6 +97,19 @@ void CarScreen::setGeometry(int width, int height, int marginWidth, int marginHe
 }
 
 void CarScreen::setNight(bool night) { m_night = night; }
+
+// Colours of the chosen look (day or night variant); the radio pages get the station logo's colour
+Palette CarScreen::pal() const
+{
+    return Themes::palette(m_look, m_night, m_ambience);
+}
+
+Palette CarScreen::radioPal() const
+{
+    Palette c = pal();
+    if (m_radioAccent.isValid()) c.accent = Themes::readable(m_radioAccent, c.panel);
+    return c;
+}
 
 void CarScreen::setInfo(const QString &headUnit, const QString &encoder)
 {
@@ -277,7 +276,7 @@ void CarScreen::drawBell(QPainter &p)
     m_bellRect = QRect();
     if ((m_unread <= 0 && !m_reading) || callFullScreen()) return;
     if (m_page == NotesPage && !m_reading) return; // the page itself shows them (and has buttons there)
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int d = qMax(48, m_safe.height() / 8);
     const int pad = padding();
     const QRect r(m_area.right() - pad - d, m_area.bottom() - pad - d - m_safe.height() / 14, d, d);
@@ -318,7 +317,7 @@ void CarScreen::drawSummary(QPainter &p)
 {
     m_summaryRect = QRect();
     if (!m_summaryClock.isValid() || m_summaryClock.elapsed() > 45000 || callFullScreen()) return;
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const QRect full(m_safe);
     p.fillRect(full, QColor(0, 0, 0, 140));
     const int pad = padding();
@@ -389,7 +388,7 @@ void CarScreen::drawBanner(QPainter &p)
             return;
         }
     }
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const Banner &b = m_banners.first();
     const int bar = m_safe.height() / 8;
     m_bannerRect = QRect(m_body.left(), m_body.top(), m_body.width(), bar * 2 + bar / 2);
@@ -438,7 +437,7 @@ void CarScreen::setNav(const NavState &s, const QImage &icon)
 
 void CarScreen::drawManeuver(QPainter &p, const QRect &r, bool small)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     if (!m_navIcon.isNull()) {
         if (!lightUi()) {
             p.drawImage(r, m_navIcon);
@@ -513,7 +512,7 @@ void CarScreen::drawManeuver(QPainter &p, const QRect &r, bool small)
 
 void CarScreen::drawNavPage(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     m_navStartButton = QRect();
     m_navButtons.clear();
@@ -602,7 +601,7 @@ void CarScreen::drawCall(QPainter &p)
 {
     m_callButtons.clear();
     if (m_call.state == CallInfo::None) return;
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const QColor green(40, 170, 80), red(210, 50, 50);
     const int bar = m_safe.height() / 8;
     const QString who = m_call.name.isEmpty() ? (m_call.number.isEmpty() ? QStringLiteral("Unbekannt") : m_call.number)
@@ -765,7 +764,7 @@ QVector<int> CarScreen::phoneVisible() const
 
 void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     QFont f = p.font();
     m_phoneRows.clear();
@@ -1053,7 +1052,7 @@ void CarScreen::phoneTap(const QPoint &pt)
 
 void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     // Map uses the whole area right of the strip.
     const QRect area = m_area;
@@ -1226,7 +1225,7 @@ bool CarScreen::miniPlayerWanted() const
 // Compact player on the map: cover (tap: music page) and play/pause, nothing else
 void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     QColor card = c.bg;
     card.setAlpha(225);
     p.setPen(Qt::NoPen);
@@ -1305,7 +1304,7 @@ void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
 // Next turn on the music page: maneuver, distance, street | arrival. Tap: map.
 void CarScreen::drawMusicNav(QPainter &p, const QRect &r)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     m_musicNavRect = r;
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
@@ -1342,7 +1341,7 @@ void CarScreen::drawMusicNav(QPainter &p, const QRect &r)
 void CarScreen::drawRailBadge(QPainter &p, const QRect &item, int index, bool on)
 {
     if (on) return;
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int s = qMax(8, item.height() / 6);
     const QPoint corner(item.center().x() + item.height() * 15 / 58, item.top() + item.height() * 6 / 58);
     if (index == 1 && m_nav.running) {
@@ -1366,7 +1365,7 @@ void CarScreen::drawRailBadge(QPainter &p, const QRect &item, int index, bool on
 void CarScreen::drawLanes(QPainter &p, const QRect &r, const QString &lanes)
 {
     // One column per lane, arrows for its directions; lanes to take bright, others faint
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const QStringList list = lanes.split(QLatin1Char(','));
     const double w = double(r.width()) / qMax(1, list.size());
     p.save();
@@ -1421,7 +1420,7 @@ void CarScreen::drawLanes(QPainter &p, const QRect &r, const QString &lanes)
 
 void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     QFont f = p.font();
     m_navButtons.clear();
@@ -1759,7 +1758,7 @@ void CarScreen::navButtonTapped(const NavButton &b)
 
 void CarScreen::drawMusicList(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     m_musicRows.clear();
     const int per = 5;
@@ -1927,7 +1926,7 @@ static QColor warnColor(int level)
 
 void CarScreen::drawWeatherPage(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     const int pad = padding();
     const QColor rainCol(74, 163, 255), warmCol(255, 170, 60);
@@ -2334,7 +2333,7 @@ void CarScreen::drawWeatherPage(QPainter &p, const QRect &body)
 void CarScreen::drawVolume(QPainter &p)
 {
     if (m_volume < 0 || !m_volumeClock.isValid() || m_volumeClock.elapsed() > 2000) return;
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     const QRect box(m_area.center().x() - m_area.width() * 3 / 10, m_body.bottom() - bar * 3 / 2, m_area.width() * 3 / 5, bar * 3 / 2);
     QColor bg = c.bg;
@@ -2375,7 +2374,7 @@ void CarScreen::drawLoading(QPainter &p)
         m_loadingName.clear();
         return;
     }
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     const QRect area = m_area;
     p.fillRect(area, c.bg);
@@ -2737,7 +2736,7 @@ int CarScreen::barSize() const
 
 void CarScreen::drawRail(QPainter &p)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int h = m_safe.height();
     p.fillRect(m_rail, railColor(lightUi(), c.bg));
     QFont f = p.font();
@@ -2851,7 +2850,7 @@ void CarScreen::drawRail(QPainter &p)
 
 void CarScreen::drawBottomBar(QPainter &p)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int h = m_safe.height();
     const int bh = m_rail.height();
     QFont f = p.font();
@@ -2942,7 +2941,7 @@ void CarScreen::drawBottomBar(QPainter &p)
 // Mobile network (technology + 4 bars) and battery, centred in r
 void CarScreen::drawRailStatus(QPainter &p, const QRect &r)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     QFont f = p.font();
     f.setPixelSize(qMax(8, r.height() * 11 / 18));
     f.setBold(true);
@@ -3001,7 +3000,7 @@ static void drawTileIcon(QPainter &p, const QRectF &r, int page, const QColor &c
 // Page up / down button: panel with a chevron
 void CarScreen::drawPager(QPainter &p, const QRect &r, bool up, bool enabled)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
     p.drawRoundedRect(r, 12, 12);
@@ -3012,7 +3011,7 @@ void CarScreen::drawPager(QPainter &p, const QRect &r, bool up, bool enabled)
 
 void CarScreen::drawHome(QPainter &p)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     m_homeButtons.clear();
     if (m_map) {
         drawHomeSplit(p);
@@ -3037,7 +3036,7 @@ void CarScreen::drawHome(QPainter &p)
 
 void CarScreen::drawHomeSplit(QPainter &p)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int h = m_safe.height(), bar = h / 8, pad = padding();
     const int colW = m_area.width() * 256 / 716;
     const QRect mapR(m_area.left(), m_area.top(), m_area.width() - colW, m_area.height());
@@ -3305,7 +3304,7 @@ void CarScreen::homeAction(const QString &a)
 
 void CarScreen::drawPage(QPainter &p)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     QFont f = p.font();
     f.setPixelSize(bar / 2);
@@ -3898,7 +3897,7 @@ const QImage &CarScreen::render()
         // background; if not (driver trouble), back to the CPU for good.
         if (m_gpuChecks < 3 && m_page == Home) {
             ++m_gpuChecks;
-            const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+            const Palette c = pal();
             const QColor got = out.pixelColor(m_area.left() + 2, m_area.bottom() - 2);
             const bool ok = !out.isNull() && qAbs(got.red() - c.bg.red()) < 24 && qAbs(got.green() - c.bg.green()) < 24
                             && qAbs(got.blue() - c.bg.blue()) < 24;
@@ -3927,7 +3926,7 @@ const QImage &CarScreen::render()
 
 void CarScreen::paintFrame(QPainter &p)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     p.fillRect(QRect(QPoint(0, 0), m_image.size()), Qt::black);
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -4009,7 +4008,7 @@ void CarScreen::noteAction(const QString &a)
 
 void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     const int pad = padding();
     QFont f = p.font();
@@ -4304,7 +4303,7 @@ void CarScreen::videoTap()
 
 void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = pal();
     const int bar = m_safe.height() / 8;
     const int pad = padding();
     QFont f = p.font();
@@ -4573,7 +4572,7 @@ void CarScreen::drawRadioThumb(QPainter &p, const QRect &r, const QColor &back, 
 // buttons below, volume across. Buttons the car does not offer are dimmed.
 void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = radioPal();
     const int bar = m_safe.height() / 8;
     const int pad = padding();
     m_radioBtns.clear();
@@ -4796,7 +4795,7 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
 // the name shows), hold removes. The car itself sends no list.
 void CarScreen::drawCarRadioList(QPainter &p, const QRect &body)
 {
-    const Palette c = (lightUi() ? lightPalette() : palette(m_night));
+    const Palette c = radioPal();
     const int bar = m_safe.height() / 8;
     const int pad = padding();
     const bool down0 = m_pressClock.isValid() && m_pressClock.elapsed() < 250;

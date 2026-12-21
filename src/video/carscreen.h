@@ -2,6 +2,7 @@
 // which then goes to the H.264 encoder. Deliberately simple for the MVP;
 // later this becomes an offscreen QML scene (QQuickRenderControl).
 #pragma once
+#include "themes.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -103,7 +104,14 @@ public:
     void setCarRadioCmds(const QStringList &cmds) { m_radioCmds = cmds; m_radioControls = cmds.contains(QStringLiteral("next")); }
     void setCarRadioVolume(int volume, int maxVolume, bool muted) { m_radioVol = volume; m_radioVolMax = maxVolume; m_radioMuted = muted; }
     void openCarRadio() { m_page = CarRadioPage; }
-    void setCarRadioArt(const QImage &img, const QString &kind) { m_radioArt = img; m_radioArtKind = kind; }
+    void setCarRadioArt(const QImage &img, const QString &kind)
+    {
+        m_radioArt = img;
+        m_radioArtKind = kind;
+        m_radioAccent = kind == QLatin1String("logo") ? Themes::logoColor(img) : QColor();
+    }
+    void setLook(int look) { m_look = look; }
+    void setAmbience(const QColor &c) { m_ambience = c; }
     void setCarRadioLogos(const QList<QImage> &logos) { m_radioLogos = logos; }
     void setCarRadioSource(const QString &source, bool traffic) { m_radioSource = source; m_radioTraffic = traffic; }
     // song progress estimate: ms since the song started (-1 unknown), length from the cover search (0 unknown)
@@ -260,6 +268,10 @@ private:
     void drawHomeSplit(QPainter &p);
     void homeAction(const QString &action);
     bool m_night = false;
+    int m_look = 0;
+    QColor m_ambience, m_radioAccent;
+    Palette pal() const;
+    Palette radioPal() const; // pal() with the accent of the station logo
     QString m_nightWhy, m_servicesInfo;
     int m_themeChoice = 0;
     QString m_carInfo;            // car data (ExLAP) for the Info page

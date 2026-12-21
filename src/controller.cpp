@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSettings>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QFileInfo>
 #include <QLocale>
@@ -304,6 +305,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
     m_radioStations = QSettings().value(QStringLiteral("carradio/stations")).toStringList();
     for (const QString &l : QSettings().value(QStringLiteral("carradio/names")).toStringList())
         if (l.contains(QLatin1Char('='))) m_radioNames.insert(l.section(QLatin1Char('='), 0, 0).toLongLong(), l.section(QLatin1Char('='), 1));
+    m_ambienceTimer.setInterval(30000);
+    connect(&m_ambienceTimer, &QTimer::timeout, this, &Controller::readAmbience);
+    m_ambienceTimer.start();
+    QTimer::singleShot(500, this, &Controller::readAmbience);
     m_radioTuneTimer.setInterval(1000);
     connect(&m_radioTuneTimer, &QTimer::timeout, this, &Controller::radioTuneStep);
     connect(&m_screen, &CarScreen::carRadioCommand, this, [this](const QString &cmd) {
@@ -1834,6 +1839,8 @@ void Controller::applySettings()
     m_powerSave = st.value(QStringLiteral("power/save"), true).toBool();
     const int theme = st.value(QStringLiteral("ui/theme"), 0).toInt();
     m_screen.setThemeChoice(theme);
+    m_screen.setLook(st.value(QStringLiteral("ui/look"), 0).toInt());
+    m_screen.setAmbience(st.value(QStringLiteral("ui/ambience"), true).toBool() ? m_ambience : QColor());
     refreshCarSettings();
     if (theme != m_appliedTheme) { // a new look applies at once, not after the 10 s pause
         m_appliedTheme = theme;
@@ -3204,6 +3211,33 @@ void Controller::carNightSignal(bool n, bool fromExlap)
 
 // Look: 0 automatic (the car's light sensor; the sun while the car says
 // nothing), 1 always light, 2 always dark, 3 sun only, 4 car only.
+// Highlight colour of the phone's ambience: dconf key of Sailfish OS (a string like "#e5b84d").
+// SAILAUTO_AMBIENCE overrides it (tests). The colour is no personal data, it goes into the log once.
+void Controller::readAmbience()
+{
+    QString v = QString::fromLocal8Bit(qgetenv("SAILAUTO_AMBIENCE"));
+    if (v.isEmpty()) {
+        QProcess pr;
+        pr.start(QStringLiteral("dconf"), {QStringLiteral("read"), QStringLiteral("/desktop/jolla/theme/color/highlight")});
+        if (pr.waitForFinished(1500)) v = QString::fromUtf8(pr.readAllStandardOutput());
+        else { pr.kill(); pr.waitForFinished(300); }
+    }
+    v = v.trimmed();
+    if (v.startsWith(QLatin1Char('\'')) && v.endsWith(QLatin1Char('\''))) v = v.mid(1, v.size() - 2);
+    QColor c(v);
+    if (!c.isValid() && v.startsWith(QLatin1String("#")) && v.size() == 9) // #AARRGGBB
+        c = QColor(QLatin1Char('#') + v.mid(3));
+    c.setAlpha(255);
+    if (c != m_ambience) {
+        const bool first = !m_ambienceRead;
+        m_ambience = c;
+        if (first || c.isValid()) appendLog(c.isValid() ? QStringLiteral("Look: Ambience-Farbe des Telefons %1").arg(c.name())
+                                                        : QStringLiteral("Look: Ambience-Farbe nicht lesbar, nehme die Standardfarbe"));
+    }
+    m_ambienceRead = true;
+    m_screen.setAmbience(QSettings().value(QStringLiteral("ui/ambience"), true).toBool() ? m_ambience : QColor());
+}
+
 void Controller::updateDayNight()
 {
     QSettings st;
@@ -3694,6 +3728,9 @@ void Controller::refreshCarSettings()
     const int theme = st.value(QStringLiteral("ui/theme"), 0).toInt();
     add(QStringLiteral("ui/theme"), QStringLiteral("Anzeige"), QStringLiteral("night"),
         {QStringLiteral("Auto"), QStringLiteral("Hell"), QStringLiteral("Dunkel")}, {0, 1, 2}, theme >= 3 ? 0 : theme);
+    add(QStringLiteral("ui/look"), QStringLiteral("Look"), QStringLiteral("night"),
+        {QStringLiteral("Standard"), QStringLiteral("VW Blau"), QStringLiteral("Sailfish"), QStringLiteral("Retro")},
+        {0, 1, 2, 3}, qBound(0, st.value(QStringLiteral("ui/look"), 0).toInt(), 3));
     add(QStringLiteral("map/detail"), QStringLiteral("Karte"), QStringLiteral("map"),
         {QStringLiteral("Schlicht"), QStringLiteral("Ausführlich")}, {0, 1}, st.value(QStringLiteral("map/detail"), 0).toInt());
     add(QStringLiteral("map/hillshade"), QStringLiteral("Hangschatten"), QStringLiteral("terrain"),

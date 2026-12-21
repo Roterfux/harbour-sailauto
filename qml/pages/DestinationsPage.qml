@@ -332,6 +332,29 @@ Page {
                 }
                 onCurrentIndexChanged: controller.setSetting("ui/theme", currentIndex)
             }
+            ComboBox {
+                label: qsTr("Look")
+                description: [qsTr("Die bisherigen Farben."),
+                              qsTr("Blau wie der Rahmen des MIB2, nachts schwarz mit Eisblau."),
+                              qsTr("Hell und dunkel leicht in der Farbe deiner Ambience getönt."),
+                              qsTr("Beige mit Orange, nachts braun mit Bernstein.")][currentIndex]
+                currentIndex: controller.setting("ui/look", 0)
+                menu: ContextMenu {
+                    MenuItem { text: qsTr("Standard") }
+                    MenuItem { text: qsTr("VW Blau") }
+                    MenuItem { text: qsTr("Sailfish") }
+                    MenuItem { text: qsTr("Retro") }
+                }
+                onCurrentIndexChanged: controller.setSetting("ui/look", currentIndex)
+            }
+            IconSwitch {
+                icon: "eye"
+                text: qsTr("Farbe der Ambience")
+                description: qsTr("Die Akzentfarbe im Auto folgt der Ambience des Telefons (nur Look Standard und Sailfish). "
+                                  + "Aus: feste Farbe des Looks. Beim Autoradio färbt das Senderlogo den Akzent.")
+                checked: controller.setting("ui/ambience", true)
+                onCheckedChanged: controller.setSetting("ui/ambience", checked)
+            }
             IconSwitch {
                 icon: "eye"
                 text: qsTr("Tasten bei Annäherung")

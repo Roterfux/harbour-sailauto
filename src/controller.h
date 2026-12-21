@@ -52,6 +52,7 @@
 #include <QStringList>
 #include <QTcpServer>
 #include <QTimer>
+#include <QColor>
 
 class QTcpSocket;
 
@@ -433,6 +434,10 @@ private:
     int m_radioTuneSteps = 0;
     QElapsedTimer m_radioTuneClock, m_radioStepClock;
     QTimer m_radioTuneTimer;
+    QTimer m_ambienceTimer;   // phone ambience colour (dconf), read every 30 s
+    QColor m_ambience;
+    bool m_ambienceRead = false;
+    void readAmbience();
     void radioTune(const QString &name, qint64 freq = 0);
     void radioTuneStep();
     void pushRadioStations();
