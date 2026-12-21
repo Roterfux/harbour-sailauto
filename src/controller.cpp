@@ -721,6 +721,13 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_piped, &PipedClient::streamReady, this, [this](const VideoStream &st, const QString &err) { onVideoStream(st, err, false); });
     connect(&m_video, &VideoPlayer::stateChanged, this, &Controller::pushVideoState);
     connect(&m_video, &VideoPlayer::error, this, [this](const QString &e) {
+        // split picture/sound addresses from yt-dlp often get 403 later on: once more as one stream
+        if (!m_videoTriedSingle && !m_videoCurrent.id.isEmpty() && m_ytdlp.available() && videoWay() != 1) {
+            m_videoTriedSingle = true;
+            appendLog(QStringLiteral("Video: abgebrochen (%1), versuche ein einfaches Format (360p, ein Stream)").arg(e));
+            m_ytdlp.stream(m_videoCurrent, true);
+            return;
+        }
         m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Wiedergabe abgebrochen"), e, QStringLiteral("none"));
         m_screen.closeVideoPlayer();
         pushVideoState();
@@ -4297,6 +4304,7 @@ void Controller::playVideoItem(const VideoItem &v)
 {
     m_videoCurrent = v;
     m_videoTriedOther = false;
+    m_videoTriedSingle = false;
     m_video.stop();
     m_screen.setVideoFrame(QImage());
     if (ytDlpFirst()) m_ytdlp.stream(v);

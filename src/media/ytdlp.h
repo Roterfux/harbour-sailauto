@@ -20,7 +20,8 @@ public:
     static QString deno();      // JavaScript runtime yt-dlp uses for YouTube (empty: none)
     QString version();          // "" if not installed (cached)
     bool available() { return !program().isEmpty(); }
-    void stream(const VideoItem &v);     // -> streamReady
+    // -> streamReady; single: one file with picture and sound (360p), when the split streams fail
+    void stream(const VideoItem &v, bool single = false);
     void search(const QString &text);    // -> listReady
     void playlist(const QString &id);    // -> listReady
 

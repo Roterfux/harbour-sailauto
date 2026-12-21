@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.75.0 – Wetter im Auto, YouTube-Abbrüche**:
+- **Wetter**: Lief zuhause, im Auto über Mobilfunk nur noch „Socket operation timed out“ bzw. „abgebrochen“, jede Minute (schon im Protokoll vom 21.12.).
+  - Ursache: Die Netzverbindung blieb nach dem Wechsel von WLAN auf Mobilfunk hängen.
+  - Jetzt baut SailAuto die Verbindung auch nach Zeitüberschreitungen und anderen Netzfehlern neu auf.
+- **YouTube**: Videos brachen nach wenigen Sekunden ab („Forbidden“, „Internal data stream error“). Die getrennten Bild- und Ton-Adressen von yt-dlp werden von YouTube oft gesperrt, besonders ohne Deno.
+  - Nach einem Abbruch versucht SailAuto es einmal mit einem einfachen Format: ein Stream mit Bild und Ton, 360p.
+  - Das Protokoll sagt jetzt, ob der Bild- oder der Ton-Stream abbrach.
+
 **0.74.0 – OBD2 BLE: Fehler sichtbar, Kopplung automatisch**:
 - Der Test mit dem XTOOL AD20 Pro zeigt: Er nutzt den Nordic-UART-Kanal (6e400002/6e400003). SailAuto schrieb, es kam aber kein einziges Byte zurück. Fehler von BlueZ wurden bisher verschluckt.
 - Jetzt landen im Protokoll:

@@ -146,7 +146,13 @@ void WeatherClient::fetch()
         if (r->error() != QNetworkReply::NoError) {
             emit log(QStringLiteral("Wetter: nicht geladen (%1), neuer Versuch in 1 min").arg(Services::errorText(r)));
             // Qt keeps a broken network session after a network change (mobile <-> WLAN): start fresh
-            if (r->error() == QNetworkReply::NetworkSessionFailedError || r->error() == QNetworkReply::UnknownNetworkError) {
+            // also after a time-out: in the car the phone went from WLAN to mobile data, the old
+            // connection of this manager hangs ("Socket operation timed out" every minute)
+            const QNetworkReply::NetworkError e = r->error();
+            if (e == QNetworkReply::NetworkSessionFailedError || e == QNetworkReply::UnknownNetworkError
+                || e == QNetworkReply::TimeoutError || e == QNetworkReply::OperationCanceledError
+                || e == QNetworkReply::TemporaryNetworkFailureError || e == QNetworkReply::RemoteHostClosedError
+                || e == QNetworkReply::HostNotFoundError) {
                 m_net->deleteLater();
                 m_net = new QNetworkAccessManager(this);
             }

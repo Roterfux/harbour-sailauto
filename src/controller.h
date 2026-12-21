@@ -398,6 +398,7 @@ private:
     RadioNow m_radioNow; // song from the station's internet stream when the radio text has none
     int videoWay() const;
     bool ytDlpFirst() const;
+    bool m_videoTriedSingle = false; // this video: after a playback error once more as one 360p stream
     bool m_videoTriedOther = false, m_videoListTriedPiped = false; // this video/list: the other way (Piped / yt-dlp) was tried
     QString m_videoLastSearch, m_videoLastPlaylist; // repeated with yt-dlp if Piped fails
     void onVideoList(const QVector<VideoItem> &items, const QString &err, bool viaYtDlp);

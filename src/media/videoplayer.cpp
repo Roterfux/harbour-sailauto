@@ -261,6 +261,14 @@ void VideoPlayer::pollBus()
             gst_message_parse_error(msg, &err, nullptr);
             const QString text = err ? QString::fromUtf8(err->message) : QStringLiteral("unbekannt");
             if (err) g_error_free(err);
+            // which part broke: picture or sound source (the element names, never the address)
+            for (GstObject *o = GST_MESSAGE_SRC(msg); o; o = GST_OBJECT_PARENT(o)) {
+                const char *n = GST_OBJECT_NAME(o);
+                if (n && (qstrcmp(n, "vsrc") == 0 || qstrcmp(n, "asrc") == 0)) {
+                    emit log(QStringLiteral("Video: Fehler kommt vom %1").arg(qstrcmp(n, "vsrc") == 0 ? QStringLiteral("Bild-Stream") : QStringLiteral("Ton-Stream")));
+                    break;
+                }
+            }
             gst_message_unref(msg);
             gst_object_unref(bus);
             emit log(QStringLiteral("Video: Fehler (%1)").arg(text));
