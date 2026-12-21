@@ -8,6 +8,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -40,10 +41,10 @@ void GeoSearch::search(const QString &text)
         QVector<GeoResult> out;
         if (r->error() != QNetworkReply::NoError) {
             if (!Services::allowOnline(Services::Search)) {
-                emit finished(text, out, QStringLiteral("OSM Scout Server: ") + r->errorString());
+                emit finished(text, out, QStringLiteral("OSM Scout Server: ") + Services::errorText(r));
                 return;
             }
-            searchPhoton(text, r->errorString());
+            searchPhoton(text, QStringLiteral("OSM Scout Server: ") + Services::errorText(r));
             return;
         }
         for (const QJsonValue &v : QJsonDocument::fromJson(r->readAll()).array()) {
@@ -75,11 +76,12 @@ void GeoSearch::searchPhoton(const QString &text, const QString &firstError)
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
     QNetworkReply *r = m_net->get(req);
+    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
     connect(r, &QNetworkReply::finished, this, [this, r, text, firstError]() {
         r->deleteLater();
         QVector<GeoResult> out;
         if (r->error() != QNetworkReply::NoError) {
-            emit finished(text, out, (firstError.isEmpty() ? QString() : firstError + QStringLiteral(" / ")) + QStringLiteral("Photon: ") + r->errorString());
+            emit finished(text, out, (firstError.isEmpty() ? QString() : firstError + QStringLiteral(" / ")) + QStringLiteral("Photon: ") + Services::errorText(r));
             return;
         }
         // GeoJSON: features[].geometry.coordinates [lon, lat], properties name/street/...

@@ -125,6 +125,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     });
     connect(&m_calls, &CallMonitor::log, this, &Controller::appendLog);
     connect(&m_exlap, &Exlap::log, this, &Controller::appendLog);
+    connect(&m_obd, &Obd::log, this, &Controller::appendLog);
     connect(&m_exlap, &Exlap::handNear, this, [this](bool near) {
         m_screen.setHandNear(near);
         if (near) { // reaching for the screen: full frame rate at once, touches answer quickly
@@ -425,9 +426,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
             res.append(g);
         }
         m_geoResults = res;
+        m_pendingFav = -1; // the fuel list replaced the search results
         if (!st.isEmpty() && st.first().price > 0) QSettings().setValue(QStringLiteral("fuel/lastPrice"), st.first().price);
         if (!err.isEmpty()) appendLog(QStringLiteral("Tanken: ") + err);
-        else appendLog(QStringLiteral("Tanken: %1 Tankstellen, günstigste %2").arg(st.size()).arg(res.value(0).title));
+        else appendLog(QStringLiteral("Tanken: %1 Tankstellen gefunden").arg(st.size()));
         m_screen.setSearchResults(res, false, err.isEmpty() ? QStringLiteral("Keine Tankstelle gefunden") : err);
         if (m_fuelForBanner) {
             m_fuelForBanner = false;
@@ -478,8 +480,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
                 m_ownNav.updatePosition(m_parked.lat, m_parked.lon, -1, -1);
             return;
         }
-        m_pendingFav = i; // the picked search result gives it coordinates for next time
         onNavSearch(f.value(QStringLiteral("address")).toString());
+        m_pendingFav = i; // the picked search result gives it coordinates for next time
     });
     connect(&m_screen, &CarScreen::navPick, this, [this](int i) {
         if (i < 0 || i >= m_geoResults.size()) return;
@@ -846,6 +848,13 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::noteReply, this, [this](int id, const QString &text) {
         CarScreen::Note *n = findNote(id);
         if (!n || n->number.isEmpty()) return;
+        if (m_sms.busy()) { // one reply at a time: done() carries no id, the other reply would take this result
+            n->status = QStringLiteral("Nicht gesendet: eine andere Antwort wird noch gesendet");
+            pushNotes();
+            m_screen.showNotification(QStringLiteral("SMS"), QStringLiteral("Antwort nicht gesendet"),
+                                      QStringLiteral("Eine andere Antwort wird noch gesendet – gleich nochmal versuchen."), QStringLiteral("none"));
+            return;
+        }
         n->status = QStringLiteral("Wird gesendet: „%1“").arg(text);
         pushNotes();
         const QString number = n->number;
@@ -929,6 +938,9 @@ Controller::Controller(QObject *parent) : QObject(parent)
 
 Controller::~Controller()
 {
+    // the socket outlives most members: its "disconnected" must not reach onSessionClosed now
+    if (m_socket) m_socket->disconnect(this);
+    if (m_session) { m_session->disconnect(this); m_session->setTrace(nullptr); }
     m_router.stop();
     delete m_trace;
     if (m_usbWanted && m_aoaRequested) requestAoa(QStringLiteral("off"));
@@ -1885,6 +1897,7 @@ void Controller::setWorkAddress(const QString &a)
 
 void Controller::onNavSearch(const QString &text)
 {
+    m_pendingFav = -1; // a new search: its pick is no longer for a favourite (set again by navFavorite)
     // Remember (not home/work), newest first, max 5.
     if (text != m_home && text != m_work) {
         m_recentDest.removeAll(text);
@@ -2112,7 +2125,7 @@ void Controller::tuneBridgeFetch(const QString &svc, const QString &kind, const 
             m_tbListPoll->stop();
             if (!m_itemStack.isEmpty()) m_items = m_itemStack.takeLast(); // replace the waiting list
             showTuneBridgeSongs(got, m_tbWaitName, QString());
-            appendLog(QStringLiteral("TuneBridge: Liste \"%1\" geladen (%2 Songs)").arg(m_tbWaitName).arg(got.size()));
+            appendLog(QStringLiteral("TuneBridge: Liste geladen (%1 Songs)").arg(got.size()));
         });
     }
     m_tbListPoll->start();
@@ -2694,6 +2707,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     // VW group cars: their own data channel (ExLAP: fuel, range, temperatures)
     m_session->setVendorWanted(linkOn("exlap"));
     m_exlap.attach(m_session);
+    startObd();
     m_carWatch.attach();
     m_fuelLog.attach();
     m_commuteChecked = false;
@@ -2989,10 +3003,16 @@ void Controller::onSessionClosed(const QString &reason)
     m_carNightChanges = 0;
     m_carNightTimer.stop();
     m_exlap.detach();
+    m_obd.stop();
     m_carWatch.detach();
     m_fuelLog.detach();
     m_audioTest.stop();
     m_beeper.stop();
+    m_video.stop();                         // would go on over the phone speaker
+    if (m_speaker.busy()) m_speaker.stop();
+    m_radioTarget.clear();                  // no "not found" banner in the next session
+    m_radioTuneTimer.stop();
+    if (m_drTimer) m_drTimer->stop();
     stopRouter();
     m_mpris.stop();
     m_phoneStatus.stop();
@@ -3417,7 +3437,15 @@ void Controller::playEpisodeList(const QVector<QPair<int, int>> &list, int index
     if (index < 0 || index >= list.size()) return;
     QStringList urls, titles, names, images;
     QList<int> secs;
-    for (const QPair<int, int> &it : list) {
+    // the feeds may have reloaded since the list was shown: skip what is gone
+    auto valid = [&pcs](const QPair<int, int> &it) {
+        return it.first >= 0 && it.first < pcs.size() && it.second >= 0 && it.second < pcs[it.first].episodes.size();
+    };
+    if (!valid(list[index])) return;
+    int skipped = 0;
+    for (int i = 0; i < list.size(); ++i) {
+        const QPair<int, int> &it = list[i];
+        if (!valid(it)) { if (i < index) ++skipped; continue; }
         const Podcast &pc = pcs[it.first];
         const Episode &ep = pc.episodes[it.second];
         urls << ep.url;
@@ -3427,6 +3455,7 @@ void Controller::playEpisodeList(const QVector<QPair<int, int>> &list, int index
         images << pc.image;
     }
     m_mpris.setPreferred(QStringLiteral("harbour-sailauto"));
+    index -= skipped;
     m_own.playEpisodes(urls, titles, index, names.value(index), images.value(index), secs, names, images);
 }
 
@@ -3754,7 +3783,18 @@ QVariantList Controller::carValues() const
         m.insert(QStringLiteral("value"), it.value());
         out.append(m);
     }
+    out.append(m_obd.rows());
     return out;
+}
+
+// OBD2 adapter: only while the car is connected (the plug sits in the car anyway)
+void Controller::startObd()
+{
+    QSettings st;
+    const int mode = st.value(QStringLiteral("obd/mode"), 0).toInt();
+    const QString target = st.value(mode == Obd::Bluetooth ? QStringLiteral("obd/bt") : QStringLiteral("obd/host"),
+                                    mode == Obd::Bluetooth ? QString() : QStringLiteral("192.168.0.10:35000")).toString();
+    m_obd.start(Obd::Mode(qBound(0, mode, 2)), target);
 }
 
 QVariantList Controller::infoRows() const
@@ -4028,6 +4068,7 @@ void Controller::addFavorite(const QString &name, const QString &address)
 
 void Controller::removeFavorite(int index)
 {
+    m_pendingFav = -1; // indices shift
     QVariantList l = favorites();
     if (index < 0 || index >= l.size()) return;
     l.removeAt(index);

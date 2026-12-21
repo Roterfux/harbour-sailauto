@@ -28,6 +28,7 @@
 #include "video/h264encoder.h"
 #include "trips/triplog.h"
 #include "car/exlap.h"
+#include "car/obd.h"
 #include "nav/fuelprices.h"
 #include "car/carwatch.h"
 #include "trips/fuellog.h"
@@ -343,6 +344,8 @@ private:
     AppSources m_appSources;
     TripLog m_tripLog;
     Exlap m_exlap;
+    Obd m_obd;            // ELM327 adapter on the diagnostic port (optional)
+    void startObd();
     FuelPrices m_fuel;
     FuelPrices m_fuelMap;          // stations on the map while the range is low (own requests: the list stays)
     QElapsedTimer m_fuelMapClock;

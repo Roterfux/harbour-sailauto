@@ -143,6 +143,7 @@ private:
     QNetworkAccessManager *m_placesNet = nullptr;
     double m_placesLat = 1000, m_placesLon = 1000;
     bool m_placesBusy = false, m_placesLogged = false;
+    qint64 m_placesFailedAt = 0;             // ms; after an error a minute's pause
     void fetchPlaces(double lat, double lon);
     void drawPlaceNames(QPainter &p, const QTransform &canvasToScreen, int z, double w, double h, double horizon);
 

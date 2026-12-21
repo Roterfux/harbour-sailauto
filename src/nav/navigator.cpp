@@ -16,6 +16,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QtMath>
@@ -44,6 +45,7 @@ QVector<QPointF> decodePolyline6(const QString &enc)
             qint64 result = 0;
             int shift = 0, c;
             do {
+                if (i >= b.size()) return out; // truncated: the points so far
                 c = b[i++] - 63;
                 result |= qint64(c & 0x1f) << shift;
                 shift += 5;
@@ -78,6 +80,7 @@ void Navigator::setWaypoint(const QString &title, double lat, double lon)
     m_viaTitle = title;
     m_viaLat = lat;
     m_viaLon = lon;
+    ++m_routeGen; // a route still on its way has no stop: not used
     emit log(QStringLiteral("Navigation (SailAuto): Zwischenstopp eingefügt, Ziel bleibt"));
     requestRoute(true);
 }
@@ -89,6 +92,7 @@ void Navigator::setDestination(const QString &title, double lat, double lon)
     m_destLat = lat;
     m_destLon = lon;
     m_active = true;
+    ++m_routeGen; // a route still on its way goes to the old destination: not used
     m_shape.clear();
     m_man.clear();
     m_state = NavState();
@@ -104,6 +108,7 @@ void Navigator::stop()
 {
     if (!m_active) return;
     m_active = false;
+    ++m_routeGen;
     m_hasVia = false;
     m_shape.clear();
     m_man.clear();
@@ -134,7 +139,8 @@ void Navigator::requestRoute(bool reroute)
                            QJsonObject{{QStringLiteral("units"), QStringLiteral("kilometers")},
                                        {QStringLiteral("language"), QStringLiteral("de-DE")}}}};
     const QByteArray json = QJsonDocument(req).toJson(QJsonDocument::Compact);
-    auto send = [this, json, reroute](bool online, auto &&self) -> void {
+    const int gen = m_routeGen;
+    auto send = [this, json, reroute, gen](bool online, auto &&self) -> void {
         QUrl url(routeUrl(online));
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("json"), QString::fromUtf8(json));
@@ -142,8 +148,15 @@ void Navigator::requestRoute(bool reroute)
         QNetworkRequest r(url);
         r.setRawHeader("User-Agent", "SailAuto (Sailfish OS car navigation)");
         QNetworkReply *rep = m_net->get(r);
-        connect(rep, &QNetworkReply::finished, this, [this, rep, online, reroute, self, json]() {
+        // No answer: give up, else m_busy stays set and no route comes any more
+        QTimer::singleShot(online ? 30000 : 20000, rep, [rep]() { if (rep->isRunning()) rep->abort(); });
+        connect(rep, &QNetworkReply::finished, this, [this, rep, online, reroute, self, json, gen]() {
             rep->deleteLater();
+            if (gen != m_routeGen) { // destination or stop changed meanwhile: route for the new one
+                m_busy = false;
+                if (m_active && m_havePos) requestRoute(m_hasVia);
+                return;
+            }
             const QByteArray body = rep->readAll();
             const bool ok = rep->error() == QNetworkReply::NoError
                             && QJsonDocument::fromJson(body).object().contains(QStringLiteral("trip"));
@@ -155,7 +168,7 @@ void Navigator::requestRoute(bool reroute)
             if (!ok && m_active && useStoredRoute()) return; // no network: the route kept from before
             if (!ok) {
                 const QString err = QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString();
-                emit log(QStringLiteral("Navigation (SailAuto): keine Route (%1)").arg(err.isEmpty() ? rep->errorString() : err));
+                emit log(QStringLiteral("Navigation (SailAuto): keine Route (%1)").arg(err.isEmpty() ? Services::errorText(rep) : err.left(120)));
                 m_state.narrative = QStringLiteral("Keine Route gefunden");
                 emit changed();
                 return;
@@ -295,10 +308,11 @@ void Navigator::requestLanes(const QByteArray &json, bool online)
     QNetworkRequest r(url);
     r.setRawHeader("User-Agent", "SailAuto (Sailfish OS car navigation)");
     QNetworkReply *rep = m_net->get(r);
-    const int routeSize = m_shape.size();
-    connect(rep, &QNetworkReply::finished, this, [this, rep, routeSize]() {
+    const int routeSize = m_shape.size(), gen = m_routeGen;
+    QTimer::singleShot(30000, rep, [rep]() { if (rep->isRunning()) rep->abort(); });
+    connect(rep, &QNetworkReply::finished, this, [this, rep, routeSize, gen]() {
         rep->deleteLater();
-        if (rep->error() != QNetworkReply::NoError || routeSize != m_shape.size() || !m_active) return; // no lanes then
+        if (rep->error() != QNetworkReply::NoError || gen != m_routeGen || routeSize != m_shape.size() || !m_active) return; // no lanes then
         parseLanes(rep->readAll());
     });
 }

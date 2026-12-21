@@ -1,5 +1,6 @@
 #include "services.h"
 
+#include <QNetworkReply>
 #include <QSettings>
 #include <QVariantMap>
 
@@ -120,6 +121,24 @@ QString probeUrl(Kind k)
     if (k == Fuel) u += QStringLiteral("/search/gas-stations/by-address?latitude=48.2&longitude=16.37&fuelType=DIE&includeClosed=false");
     if (k == Terrain) u.replace(QStringLiteral("{z}"), QStringLiteral("0")).replace(QStringLiteral("{x}"), QStringLiteral("0")).replace(QStringLiteral("{y}"), QStringLiteral("0"));
     return u;
+}
+
+QString errorText(QNetworkReply *r)
+{
+    const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (http > 0) return QStringLiteral("HTTP %1").arg(http);
+    switch (r->error()) {
+    case QNetworkReply::NoError: return QString();
+    case QNetworkReply::ConnectionRefusedError: return QStringLiteral("Verbindung abgelehnt");
+    case QNetworkReply::RemoteHostClosedError: return QStringLiteral("Verbindung vom Server geschlossen");
+    case QNetworkReply::HostNotFoundError: return QStringLiteral("Server nicht gefunden");
+    case QNetworkReply::TimeoutError: return QStringLiteral("Zeitüberschreitung");
+    case QNetworkReply::OperationCanceledError: return QStringLiteral("abgebrochen (keine Antwort)");
+    case QNetworkReply::SslHandshakeFailedError: return QStringLiteral("SSL-Fehler");
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::NetworkSessionFailedError: return QStringLiteral("kein Netz");
+    default: return QStringLiteral("Netzwerkfehler %1").arg(int(r->error()));
+    }
 }
 
 } // namespace Services

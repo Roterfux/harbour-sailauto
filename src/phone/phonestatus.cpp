@@ -108,7 +108,12 @@ void PhoneStatus::poll()
     }
     if (!m_logged) {
         m_logged = true;
-        emit log(QStringLiteral("Telefon-Status: ") + s.summary());
+        // No Wi-Fi name, operator or Bluetooth device name in the shared log
+        emit log(QStringLiteral("Telefon-Status: Akku %1, Netz %2, WLAN %3, Bluetooth %4")
+                     .arg(s.battery < 0 ? QStringLiteral("?") : QString::number(s.battery) + QStringLiteral(" %"),
+                          s.signal < 0 ? QStringLiteral("keins") : s.tech + QLatin1Char(' ') + QString::number(s.signal) + QStringLiteral(" %"),
+                          s.wifi ? QStringLiteral("an") : QStringLiteral("aus"),
+                          !s.btOn ? QStringLiteral("aus") : s.btConnected ? QStringLiteral("an, %1 verbunden").arg(s.btConnected) : QStringLiteral("an")));
     }
     if (s != m_state) {
         m_state = s;

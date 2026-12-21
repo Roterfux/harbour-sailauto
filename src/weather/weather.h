@@ -14,6 +14,7 @@
 #include <QSet>
 #include <QString>
 #include <QTime>
+#include <QTimer>
 #include <QVector>
 #include <functional>
 
@@ -114,6 +115,7 @@ private:
     double m_fetchedLat = 1000, m_fetchedLon = 1000;
     QElapsedTimer m_lastFetch;
     bool m_busy = false;
+    QTimer m_retry;                // after an error: fetch again in 1 min (one timer, no chains)
     bool m_logged = false, m_warnLogged = false, m_routeLogged = false;
     WeatherData m_data;
     QSet<int> m_seenWarnings;

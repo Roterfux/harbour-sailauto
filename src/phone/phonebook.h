@@ -53,6 +53,7 @@ private:
     static QVector<PhoneContact> fromJson(const QByteArray &json, QVector<RecentCall> *calls);
     static QVector<RecentCall> loadCalls(QString *error);
     void finish(QVector<PhoneContact> list, qint64 ms, const QString &source);
+    void loadFallback(); // without the helper: read directly
     QVector<PhoneContact> m_contacts;
     QVector<RecentCall> m_calls;
     QProcess *m_helper = nullptr;

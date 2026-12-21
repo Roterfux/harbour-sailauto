@@ -26,6 +26,14 @@ QNetworkRequest makeRequest(const QUrl &url)
     return req;
 }
 
+// With a time limit: a hanging reply would keep m_busy set and stop the weather for good
+QNetworkReply *getTimed(QNetworkAccessManager *net, const QUrl &url)
+{
+    QNetworkReply *r = net->get(makeRequest(url));
+    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); });
+    return r;
+}
+
 qint64 nowSecs() { return QDateTime::currentMSecsSinceEpoch() / 1000; }
 QDateTime fromSecs(qint64 s) { return QDateTime::fromMSecsSinceEpoch(s * 1000); }
 // Local time at the forecast place (Open-Meteo sends the offset)
@@ -95,7 +103,13 @@ QString WeatherData::rainSentence() const
     return s;
 }
 
-WeatherClient::WeatherClient(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+WeatherClient::WeatherClient(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this))
+{
+    // one retry timer: each failure restarts it (no new chain per failed attempt)
+    m_retry.setSingleShot(true);
+    m_retry.setInterval(60000);
+    connect(&m_retry, &QTimer::timeout, this, &WeatherClient::fetch);
+}
 
 void WeatherClient::setPosition(double lat, double lon)
 {
@@ -124,18 +138,19 @@ void WeatherClient::fetch()
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
         "&minutely_15=precipitation&forecast_minutely_15=12"
         "&timezone=auto&timeformat=unixtime&past_hours=3&forecast_days=7").arg(lat).arg(lon));
-    QNetworkReply *r = m_net->get(makeRequest(url));
+    QNetworkReply *r = getTimed(m_net, url);
     connect(r, &QNetworkReply::finished, this, [this, r, lat, lon]() {
         r->deleteLater();
         m_busy = false;
+        m_retry.stop();
         if (r->error() != QNetworkReply::NoError) {
-            emit log(QStringLiteral("Wetter: nicht geladen (%1), neuer Versuch in 1 min").arg(r->errorString()));
+            emit log(QStringLiteral("Wetter: nicht geladen (%1), neuer Versuch in 1 min").arg(Services::errorText(r)));
             // Qt keeps a broken network session after a network change (mobile <-> WLAN): start fresh
             if (r->error() == QNetworkReply::NetworkSessionFailedError || r->error() == QNetworkReply::UnknownNetworkError) {
                 m_net->deleteLater();
                 m_net = new QNetworkAccessManager(this);
             }
-            QTimer::singleShot(60000, this, [this]() { fetch(); });
+            m_retry.start();
             return;
         }
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
@@ -268,7 +283,7 @@ void WeatherClient::fetchModels(double lat, double lon)
                    + QStringLiteral("?latitude=%1&longitude=%2&daily=temperature_2m_max,precipitation_sum"
                                     "&models=icon_seamless,ecmwf_ifs025,gfs_seamless&timezone=auto&timeformat=unixtime&forecast_days=7")
                          .arg(lat).arg(lon));
-    QNetworkReply *r = m_net->get(makeRequest(url));
+    QNetworkReply *r = getTimed(m_net, url);
     connect(r, &QNetworkReply::finished, this, [this, r]() {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) return;
@@ -313,7 +328,7 @@ void WeatherClient::fetchAir(double lat, double lon)
 {
     if (Services::mode(Services::Weather) == Services::Custom) return;
     const QUrl url(QString::fromLatin1(kAirUrl) + QStringLiteral("?latitude=%1&longitude=%2&current=european_aqi").arg(lat).arg(lon));
-    QNetworkReply *r = m_net->get(makeRequest(url));
+    QNetworkReply *r = getTimed(m_net, url);
     connect(r, &QNetworkReply::finished, this, [this, r]() {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) return;
@@ -338,7 +353,7 @@ void WeatherClient::warningsFor(double lat, double lon, std::function<void(bool,
     q.addQueryItem(QStringLiteral("lon"), QString::number(lon, 'f', 2));
     q.addQueryItem(QStringLiteral("lang"), QStringLiteral("de"));
     url.setQuery(q);
-    QNetworkReply *r = m_net->get(makeRequest(url));
+    QNetworkReply *r = getTimed(m_net, url);
     connect(r, &QNetworkReply::finished, this, [r, done]() {
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -420,7 +435,7 @@ void WeatherClient::reverseName(double lat, double lon, std::function<void(const
     rq.addQueryItem(QStringLiteral("lon"), QString::number(lon, 'f', 2));
     rq.addQueryItem(QStringLiteral("lang"), QStringLiteral("de"));
     rev.setQuery(rq);
-    QNetworkReply *pr = m_net->get(makeRequest(rev));
+    QNetworkReply *pr = getTimed(m_net, rev);
     connect(pr, &QNetworkReply::finished, this, [pr, key, done]() {
         pr->deleteLater();
         const QJsonArray fs = QJsonDocument::fromJson(pr->readAll()).object().value(QStringLiteral("features")).toArray();
@@ -473,12 +488,12 @@ void WeatherClient::fetchRoute()
                    + QStringLiteral("?latitude=%1&longitude=%2&hourly=temperature_2m,weather_code,precipitation,is_day,wind_speed_10m"
                                     "&timezone=GMT&timeformat=unixtime&forecast_days=2")
                          .arg(lats.join(QLatin1Char(',')), lons.join(QLatin1Char(','))));
-    QNetworkReply *r = m_net->get(makeRequest(url));
+    QNetworkReply *r = getTimed(m_net, url);
     connect(r, &QNetworkReply::finished, this, [this, r, gen, in]() {
         r->deleteLater();
         if (gen != m_routeGen) return;
         if (r->error() != QNetworkReply::NoError) {
-            emit log(QStringLiteral("Wetter Route: nicht geladen (%1)").arg(r->errorString()));
+            emit log(QStringLiteral("Wetter Route: nicht geladen (%1)").arg(Services::errorText(r)));
             m_routeClock.invalidate(); // try again with the next update
             return;
         }

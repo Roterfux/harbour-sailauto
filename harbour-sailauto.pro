@@ -60,6 +60,7 @@ HEADERS += \
     src/games/minigames.h \
     src/trips/triplog.h \
     src/car/exlap.h \
+    src/car/obd.h \
     src/nav/fuelprices.h \
     src/nav/speedcams.h \
     src/car/carwatch.h \
@@ -110,6 +111,7 @@ SOURCES += \
     src/games/minigames.cpp \
     src/trips/triplog.cpp \
     src/car/exlap.cpp \
+    src/car/obd.cpp \
     src/nav/fuelprices.cpp \
     src/nav/speedcams.cpp \
     src/car/carwatch.cpp \

@@ -44,7 +44,7 @@ void FuelPrices::search(double lat, double lon, const QString &fuelType)
     connect(r, &QNetworkReply::finished, this, [this, r, lat, lon, fuelType]() {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) {
-            emit found({}, r->errorString());
+            emit found({}, Services::errorText(r));
             return;
         }
         const QJsonDocument doc = QJsonDocument::fromJson(r->readAll());

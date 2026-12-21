@@ -1041,6 +1041,7 @@ void CarScreen::phoneTap(const QPoint &pt)
         }
     for (const Row &r : m_phoneRows)
         if (r.rect.contains(pt)) {
+            if (r.contact < 0 || r.contact >= m_contacts.size()) return; // contacts reloaded since the last frame
             const PhoneContact &ct = m_contacts[r.contact];
             if (favGrid && ct.numbers.size() == 1)
                 emit dial(ct.numbers.first(), ct.name, ct.photo); // favorite with one number: call right away

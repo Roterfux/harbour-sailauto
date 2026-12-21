@@ -163,6 +163,7 @@ void TrafficService::query()
     m_busy = true;
     QSettings().setValue(monthKey(), requestsThisMonth() + 1);
     QNetworkReply *r = m_net->get(req);
+    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); }); // a stuck reply would stop traffic for good
     connect(r, &QNetworkReply::finished, this, [this, r]() {
         r->deleteLater();
         m_busy = false;
@@ -170,7 +171,7 @@ void TrafficService::query()
         if (r->error() != QNetworkReply::NoError) {
             const QString err = http == 403 || http == 401 ? QStringLiteral("Schlüssel ungültig oder ohne Traffic-API")
                               : http == 429 ? QStringLiteral("Gratis-Kontingent aufgebraucht")
-                                            : r->errorString();
+                                            : Services::errorText(r);
             if (err != m_lastError) emit log(QStringLiteral("Verkehr (TomTom): ") + err);
             m_lastError = err;
             return;

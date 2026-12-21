@@ -230,7 +230,7 @@ void MprisClient::poll()
     const bool trackChanged = title != m_title || artist != m_artist;
     if (trackChanged || playing != m_playing || album != m_album || lenMs != m_lengthMs || posMs != m_positionMs) {
         if (trackChanged && !title.isEmpty())
-            emit log(QStringLiteral("Musik: %1 – %2%3").arg(artist, title)
+            emit log(QStringLiteral("Musik: Titelwechsel%1") // no artist/title in the shared log
                          .arg(lenMs > 0 ? QString() : posMs > 0 ? QStringLiteral(" (Player meldet keine Länge)")
                                                                 : QStringLiteral(" (Player meldet weder Länge noch Position)")));
         m_title = title; m_artist = artist; m_album = album;
@@ -415,7 +415,7 @@ bool MprisClient::openUri(const QString &service, const QString &uri)
     m << uri;
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
     const bool ok = r.type() != QDBusMessage::ErrorMessage;
-    emit log(ok ? QStringLiteral("Musik: an %1 geschickt: %2").arg(service.section(QLatin1Char('.'), 3, 3), uri.left(80))
+    emit log(ok ? QStringLiteral("Musik: an %1 geschickt: %2").arg(service.section(QLatin1Char('.'), 3, 3), uri.section(QLatin1Char('?'), 0, 0))
                 : QStringLiteral("Musik: OpenUri fehlgeschlagen (%1)").arg(r.errorMessage()));
     if (ok) setPreferred(m_desktopOf.value(service));
     QTimer::singleShot(500, this, &MprisClient::poll);

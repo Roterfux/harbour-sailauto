@@ -75,6 +75,7 @@ private:
     QNetworkAccessManager *m_net;
     bool m_active = false;
     bool m_busy = false;
+    int m_routeGen = 0;            // + 1 per destination / stop change: older answers are dropped
     QString m_destTitle;
 public:
     QString destTitle() const { return m_destTitle; }

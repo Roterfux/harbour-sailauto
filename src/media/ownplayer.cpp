@@ -194,7 +194,7 @@ void OwnPlayer::playStation(const RadioStation &s)
     m_album.clear();
     m_artFile.clear();
     if (!s.favicon.isEmpty()) fetchIcon(s.favicon);
-    emit log(QStringLiteral("Player: Radio \"%1\"").arg(s.name));
+    emit log(QStringLiteral("Player: Radio-Sender gewählt")); // no station name in the shared log
     startStation(s.url, 0);
 }
 
@@ -315,6 +315,7 @@ void OwnPlayer::playIndex(int index)
 {
     if (index < 0 || index >= m_files.size()) return;
     if (index != m_index) saveEpisodePosition();
+    ++m_stationGen; // drop a station's playlist check still on the way
     m_isRadio = false;
     m_index = index;
     m_resumeMs = 0;
@@ -385,6 +386,7 @@ void OwnPlayer::playPause()
 
 void OwnPlayer::stop()
 {
+    ++m_stationGen; // a playlist check still on the way must not start the radio again
     saveEpisodePosition();
     m_busTimer.stop();
     if (m_pipe) {
@@ -582,13 +584,16 @@ void OwnPlayer::fetchIcon(const QString &url, int forIndex)
     const QString file = dir + QLatin1Char('/') + QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Md5).toHex());
     if (QFile::exists(file)) { m_artFile = file; return; }
     QNetworkReply *r = m_net->get(QNetworkRequest(QUrl(url)));
-    connect(r, &QNetworkReply::finished, this, [this, r, file, forIndex]() {
+    const bool forRadio = m_isRadio;
+    const QString station = m_station.url;
+    connect(r, &QNetworkReply::finished, this, [this, r, file, forIndex, forRadio, station]() {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) return;
         QFile f(file);
         if (f.open(QIODevice::WriteOnly)) f.write(r->readAll());
         f.close();
         if (forIndex >= 0 && forIndex != m_index) return; // song changed meanwhile
+        if (forRadio && (!m_isRadio || m_station.url != station)) return; // station changed meanwhile
         m_artFile = file;
         emit changed();
     });

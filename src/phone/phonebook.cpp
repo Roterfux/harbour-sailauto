@@ -8,6 +8,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QProcess>
+#include <QTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -246,25 +247,44 @@ void PhoneBook::load()
     }
     if (QFile::exists(QLatin1String(kHelper))) {
         if (m_helper) return; // still running
-        m_helper = new QProcess(this);
-        QElapsedTimer *clock = new QElapsedTimer(t);
-        connect(m_helper, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this,
-                [this, clock](int code, QProcess::ExitStatus) {
-            const QByteArray json = m_helper->readAllStandardOutput();
-            const QString err = QString::fromUtf8(m_helper->readAllStandardError()).trimmed();
-            if (code != 0 || !err.isEmpty())
+        QProcess *p = new QProcess(this);
+        m_helper = p;
+        QElapsedTimer clock(t);
+        connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this,
+                [this, p, clock](int code, QProcess::ExitStatus status) {
+            if (m_helper != p) return; // already given up on this one
+            m_helper = nullptr;
+            p->deleteLater();
+            const QByteArray json = p->readAllStandardOutput();
+            const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+            if (code != 0 || status != QProcess::NormalExit || !err.isEmpty())
                 emit log(QStringLiteral("Telefonbuch: Helfer meldet %1 (Code %2)").arg(err.isEmpty() ? QStringLiteral("-") : err).arg(code));
             QVector<RecentCall> calls;
             QVector<PhoneContact> list = fromJson(json, &calls);
             m_calls = calls;
-            finish(list, clock->elapsed(), QStringLiteral("Helfer"));
-            delete clock;
-            m_helper->deleteLater();
-            m_helper = nullptr;
+            finish(list, clock.elapsed(), QStringLiteral("Helfer"));
         });
-        m_helper->start(QLatin1String(kHelper), QStringList() << QStringLiteral("--dump-contacts"));
+        // Qt 5.6: no errorOccurred. Not started: finished() never comes, so free the slot here
+        connect(p, static_cast<void (QProcess::*)(QProcess::ProcessError)>(&QProcess::error), this,
+                [this, p](QProcess::ProcessError e) {
+            if (e != QProcess::FailedToStart || m_helper != p) return;
+            m_helper = nullptr;
+            p->deleteLater();
+            emit log(QStringLiteral("Telefonbuch: Helfer startet nicht (%1), lese direkt").arg(p->errorString()));
+            loadFallback();
+        });
+        // A helper that hangs must not block the phone book for the whole run
+        QTimer::singleShot(30000, p, [p]() { if (p->state() != QProcess::NotRunning) p->kill(); });
+        p->start(QLatin1String(kHelper), QStringList() << QStringLiteral("--dump-contacts"));
         return;
     }
+    loadFallback();
+}
+
+void PhoneBook::loadFallback()
+{
+    QElapsedTimer t;
+    t.start();
     QString error;
     QVector<PhoneContact> list = loadDirect(&error);
     if (!error.isEmpty()) emit log(QStringLiteral("Telefonbuch: ") + error);

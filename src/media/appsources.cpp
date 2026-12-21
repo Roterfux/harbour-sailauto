@@ -267,7 +267,8 @@ void AppSources::fetchFeed(int i, const QUrl &url, int depth)
                     QRegExp href(QStringLiteral("href=[\"']([^\"']+)[\"']"), Qt::CaseInsensitive);
                     if (href.indexIn(rx.cap(0)) >= 0) {
                         const QUrl feed = r->url().resolved(QUrl(href.cap(1).replace(QStringLiteral("&amp;"), QStringLiteral("&"))));
-                        emit log(QStringLiteral("Podcasts: %1 ist eine Webseite, nehme deren Feed %2").arg(pc.feed, feed.toString()));
+                        // hosts only: private feed addresses carry access tokens
+                        emit log(QStringLiteral("Podcasts: %1 ist eine Webseite, nehme deren Feed (%2)").arg(QUrl(pc.feed).host(), feed.host()));
                         fetchFeed(i, feed, 1);
                         return; // m_pending stays: the second request finishes this one
                     }
@@ -312,7 +313,7 @@ void AppSources::fetchFeed(int i, const QUrl &url, int depth)
                      + (errs.isEmpty() ? QString() : QStringLiteral(" (Fehler: ") + errs.join(QStringLiteral("; ")) + QLatin1Char(')')));
             if (eps == 0) {
                 QStringList feeds;
-                for (const Podcast &p : m_podcasts) feeds << p.feed;
+                for (const Podcast &p : m_podcasts) feeds << QUrl(p.feed).host(); // hosts only (tokens)
                 emit log(QStringLiteral("Podcasts: Adressen aus Sailcast: ") + feeds.join(QStringLiteral(", ")));
             }
             if (session) { // broken network session after a network change: next load starts fresh

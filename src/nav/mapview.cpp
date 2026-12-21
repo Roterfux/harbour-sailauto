@@ -37,6 +37,7 @@
 #include <QStandardPaths>
 #include <QTransform>
 #include <QtMath>
+#include <algorithm>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -784,6 +785,7 @@ void MapView::fetchTileJson()
     QNetworkRequest req{QUrl(tj)};
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     QNetworkReply *r = m_placesNet->get(req);
+    abortLater(r); // else m_tilejsonBusy stays set and the online map never comes
     connect(r, &QNetworkReply::finished, this, [this, r]() {
         r->deleteLater();
         m_tilejsonBusy = false;
@@ -800,7 +802,7 @@ void MapView::fetchTileJson()
             m_online = true;
             m_canvasDirty = true;
             emit log(QStringLiteral("Karte: keine Vektorkarte erreichbar (%1), nutze Bildkacheln")
-                         .arg(r->error() != QNetworkReply::NoError ? r->errorString() : QStringLiteral("TileJSON leer")));
+                         .arg(r->error() != QNetworkReply::NoError ? Services::errorText(r) : QStringLiteral("TileJSON leer")));
             return;
         }
         m_vtOnline = tiles.first().toString();
@@ -832,7 +834,7 @@ void MapView::onVectorReply(QNetworkReply *reply, const QString &key)
         return;
     }
     m_failed.insert(key, QDateTime::currentMSecsSinceEpoch());
-    const QString err = reply->error() != QNetworkReply::NoError ? reply->errorString() : QStringLiteral("unlesbare Kachel");
+    const QString err = reply->error() != QNetworkReply::NoError ? Services::errorText(reply) : QStringLiteral("unlesbare Kachel");
     // OSM Scout Server missing or without vector maps: go online
     // (tiles from the phone's store do not count: they said nothing about the server)
     const auto e = reply->error();
@@ -893,7 +895,7 @@ void MapView::onReply(QNetworkReply *reply)
             m_failed.insert(key, QDateTime::currentMSecsSinceEpoch());
             if (!m_shadeLogged) {
                 m_shadeLogged = true;
-                emit log(QStringLiteral("Karte: Geländedaten nicht geladen (%1)").arg(reply->errorString()));
+                emit log(QStringLiteral("Karte: Geländedaten nicht geladen (%1)").arg(Services::errorText(reply)));
             }
             return;
         }
@@ -920,7 +922,7 @@ void MapView::onReply(QNetworkReply *reply)
             return;
         }
         m_failed.insert(key, QDateTime::currentMSecsSinceEpoch());
-        const QString err = reply->error() != QNetworkReply::NoError ? reply->errorString() : QStringLiteral("kein Bild");
+        const QString err = reply->error() != QNetworkReply::NoError ? Services::errorText(reply) : QStringLiteral("kein Bild");
         if (err != m_lastError) {
             m_lastError = err;
             emit log(m_online ? QStringLiteral("Karte: Online-Kachel nicht geladen (%1). Internet da?").arg(err)
@@ -932,10 +934,24 @@ void MapView::onReply(QNetworkReply *reply)
     if (m_okCount++ == 0) emit log(QStringLiteral("Karte: Kacheln kommen an"));
     m_lastError.clear();
     m_tiles.insert(key, img.convertToFormat(QImage::Format_RGB32));
-    if (m_tiles.size() > 300) { // crude limit: drop other zoom levels first
+    if (m_tiles.size() > 300) {
+        // limit (~256 KB per tile): drop other zoom levels first, then the tiles
+        // farthest from the view (a long drive at one zoom level would grow forever)
         for (auto it = m_tiles.begin(); it != m_tiles.end() && m_tiles.size() > 200;) {
             if (!it.key().startsWith(QString::number(m_zoom) + QLatin1Char('/'))) it = m_tiles.erase(it);
             else ++it;
+        }
+        if (m_tiles.size() > 200) {
+            const QPointF c = worldPixel(m_lat, m_lon, m_zoom) / kTile;
+            QVector<QPair<double, QString>> byDist;
+            byDist.reserve(m_tiles.size());
+            for (auto it = m_tiles.constBegin(); it != m_tiles.constEnd(); ++it) {
+                const QStringList k = it.key().split(QLatin1Char('/'));
+                const double dx = k.value(1).toInt() + 0.5 - c.x(), dy = k.value(2).toInt() + 0.5 - c.y();
+                byDist.append(qMakePair(dx * dx + dy * dy, it.key()));
+            }
+            std::sort(byDist.begin(), byDist.end(), [](const QPair<double, QString> &a, const QPair<double, QString> &b) { return a.first > b.first; });
+            for (int i = 0; i < byDist.size() && m_tiles.size() > 200; ++i) m_tiles.remove(byDist[i].second);
         }
     }
     m_canvasDirty = true;
@@ -1697,6 +1713,8 @@ void MapView::paint(QPainter &p, const QRect &r)
 void MapView::fetchPlaces(double lat, double lon)
 {
     if (m_placesBusy || !Services::allowOnline(Services::Labels)) return;
+    // after an error: a minute (called every frame - no network must not mean a request per frame)
+    if (m_placesFailedAt && QDateTime::currentMSecsSinceEpoch() - m_placesFailedAt < 60000) return;
     if (m_placesLat < 900 && qAbs(lat - m_placesLat) < 0.05 && qAbs(lon - m_placesLon) < 0.08) return;
     m_placesBusy = true;
     m_placesLat = lat;
@@ -1713,13 +1731,16 @@ void MapView::fetchPlaces(double lat, double lon)
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     if (!m_placesNet) m_placesNet = new QNetworkAccessManager(this); // m_net routes every reply to the tile handler
     QNetworkReply *r = m_placesNet->get(req);
+    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); });
     connect(r, &QNetworkReply::finished, this, [this, r]() {
         r->deleteLater();
         m_placesBusy = false;
         if (r->error() != QNetworkReply::NoError) {
             m_placesLat = 1000; // try again later
+            m_placesFailedAt = QDateTime::currentMSecsSinceEpoch();
             return;
         }
+        m_placesFailedAt = 0;
         QVector<Place> places;
         for (const QJsonValue &v : QJsonDocument::fromJson(r->readAll()).object().value(QStringLiteral("elements")).toArray()) {
             const QJsonObject o = v.toObject();

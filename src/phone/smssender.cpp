@@ -91,6 +91,7 @@ void SmsSender::send(const QString &number, const QString &text)
     QDBusPendingCallWatcher *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, 10000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
         w->deleteLater();
+        if (!busy() || !m_request.isEmpty()) return; // this send already ended
         QDBusPendingReply<QDBusObjectPath> r = *w;
         if (r.isError()) {
             finish(false, r.error().message());
@@ -144,8 +145,10 @@ void SmsSender::sendOn(const QString &connection, const QString &channel)
                                                     QStringLiteral("SendMessage"));
     m << QVariant::fromValue(parts) << QVariant::fromValue<uint>(0);
     QDBusPendingCallWatcher *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, 15000), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [this, busName, channel](QDBusPendingCallWatcher *w) {
+    const QString req = m_request; // answers after a timeout must not end a newer message
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, busName, channel, req](QDBusPendingCallWatcher *w) {
         w->deleteLater();
+        if (!busy() || m_request != req) return;
         const QDBusPendingReply<QString> r = *w;
         if (!r.isError()) {
             finish(true, QString());
@@ -157,8 +160,9 @@ void SmsSender::sendOn(const QString &connection, const QString &channel)
         t << QVariant::fromValue<uint>(0) << m_text;
         const QString first = r.error().message();
         QDBusPendingCallWatcher *w2 = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(t, 15000), this);
-        connect(w2, &QDBusPendingCallWatcher::finished, this, [this, first](QDBusPendingCallWatcher *w2) {
+        connect(w2, &QDBusPendingCallWatcher::finished, this, [this, first, req](QDBusPendingCallWatcher *w2) {
             w2->deleteLater();
+            if (!busy() || m_request != req) return;
             const QDBusPendingReply<> r2 = *w2;
             finish(!r2.isError(), r2.isError() ? first : QString());
         });

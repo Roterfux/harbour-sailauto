@@ -104,8 +104,12 @@ void YtDlp::stream(const VideoItem &v)
     const QStringList args = {QStringLiteral("-J"), QStringLiteral("--no-playlist"), QStringLiteral("--no-warnings"),
                               QStringLiteral("-f"), fmt, QStringLiteral("https://www.youtube.com/watch?v=") + v.id};
     QProcess *p = start(args, 60000);
-    connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p, s](int code, QProcess::ExitStatus) mutable {
+    connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p, s](int code, QProcess::ExitStatus status) mutable {
         p->deleteLater();
+        if (status != QProcess::NormalExit) { // killed after the timeout: exit code reads 0
+            emit streamReady(s, QStringLiteral("Zeitüberschreitung"));
+            return;
+        }
         if (code != 0) {
             emit streamReady(s, lastError(p->readAllStandardError()));
             return;
@@ -147,7 +151,8 @@ void YtDlp::stream(const VideoItem &v)
         }
         emit streamReady(s, QString());
     });
-    connect(p, &QProcess::errorOccurred, this, [this, p, s](QProcess::ProcessError e) {
+    // Qt 5.6: no errorOccurred
+    connect(p, static_cast<void (QProcess::*)(QProcess::ProcessError)>(&QProcess::error), this, [this, p, s](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;
         p->deleteLater();
         emit streamReady(s, QStringLiteral("yt-dlp startet nicht"));
@@ -187,9 +192,10 @@ void YtDlp::search(const QString &text)
     }
     QProcess *p = start({QStringLiteral("--flat-playlist"), QStringLiteral("-J"), QStringLiteral("--no-warnings"),
                          QStringLiteral("ytsearch15:") + text}, 45000);
-    connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p](int code, QProcess::ExitStatus) {
+    connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p](int code, QProcess::ExitStatus status) {
         p->deleteLater();
-        if (code != 0) emit listReady({}, lastError(p->readAllStandardError()));
+        if (status != QProcess::NormalExit) emit listReady({}, QStringLiteral("Zeitüberschreitung"));
+        else if (code != 0) emit listReady({}, lastError(p->readAllStandardError()));
         else emit listReady(parseFlat(p->readAllStandardOutput()), QString());
     });
 }
@@ -202,9 +208,10 @@ void YtDlp::playlist(const QString &id)
     }
     QProcess *p = start({QStringLiteral("--flat-playlist"), QStringLiteral("-J"), QStringLiteral("--no-warnings"),
                          QStringLiteral("https://www.youtube.com/playlist?list=") + id}, 60000);
-    connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p](int code, QProcess::ExitStatus) {
+    connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p](int code, QProcess::ExitStatus status) {
         p->deleteLater();
-        if (code != 0) emit listReady({}, lastError(p->readAllStandardError()));
+        if (status != QProcess::NormalExit) emit listReady({}, QStringLiteral("Zeitüberschreitung"));
+        else if (code != 0) emit listReady({}, lastError(p->readAllStandardError()));
         else emit listReady(parseFlat(p->readAllStandardOutput()), QString());
     });
 }

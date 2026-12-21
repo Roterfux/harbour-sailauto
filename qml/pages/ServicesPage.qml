@@ -190,6 +190,33 @@ Page {
                 checked: controller.setting("link/exlap", true)
                 onCheckedChanged: controller.setSetting("link/exlap", checked)
             }
+            ComboBox {
+                id: obdMode
+                width: parent.width
+                label: qsTr("OBD2-Adapter (ELM327)")
+                currentIndex: Number(controller.setting("obd/mode", 0))
+                description: currentIndex === 1 ? qsTr("Telefon mit dem WLAN des Adapters verbinden (meist „OBDII“ / „WiFi_OBDII“). Achtung: dann kein mobiles Internet über WLAN.")
+                           : currentIndex === 2 ? qsTr("Adapter zuerst in den Bluetooth-Einstellungen koppeln (PIN meist 1234 oder 0000).")
+                           : qsTr("Stecker in der OBD-Buchse (Fahrerfußraum): Drehzahl, Kühlmittel- und Öltemperatur, Bordspannung, Fehlercodes. Nur lesen, nichts wird gelöscht. Wirkt ab der nächsten Verbindung.")
+                menu: ContextMenu {
+                    MenuItem { text: qsTr("Aus") }
+                    MenuItem { text: qsTr("WLAN") }
+                    MenuItem { text: qsTr("Bluetooth") }
+                }
+                onCurrentIndexChanged: controller.setSetting("obd/mode", currentIndex)
+            }
+            TextField {
+                visible: obdMode.currentIndex > 0
+                width: parent.width
+                property string key: obdMode.currentIndex === 2 ? "obd/bt" : "obd/host"
+                label: obdMode.currentIndex === 2 ? qsTr("Bluetooth-Adresse des Adapters") : qsTr("Adresse des Adapters")
+                placeholderText: obdMode.currentIndex === 2 ? "AA:BB:CC:DD:EE:FF" : "192.168.0.10:35000"
+                text: controller.setting(key, obdMode.currentIndex === 2 ? "" : "192.168.0.10:35000")
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
+                EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                EnterKey.onClicked: { focus = false }
+                onActiveFocusChanged: if (!activeFocus) controller.setSetting(key, text.trim())
+            }
             IconSwitch {
                 icon: "account"
                 text: qsTr("Kontakte und Anrufliste")

@@ -194,10 +194,13 @@ void Trace::message(bool outgoing, quint8 channel, quint8 flags, quint16 id, con
     const Kind k = kind(channel);
     const bool media = (k == Video || k == Audio || k == Mic) && (id == 0x0000 || id == 0x8004);
     const bool ping = k == Control && (id == 11 || id == 12);
+    // Sensor data holds the car's GPS position: header and size only (trace may be shared)
+    const bool sensor = k == Sensor;
+    const bool sensorBatch = sensor && id == 0x8003;
 
-    // Binary: header always, payload in full except big outgoing media.
+    // Binary: header always, payload in full except big outgoing media and sensors.
     {
-        const QByteArray body = (outgoing && media) ? payload.left(64) : payload;
+        const QByteArray body = sensor ? QByteArray() : (outgoing && media) ? payload.left(64) : payload;
         QByteArray rec;
         auto put = [&rec](quint64 v, int bytes) {
             for (int i = bytes - 1; i >= 0; --i) rec.append(static_cast<char>((v >> (8 * i)) & 0xff));
@@ -216,10 +219,10 @@ void Trace::message(bool outgoing, quint8 channel, quint8 flags, quint16 id, con
     // Text: thin out the steady stream of frames, acks and pings.
     const quint32 key = (outgoing ? 0x1000000u : 0u) | (static_cast<quint32>(channel) << 16) | id;
     const int n = ++m_seen[key];
-    if ((media || ping) && n > 3 && n % 300 != 0) return;
+    if ((media || ping || sensorBatch) && n > 3 && n % 300 != 0) return;
     QString line = QStringLiteral("%1 %2 (%3 B)").arg(outgoing ? QStringLiteral("->") : QStringLiteral("<-"),
                                                      messageName(channel, id)).arg(payload.size());
-    if (media || id == 0x0001 || (k == Control && id == 3)) {
+    if (media || sensor || id == 0x0001 || (k == Control && id == 3)) {
         if (n > 3) line += QStringLiteral(" [#%1]").arg(n);
     } else if (!payload.isEmpty()) {
         line += QStringLiteral(" ") + (looksLikeMessage(payload) ? dump(payload)

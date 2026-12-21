@@ -46,8 +46,7 @@ void SpeedCams::update(double lat, double lon)
         const QJsonDocument doc = QJsonDocument::fromJson(r->readAll());
         if (r->error() != QNetworkReply::NoError || !doc.isObject()) {
             m_failedAt = QDateTime::currentMSecsSinceEpoch();
-            const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            emit log(QStringLiteral("Blitzer: nicht geladen (%1)").arg(http > 0 ? QStringLiteral("HTTP %1").arg(http) : r->errorString().left(60)));
+            emit log(QStringLiteral("Blitzer: nicht geladen (%1)").arg(r->error() != QNetworkReply::NoError ? Services::errorText(r) : QStringLiteral("unlesbare Antwort")));
             return;
         }
         m_failedAt = 0;

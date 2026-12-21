@@ -34,4 +34,5 @@ private:
     int m_tries = 0;
     QTimer m_keepAlive, m_watchdog;
     bool m_fallbackLang = false;
+    int m_gen = 0; // bumped by say()/stop(): late D-Bus replies of older texts are dropped
 };

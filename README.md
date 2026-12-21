@@ -194,6 +194,32 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.72.0 – Fehlersuche im ganzen Code, OBD2 vorbereitet**: Den ganzen Code nach echten Fehlern durchsucht (24 Funde, alle behoben).
+- **Abstürze**:
+  - „Neueste Folgen“ antippen, während Sailcast neu lädt
+  - Kontakt antippen, während das Telefonbuch neu lädt
+  - Beenden während einer WLAN-Sitzung
+- **Navigation**:
+  - Ein neues Ziel kurz nach dem alten bekam die alte Route (und speicherte sie).
+  - Hängende Anfragen (Route, Wetter, Verkehr, Tempolimit) blockierten für immer; jetzt gibt es eine Zeitgrenze.
+  - Ohne Netz fragte die Karte die Ortsnamen bei jedem Bild neu ab, das Wetter vervielfachte seine Wiederholungen.
+  - Der Kachelspeicher der Rasterkarte wuchs auf langen Fahrten ohne Grenze.
+- **ExLAP**: Schließt das Auto die Datenverbindung, wurde nichts neu abonniert (Daten blieben stehen).
+- **Favoriten**: Nach einer anderen Suche konnte ein Favorit falsche Koordinaten bekommen.
+- **Beim Trennen** laufen Video, Vorlesen und Sendersuche nicht mehr weiter.
+- **Vorlesen** hing nicht mehr in einer Endlosschleife.
+- **Radio**: Ein gestopptes Radio startet nicht mehr von selbst, ein altes Senderlogo ersetzt nicht mehr das neue.
+- **SMS-Antworten** bekommen das richtige Ergebnis.
+- **Kontakte** laden auch, wenn das Hilfsprogramm nicht startet.
+- **YouTube**: Eine Zeitüberschreitung bei yt-dlp wird jetzt gemeldet.
+- **Datenschutz im Protokoll**: Raus sind Suchbegriffe, Positionen und API-Schlüssel (in Fehlermeldungen), Sender- und Liednamen, Tankstellennamen, Listennamen, WLAN- und Bluetooth-Namen, Podcast-Adressen und GPS in der Diagnose-Aufzeichnung.
+
+**OBD2 (vorbereitet)**:
+- Einstellung: Dienste → OBD2-Adapter, ELM327 über WLAN oder Bluetooth.
+- Gelesen werden Drehzahl, Last, Kühlmittel- und Öltemperatur, Bordspannung, Ladedruck, Verbrauch und Fehlercodes. Nur lesen, nichts löschen.
+- Die Werte stehen am Telefon unter Statistik.
+- Plan in docs/OBD2.md, Theme-Plan in docs/THEMES.md.
+
 **0.71.0 – Autoradio: Senderliste und Quelle kommen wirklich an**: Die Aufzeichnung vom 21.12. zeigt die eigentliche Ursache: SailAuto hat 148 Werte auf einmal beim Auto abonniert, das Auto hat nur 34 beantwortet und den Rest still verworfen – darunter Senderliste, aktive Quelle und Tuner. Darum fehlten Sender und Liste, der Radiotext lieferte nur Liedtitel. Jetzt gehen die Abos dosiert raus (höchstens 4 offen, das nächste erst nach der Antwort), die wichtigen zuerst (Senderliste, Quelle, Radiotext, Tag/Nacht, Lautstärke, Tempo, Tank); ohne Antwort nach 4 s wird bis zu 3× wiederholt. Im Protokoll: „ExLAP: X von Y Abos bestätigt“.
 
 **0.70.0 – Autoradio: Sender aus der Liste wird gefunden**: Im Protokoll vom 21.12. schaltete SailAuto nach dem Antippen eines Senders 12× weiter und meldete „nicht gefunden“. Beim Durchschalten wurde der RDS-Kurzname aus der Liste des Autos („OE 3“) mit dem Radiotext („HITRADIO OE3“) verglichen – das passt nie. Jetzt gilt ein Listen-Sender als gefunden, sobald das Radio auf seiner Frequenz ist. Mehr Diagnose im Protokoll (nur Anzahlen, keine Sendernamen): ob das Auto Radiotext, Senderliste und direkte Senderwahl anbietet, wie viele UKW-Sender die Liste hat, und warum direkt wählen nicht ging.

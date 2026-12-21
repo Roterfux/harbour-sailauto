@@ -29,6 +29,7 @@ Speaker::Speaker(QObject *parent) : QObject(parent)
     connect(&m_watchdog, &QTimer::timeout, this, [this]() {
         emit log(QStringLiteral("Vorlesen: Speech Note meldet kein Ende, weiter"));
         m_task = -1;
+        if (!m_queue.isEmpty()) m_queue.removeFirst(); // this part is done (else it repeats forever)
         next();
     });
 }
@@ -53,6 +54,7 @@ void Speaker::say(const QStringList &parts, const QString &lang)
 
 void Speaker::stop()
 {
+    ++m_gen; // replies still on the way belong to the old texts
     m_queue.clear();
     m_watchdog.stop();
     if (m_task >= 0) {
@@ -82,9 +84,19 @@ void Speaker::call(const QString &text)
                                                     QStringLiteral("TtsPlaySpeech"));
     m << text << (m_fallbackLang ? QString() : m_lang);
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, 20000), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, text]() {
+    const int gen = m_gen;
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, text, gen]() {
         w->deleteLater();
         QDBusPendingReply<int> r = *w;
+        if (gen != m_gen) { // stopped or new text meanwhile
+            if (!r.isError() && r.value() >= 0) {
+                QDBusMessage s = QDBusMessage::createMethodCall(QLatin1String(kService), QLatin1String(kPath), QLatin1String(kIface),
+                                                                QStringLiteral("TtsStopSpeech"));
+                s << r.value();
+                QDBusConnection::sessionBus().asyncCall(s);
+            }
+            return;
+        }
         if (r.isError()) {
             // Service not running: start it once, then try again
             if (++m_tries <= 2) {
@@ -92,7 +104,7 @@ void Speaker::call(const QString &text)
                     emit log(QStringLiteral("Vorlesen: starte Speech Note (%1)").arg(r.error().name()));
                     QProcess::startDetached(QStringLiteral("/usr/bin/harbour-dsnote"), {QStringLiteral("--service")});
                 }
-                QTimer::singleShot(4000, this, [this, text]() { if (!m_queue.isEmpty()) call(text); });
+                QTimer::singleShot(4000, this, [this, text, gen]() { if (gen == m_gen && !m_queue.isEmpty()) call(text); });
                 return;
             }
             emit log(QStringLiteral("Vorlesen: Speech Note nicht erreichbar (%1)").arg(r.error().message()));

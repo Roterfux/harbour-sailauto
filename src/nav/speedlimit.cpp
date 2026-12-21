@@ -8,6 +8,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimer>
 #include <QUrl>
 #include <QtMath>
 
@@ -86,6 +87,7 @@ void SpeedLimit::post(const QByteArray &json, bool online, int kind, int windowS
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     m_busy = true;
     QNetworkReply *r = m_net->post(req, json);
+    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); }); // else m_busy stays set for good
     const int routeSize = m_route.size();
     connect(r, &QNetworkReply::finished, this, [this, r, json, online, kind, windowStart, routeSize]() {
         r->deleteLater();
@@ -101,7 +103,7 @@ void SpeedLimit::post(const QByteArray &json, bool online, int kind, int windowS
                 if (kind == Window) m_windowEnd = qMin(m_windowEnd, windowStart); // ask again later
                 if (!m_logged) {
                     m_logged = true;
-                    emit log(QStringLiteral("Tempolimit: nicht abrufbar (%1)").arg(r->errorString()));
+                    emit log(QStringLiteral("Tempolimit: nicht abrufbar (%1)").arg(r->error() != QNetworkReply::NoError ? Services::errorText(r) : QStringLiteral("keine Daten")));
                 }
             }
             return;

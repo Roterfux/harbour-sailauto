@@ -238,6 +238,14 @@ int Exlap::request(int idx, const QString &body)
 void Exlap::resetSessions()
 {
     m_sess.clear();
+    // new logins = new session ids: everything has to be subscribed again
+    m_subscribed.clear();
+    m_subQueue.clear();
+    m_subPending.clear();
+    m_subSentAt.clear();
+    m_subTimer.stop();
+    m_subOk = m_subFail = m_subLost = 0;
+    m_subLogged = 0;
     for (int c : kOrder) {
         Sess s;
         s.cred = c;
