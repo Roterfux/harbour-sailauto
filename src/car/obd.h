@@ -14,6 +14,8 @@
 // to see whether an unknown adapter speaks ELM327 at all.
 #pragma once
 
+#include <functional>
+
 #include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
@@ -70,6 +72,15 @@ private:
     // BLE (BlueZ D-Bus)
     void bleStep();
     void bleStartInit();
+    // D-Bus call whose error goes to the log (first ones), then() on success
+    void bleChecked(const QString &path, const QString &iface, const QString &method, const QVariantList &args,
+                    const QString &what, std::function<void()> then = nullptr);
+    void bleStartNotify();
+    bool bleNeedsPairing(const QString &error);
+    int m_bleErrors = 0;
+    bool m_blePairTried = false;
+    bool m_bleNotifyOn = false;
+    QStringList m_bleWriteFlags, m_bleNotifyFlags;
     QString m_bleDev, m_bleWrite, m_bleNotify;
     bool m_bleWriteCmd = false;   // write without response
     bool m_bleConnecting = false, m_bleDiscovering = false, m_bleListed = false;

@@ -194,6 +194,16 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.74.0 – OBD2 BLE: Fehler sichtbar, Kopplung automatisch**:
+- Der Test mit dem XTOOL AD20 Pro zeigt: Er nutzt den Nordic-UART-Kanal (6e400002/6e400003). SailAuto schrieb, es kam aber kein einziges Byte zurück. Fehler von BlueZ wurden bisher verschluckt.
+- Jetzt landen im Protokoll:
+  - abgelehntes Einschalten der Benachrichtigung oder Schreiben, mit Fehlergrund
+  - die Eigenschaften der gewählten Kanäle
+  - ob der Adapter gekoppelt ist
+  - „kein einziges Byte vom Adapter“
+- Verlangt der Adapter eine Kopplung, koppelt SailAuto ihn einmal selbst (ohne PIN) und schaltet die Benachrichtigung danach erneut ein.
+- **Drehregler**: Das Protokoll zeigt nur noch die ersten 5 Schritte, danach jeden 100. (vorher eine Zeile pro Raste).
+
 **0.73.0 – OBD2 über Bluetooth LE (Testmodus)**:
 - Neu unter Dienste → OBD2-Adapter: **„Bluetooth LE (Test)“**. Gedacht für Adapter, die auch mit dem iPhone gehen, z. B. XTOOL AD20 Pro oder vLinker BLE.
 - Nicht koppeln: SailAuto sucht den Adapter selbst, nach dem Namen oder nach der eingetragenen Adresse. Dann verbindet es sich und nimmt den Lese- und Schreibkanal.

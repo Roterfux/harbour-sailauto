@@ -760,7 +760,9 @@ void Session::handleInput(quint16 id, const QByteArray &payload)
             pb::Reader e(rv.bytes);
             const int code = static_cast<int>(e.number(1));
             const int delta = static_cast<qint32>(e.number(2));
-            emit log(QStringLiteral("Drehregler %1: %2").arg(keyName(code)).arg(delta));
+            // the knob sends a message per notch: only the first ones, then every 100th
+            if (++m_rotaryLogged <= 5 || m_rotaryLogged % 100 == 0)
+                emit log(QStringLiteral("Drehregler %1: %2 (%3. Schritt)").arg(keyName(code)).arg(delta).arg(m_rotaryLogged));
             emit rotary(code, delta);
         }
     }

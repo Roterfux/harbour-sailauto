@@ -9,6 +9,7 @@ Needs dbus-next (pip install dbus-next).
 --layout elm    : ELM327 over service fff0 (notify fff1, write fff2), the usual clone
 --layout xtool  : unknown own protocol: answers every write with binary bytes
 --layout nochan : only standard services (no data channel)
+--layout secure : ELM327, but notify only after pairing (NotPermitted before)
 """
 import argparse
 import asyncio
@@ -18,7 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from elm327_sim import Elm  # noqa: E402
 
-from dbus_next import Variant  # noqa: E402
+from dbus_next import Variant, DBusError  # noqa: E402
 from dbus_next.aio import MessageBus  # noqa: E402
 from dbus_next.service import ServiceInterface, method, dbus_property, PropertyAccess  # noqa: E402
 
@@ -84,6 +85,23 @@ class Device(ServiceInterface):
         asyncio.get_event_loop().call_later(1.0, resolve)
 
     @method()
+    def Pair(self):
+        print("fake: Pair", flush=True)
+        self.world.paired = True
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Paired(self) -> "b":
+        return self.world.paired
+
+    @dbus_property()
+    def Trusted(self) -> "b":
+        return self.world.trusted
+
+    @Trusted.setter
+    def Trusted(self, v: "b"):
+        self.world.trusted = v
+
+    @method()
     def Disconnect(self):
         print("fake: Disconnect", flush=True)
         self.connected = False
@@ -125,6 +143,8 @@ class Char(ServiceInterface):
     @method()
     def StartNotify(self):
         print("fake: StartNotify", self.uuid, flush=True)
+        if self.world.layout == "secure" and not self.world.paired:
+            raise DBusError("org.bluez.Error.NotPermitted", "Not paired")
 
     @method()
     def StopNotify(self):
@@ -160,6 +180,8 @@ class Char(ServiceInterface):
 class World:
     def __init__(self, bus, layout, name):
         self.bus, self.layout, self.name = bus, layout, name
+        self.paired = False
+        self.trusted = False
         self.ifaces = {}  # path -> [iface]
         self.elm = Elm("P0420", True)
         self.add("/", ObjectManager(self))
@@ -185,15 +207,17 @@ class World:
         if self.layout == "nochan":
             return
         svc = DEV + "/service0010"
-        self.add(svc, Service(uuid16("fff0") if self.layout == "elm" else "e7810a71-73ae-499d-8c15-faa9aef0c3f2"))
-        notify = Char(self, uuid16("fff1") if self.layout == "elm" else "0000ae02" + BASE, svc, ["notify"])
+        self.add(svc, Service(uuid16("fff0") if self.layout in ("elm", "secure") else "e7810a71-73ae-499d-8c15-faa9aef0c3f2"))
+        notify = Char(self, uuid16("fff1") if self.layout in ("elm", "secure") else "0000ae02" + BASE, svc, ["notify"])
         self.notify_char = notify
         self.add(svc + "/char0011", notify)
-        self.add(svc + "/char0013", Char(self, uuid16("fff2") if self.layout == "elm" else "0000ae01" + BASE, svc,
+        self.add(svc + "/char0013", Char(self, uuid16("fff2") if self.layout in ("elm", "secure") else "0000ae01" + BASE, svc,
                                          ["write-without-response", "write"], self.on_write))
 
     def on_write(self, data):
-        if self.layout == "elm":
+        if self.layout == "secure" and not self.paired:
+            raise DBusError("org.bluez.Error.NotPermitted", "Write not permitted")
+        if self.layout in ("elm", "secure"):
             for ans in self.elm.feed(data):
                 self.notify_char.notify(ans.encode())
         else:  # some binary own protocol
@@ -208,7 +232,7 @@ class World:
             for i in ifs:
                 props = {}
                 for name, sig in (("UUID", "s"), ("Service", "o"), ("Flags", "as"), ("Address", "s"), ("Name", "s"),
-                                  ("Connected", "b"), ("ServicesResolved", "b"), ("Powered", "b")):
+                                  ("Connected", "b"), ("ServicesResolved", "b"), ("Powered", "b"), ("Paired", "b")):
                     if hasattr(type(i), name):
                         try:
                             props[name] = Variant(sig, getattr(i, name))
@@ -221,7 +245,7 @@ class World:
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--layout", default="elm", choices=["elm", "xtool", "nochan"])
+    ap.add_argument("--layout", default="elm", choices=["elm", "xtool", "nochan", "secure"])
     ap.add_argument("--name", default="IOS-Vlink")
     args = ap.parse_args()
     bus = await MessageBus().connect()

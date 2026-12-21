@@ -192,6 +192,7 @@ private:
     qint64 m_rxAtCheck = -1;  // liveness check while streaming
     int m_silentChecks = 0;
     int m_heldLongKey = -1;
+    int m_rotaryLogged = 0;  // knob steps (the log shows only some)
     QList<int> m_sensorTypes; // offered by the car
 };
 

@@ -6,6 +6,7 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QLocale>
 #include <QMap>
 #include <QRegExp>
@@ -175,6 +176,11 @@ Obd::Obd(QObject *parent) : QObject(parent)
             m_notElmLogged = true;
             emit log(QStringLiteral("OBD: Adapter antwortet, aber nicht wie ein ELM327 (eigenes Protokoll?) – Rohdaten stehen oben im Protokoll"));
         }
+        if (cmd == QLatin1String("ATZ") && m_buf.isEmpty() && m_mode == Ble && !m_notElmLogged) {
+            m_notElmLogged = true;
+            emit log(QStringLiteral("OBD BLE: kein einziges Byte vom Adapter (Benachrichtigung %1, Fehler oben?)")
+                         .arg(m_bleNotifyOn ? QStringLiteral("an") : QStringLiteral("nicht bestätigt")));
+        }
         m_pending.clear();
         m_buf.clear();
         if (++m_noData >= 3) { disconnectNow(QStringLiteral("keine Antwort mehr")); return; }
@@ -252,6 +258,7 @@ void Obd::connectNow()
         m_bleNotify.clear();
         m_bleTries = 0;
         m_bleConnecting = m_bleDiscovering = false;
+        m_bleNotifyOn = false;
         m_bleTimer.start();
         bleStep();
         return;
@@ -361,8 +368,8 @@ bool Obd::writeRaw(const QByteArray &b)
         QVariantMap opts;
         opts.insert(QStringLiteral("type"), m_bleWriteCmd ? QStringLiteral("command") : QStringLiteral("request"));
         for (int i = 0; i < b.size(); i += 20) // the smallest BLE packet: 20 bytes payload
-            bleCall(m_bleWrite, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("WriteValue"),
-                    QVariantList() << b.mid(i, 20) << opts);
+            bleChecked(m_bleWrite, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("WriteValue"),
+                       QVariantList() << b.mid(i, 20) << opts, QStringLiteral("Schreiben"));
         return true;
     }
     return false;
@@ -488,12 +495,70 @@ void Obd::bleStep()
     m_bleNotify = nt->path;
     m_bleWrite = wr->path;
     m_bleWriteCmd = !wr->flags.contains(QStringLiteral("write"));
-    emit log(QStringLiteral("OBD BLE: nehme Merkmal %1 zum Lesen, %2 zum Schreiben").arg(nt->uuid, wr->uuid));
+    m_bleWriteFlags = wr->flags;
+    m_bleNotifyFlags = nt->flags;
+    emit log(QStringLiteral("OBD BLE: nehme Merkmal %1 (%2) zum Lesen, %3 (%4) zum Schreiben, Gerät %5")
+                 .arg(nt->uuid, nt->flags.join(QLatin1Char(',')), wr->uuid, wr->flags.join(QLatin1Char(',')),
+                      dev.value(QStringLiteral("Paired")).toBool() ? QStringLiteral("gekoppelt") : QStringLiteral("nicht gekoppelt")));
     bleBus().connect(QLatin1String(kBluez), m_bleNotify, QStringLiteral("org.freedesktop.DBus.Properties"),
                      QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
-    bleCall(m_bleNotify, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("StartNotify"));
     m_bleTimer.stop();
-    QTimer::singleShot(500, this, &Obd::bleStartInit); // notify on before the first command
+    bleStartNotify();
+}
+
+bool Obd::bleNeedsPairing(const QString &error)
+{
+    return error.contains(QLatin1String("NotPermitted")) || error.contains(QLatin1String("NotAuthorized"))
+           || error.contains(QLatin1String("Authentication")) || error.contains(QLatin1String("Insufficient"))
+           || error.contains(QLatin1String("Encryption"));
+}
+
+void Obd::bleChecked(const QString &path, const QString &iface, const QString &method, const QVariantList &args,
+                     const QString &what, std::function<void()> then)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kBluez), path, iface, method);
+    m.setArguments(args);
+    auto *w = new QDBusPendingCallWatcher(bleBus().asyncCall(m, 25000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, what, then]() {
+        w->deleteLater();
+        if (m_mode != Ble) return;
+        if (!w->isError()) {
+            if (then) then();
+            return;
+        }
+        const QString err = w->error().name().section(QLatin1Char('.'), -1) + QStringLiteral(": ") + w->error().message().left(80);
+        if (m_bleErrors < 10) {
+            ++m_bleErrors;
+            emit log(QStringLiteral("OBD BLE: %1 abgelehnt (%2)").arg(what, err));
+        }
+        // encrypted characteristic: pair once (no PIN on these adapters), then switch notify on again
+        if (bleNeedsPairing(err) && !m_blePairTried && !m_bleDev.isEmpty()) {
+            m_blePairTried = true;
+            emit log(QStringLiteral("OBD BLE: Adapter verlangt Kopplung, kopple …"));
+            bleChecked(m_bleDev, QStringLiteral("org.bluez.Device1"), QStringLiteral("Pair"), QVariantList(),
+                       QStringLiteral("Koppeln"), [this]() {
+                emit log(QStringLiteral("OBD BLE: gekoppelt"));
+                bleChecked(m_bleDev, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"),
+                           QVariantList() << QStringLiteral("org.bluez.Device1") << QStringLiteral("Trusted")
+                                          << QVariant::fromValue(QDBusVariant(true)),
+                           QStringLiteral("Vertrauen"));
+                bleStartNotify();
+            });
+        }
+    });
+}
+
+void Obd::bleStartNotify()
+{
+    if (m_bleNotify.isEmpty()) return;
+    bleChecked(m_bleNotify, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("StartNotify"), QVariantList(),
+               QStringLiteral("Benachrichtigung einschalten"), [this]() {
+        m_bleNotifyOn = true;
+        emit log(QStringLiteral("OBD BLE: Benachrichtigung an"));
+        if (m_state == Connecting) QTimer::singleShot(300, this, &Obd::bleStartInit); // notify on before the first command
+    });
+    // old BlueZ may answer StartNotify late or never: start anyway after 3 s
+    QTimer::singleShot(3000, this, &Obd::bleStartInit);
 }
 
 void Obd::bleStartInit()
