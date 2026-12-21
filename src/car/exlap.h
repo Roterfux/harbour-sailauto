@@ -113,6 +113,16 @@ private:
     QSet<int> m_callResent;
     bool sendCall(const QString &url, const QString &params, bool resent);
     void pumpCalls();
+    // subscribes go out a few at a time: the car silently drops a burst (only 34 of 148 answered)
+    struct SubReq { int idx; QString url; int ival; int tries; };
+    QList<SubReq> m_subQueue;
+    QHash<int, SubReq> m_subPending; // request id -> subscribe
+    QHash<int, qint64> m_subSentAt;  // request id -> m_subClock ms
+    QElapsedTimer m_subClock;
+    QTimer m_subTimer;
+    int m_subOk = 0, m_subFail = 0, m_subLost = 0;
+    int m_subLogged = 0; // total already in the log
+    void pumpSubs();
     int m_probeStep = 0;
     int m_ready = 0;
     QSet<QString> m_subscribed;

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "exlap.h"
 
 #include "../aap/session.h"
@@ -67,6 +68,8 @@ Exlap::Exlap(QObject *parent) : QObject(parent)
 {
     m_callTimer.setSingleShot(true);
     connect(&m_callTimer, &QTimer::timeout, this, &Exlap::pumpCalls);
+    m_subTimer.setInterval(250);
+    connect(&m_subTimer, &QTimer::timeout, this, &Exlap::pumpSubs);
     m_probe.setSingleShot(true);
     connect(&m_probe, &QTimer::timeout, this, [this]() {
         if (m_framing >= 0 || !m_session || !m_session->vendorOpen()) return;
@@ -110,6 +113,12 @@ void Exlap::attach(aap::Session *session)
     m_nightDesign = -1;
     m_callQueue.clear();
     m_callParams.clear();
+    m_subQueue.clear();
+    m_subPending.clear();
+    m_subSentAt.clear();
+    m_subTimer.stop();
+    m_subOk = m_subFail = m_subLost = 0;
+    m_subLogged = 0;
     if (!m_radio.station.isEmpty() || !m_radio.title.isEmpty() || !m_radio.extra.isEmpty()) {
         m_radio = CarRadio();
         emit radioChanged();
@@ -327,6 +336,23 @@ void Exlap::feed(int idx, const QString &innerRaw)
         }
         return;
     }
+    if (!m_subPending.isEmpty() && inner.contains(QLatin1String("<Rsp"))) { // answer to a subscribe
+        const int id = attr(inner, QStringLiteral("Rsp"), QStringLiteral("id")).toInt();
+        if (m_subPending.contains(id)) {
+            const SubReq r = m_subPending.take(id);
+            m_subSentAt.remove(id);
+            const QString st = attr(inner, QStringLiteral("Rsp"), QStringLiteral("status"));
+            if (st.isEmpty() || st == QLatin1String("ok")) ++m_subOk;
+            else if (st.contains(QLatin1String("fast")) || attr(inner, QStringLiteral("Rsp"), QStringLiteral("msg")).contains(QLatin1String("too_fast"))) {
+                if (r.tries < 3) m_subQueue.append(r); else ++m_subLost;
+            } else {
+                ++m_subFail;
+                dump(QStringLiteral("--"), QStringLiteral("Abo %1 abgelehnt: %2").arg(r.url, st));
+            }
+            pumpSubs();
+            return;
+        }
+    }
     if (!m_calls.isEmpty() && inner.contains(QLatin1String("<Rsp"))) { // answer to one of our commands
         const int id = attr(inner, QStringLiteral("Rsp"), QStringLiteral("id")).toInt();
         if (m_calls.contains(id)) {
@@ -426,6 +452,7 @@ void Exlap::feed(int idx, const QString &innerRaw)
         s.st = Ready;
         ++m_ready;
         int fresh = 0;
+        QList<SubReq> mine;
         for (const QString &u : urls) {
             if (m_subscribed.contains(u)) continue;
             m_subscribed.insert(u);
@@ -438,9 +465,24 @@ void Exlap::feed(int idx, const QString &innerRaw)
                               || u == QLatin1String("currentGear")
                               || u == QLatin1String("Sound_Volume"); // short source switches (announcements) for the log
             const bool instant = u == QLatin1String("System_ProximityRecognition"); // a hand: at once (rare events)
-            request(idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(u))
-                             .arg(instant ? 100 : fast ? 500 : kIvalMs));
+            mine.append(SubReq{idx, u, instant ? 100 : fast ? 500 : kIvalMs, 0});
         }
+        // what the screens need first: radio, source, day/night, speed, range
+        static const char *const kFirst[] = {"Radio_FMStations", "System_activeSource", "Radio_Text", "Radio_Tuner", "Radio_TA",
+                                             "Radio_StationInfo", "Radio_CurrentStation", "displayNightDesign", "System_DayNight",
+                                             "Sound_Volume", "vehicleSpeed", "System_ProximityRecognition", "tankLevelPrimary",
+                                             "totalRangeA", "outsideTemperature", "Nav_GeoPosition", "Nav_Heading"};
+        auto rank = [](const QString &u) {
+            for (int i = 0; i < int(sizeof kFirst / sizeof *kFirst); ++i)
+                if (u == QLatin1String(kFirst[i])) return i;
+            if (u.startsWith(QLatin1String("Radio_")) || u.startsWith(QLatin1String("System_"))) return 50;
+            return 100;
+        };
+        std::stable_sort(mine.begin(), mine.end(), [&rank](const SubReq &a, const SubReq &b) { return rank(a.url) < rank(b.url); });
+        m_subQueue.append(mine);
+        if (!m_subClock.isValid()) m_subClock.start();
+        if (!m_subTimer.isActive()) m_subTimer.start();
+        pumpSubs();
         emit log(QStringLiteral("ExLAP: angemeldet als %1, %2 Werte (%3 neu abonniert), %4 Befehle").arg(user).arg(urls.size()).arg(fresh).arg(functions));
         if (urls.contains(QStringLiteral("Radio_Text")) || urls.contains(QStringLiteral("Radio_FMStations")))
             emit log(QStringLiteral("ExLAP: Radio bei %1: Radiotext %2, Senderliste %3, Sender direkt wählen %4").arg(user)
@@ -554,6 +596,38 @@ bool Exlap::call(const QString &url, const QString &params)
     m_callQueue.append(qMakePair(url, params));
     if (!m_callTimer.isActive()) m_callTimer.start(qMax<qint64>(10, 400 - (m_lastCall.isValid() ? m_lastCall.elapsed() : 400)));
     return true;
+}
+
+void Exlap::pumpSubs()
+{
+    const qint64 now = m_subClock.isValid() ? m_subClock.elapsed() : 0;
+    // no answer within 4 s: the car dropped it, send again (3 tries)
+    for (auto it = m_subSentAt.begin(); it != m_subSentAt.end();) {
+        if (now - it.value() < 4000) { ++it; continue; }
+        const SubReq r = m_subPending.take(it.key());
+        it = m_subSentAt.erase(it);
+        if (r.tries < 3) m_subQueue.append(r); else ++m_subLost;
+    }
+    int sent = 0;
+    while (m_subPending.size() < 4 && sent < 4 && !m_subQueue.isEmpty()) {
+        SubReq r = m_subQueue.takeFirst();
+        if (r.idx < 0 || r.idx >= m_sess.size() || m_sess[r.idx].st != Ready) continue;
+        ++r.tries;
+        const int id = request(r.idx, QStringLiteral("<Subscribe url=\"%1\" ival=\"%2\" timeStamp=\"false\"/>").arg(esc(r.url)).arg(r.ival));
+        m_subPending.insert(id, r);
+        m_subSentAt.insert(id, now);
+        ++sent;
+    }
+    if (m_subQueue.isEmpty() && m_subPending.isEmpty()) {
+        m_subTimer.stop();
+        if (m_subOk + m_subFail + m_subLost > m_subLogged) {
+            m_subLogged = m_subOk + m_subFail + m_subLost;
+            emit log(QStringLiteral("ExLAP: %1 von %2 Abos bestätigt (%3 abgelehnt, %4 ohne Antwort)")
+                         .arg(m_subOk).arg(m_subOk + m_subFail + m_subLost).arg(m_subFail).arg(m_subLost));
+        }
+    } else if (!m_subTimer.isActive()) {
+        m_subTimer.start();
+    }
 }
 
 void Exlap::pumpCalls()

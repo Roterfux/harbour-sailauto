@@ -561,6 +561,12 @@ class HeadUnit:
             rsp("<UrlList>\n  " + "\n  ".join('<Match url="%s"/>' % u for u in urls) + extra + "\n</UrlList>")
         elif body.startswith("<Subscribe"):
             url = re.search(r'url="([^"]+)"', body).group(1)
+            if self.args.exlap_drop:  # like the Touran: a burst of subscribes, most get no answer
+                now = time.time()
+                self.ex_burst = [t for t in getattr(self, "ex_burst", []) if now - t < 0.1] + [now]
+                if len(self.ex_burst) > self.args.exlap_drop:
+                    self.log("exlap subscribe dropped", url)
+                    return
             if any(u == url for _, u in self.ex_subs):
                 self.errors.append("exlap url subscribed twice: " + url)
             self.ex_subs.append((sid, url))
@@ -678,6 +684,8 @@ def main():
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
     ap.add_argument("--restricted", action="store_true", help="driving status 'driving' (restrictions 25) instead of parked")
+    ap.add_argument("--exlap-drop", type=int, default=0,
+                    help="no answer to a subscribe when more than N arrived within 100 ms (the car drops bursts)")
     ap.add_argument("--exlap-touran", action="store_true",
                     help="fake ExLAP data like a Touran: no range, tank level + consumption, a function URL")
     ap.add_argument("--exlap-bare", action="store_true",
