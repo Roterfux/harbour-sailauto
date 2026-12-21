@@ -149,6 +149,17 @@ private:
     int m_tuneCur = 0, m_tuneGood = 0;
     QHash<QString, QVector<QPair<QString, QString>>> m_inParams; // command -> its In values (tag, name) in order
     QString callXml(const QString &url, const QHash<QString, QString> &vals) const;
+    // The car takes a tune command while another source plays, but its tuner stays put:
+    // switch to FM first and hold the command until the radio is the source (4 s at most).
+    // An accepted command counts once Radio_Tuner shows the frequency (6 s at most)
+    TuneTry m_tuneWaiting;
+    bool m_tuneWaitingSet = false;
+    QTimer m_tuneWaitTimer, m_tuneCheckTimer;
+    qint64 m_tuneTarget = 0, m_tunerHz = 0;
+    bool tuneSend(const TuneTry &t);
+    void tuneNext();
+    void tuneDone();
+    void tuneWaited();
     void parseFunctions(const QString &xml);
     static QString stationKey(const QString &name); // upper case letters/digits, Ö -> OE
     int fmMatch(const QString &text) const;         // index in m_fm whose name is in text, -1

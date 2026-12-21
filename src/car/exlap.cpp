@@ -70,6 +70,14 @@ Exlap::Exlap(QObject *parent) : QObject(parent)
     connect(&m_callTimer, &QTimer::timeout, this, &Exlap::pumpCalls);
     m_subTimer.setInterval(250);
     connect(&m_subTimer, &QTimer::timeout, this, &Exlap::pumpSubs);
+    m_tuneWaitTimer.setSingleShot(true);
+    connect(&m_tuneWaitTimer, &QTimer::timeout, this, &Exlap::tuneWaited);
+    m_tuneCheckTimer.setSingleShot(true);
+    connect(&m_tuneCheckTimer, &QTimer::timeout, this, [this] {
+        emit log(QStringLiteral("ExLAP: Auto nahm die Senderwahl an, der Tuner blieb aber auf %1 MHz")
+                     .arg(m_tunerHz / 1e6, 0, 'f', 1));
+        tuneNext();
+    });
     m_probe.setSingleShot(true);
     connect(&m_probe, &QTimer::timeout, this, [this]() {
         if (m_framing >= 0 || !m_session || !m_session->vendorOpen()) return;
@@ -125,6 +133,11 @@ void Exlap::attach(aap::Session *session)
     m_callQueue.clear();
     m_callParams.clear();
     m_tuneTries.clear();
+    m_tuneWaitingSet = false;
+    m_tuneWaitTimer.stop();
+    m_tuneCheckTimer.stop();
+    m_tuneTarget = 0;
+    m_tunerHz = 0;
     m_tuneCurUrl.clear();
     m_tuneCurParams.clear();
     m_inParams.clear();
@@ -396,22 +409,9 @@ void Exlap::feed(int idx, const QString &innerRaw)
             if (url.startsWith(QLatin1String("Radio_Tune")) && !again && url == m_tuneCurUrl && sent.second == m_tuneCurParams) {
                 m_tuneCurUrl.clear();
                 m_tuneCurParams.clear();
-                if (ok) {
-                    m_tuneTries.clear();
-                    if (m_tuneGood != m_tuneCur) {
-                        m_tuneGood = m_tuneCur;
-                        emit log(QStringLiteral("ExLAP: Senderwahl klappt mit Variante %1").arg(m_tuneCur));
-                    }
-                } else if (!m_tuneTries.isEmpty()) {
-                    const TuneTry t = m_tuneTries.takeFirst();
-                    m_tuneCur = t.variant;
-                    m_tuneCurUrl = t.url;
-                    m_tuneCurParams = t.params;
-                    emit log(QStringLiteral("ExLAP: versuche Senderwahl Variante %1").arg(t.variant));
-                    call(t.url, t.params);
-                } else {
-                    emit log(QStringLiteral("ExLAP: Auto lehnt alle Varianten der Senderwahl ab"));
-                }
+                if (!ok) tuneNext();
+                else if (!m_seenUrls.contains(QStringLiteral("Radio_Tuner")) || qAbs(m_tunerHz - m_tuneTarget) < 60000) tuneDone();
+                else m_tuneCheckTimer.start(6000); // wait for the tuner to show it
             }
             if (inner.contains(QLatin1String("<Dat "))) handleDat(inner);
             return;
@@ -740,6 +740,48 @@ QString Exlap::callXml(const QString &url, const QHash<QString, QString> &vals) 
     return p;
 }
 
+bool Exlap::tuneSend(const TuneTry &t)
+{
+    m_tuneCur = t.variant;
+    m_tuneCurUrl = t.url;
+    m_tuneCurParams = t.params;
+    return call(t.url, t.params);
+}
+
+void Exlap::tuneNext()
+{
+    m_tuneCheckTimer.stop();
+    if (m_tuneTries.isEmpty()) {
+        m_tuneTarget = 0;
+        emit log(QStringLiteral("ExLAP: keine Variante der Senderwahl hat geklappt"));
+        return;
+    }
+    const TuneTry t = m_tuneTries.takeFirst();
+    emit log(QStringLiteral("ExLAP: versuche Senderwahl Variante %1").arg(t.variant));
+    tuneSend(t);
+}
+
+void Exlap::tuneDone()
+{
+    m_tuneCheckTimer.stop();
+    m_tuneTries.clear();
+    m_tuneTarget = 0;
+    if (m_tuneGood != m_tuneCur) {
+        m_tuneGood = m_tuneCur;
+        emit log(QStringLiteral("ExLAP: Senderwahl klappt mit Variante %1").arg(m_tuneCur));
+    }
+}
+
+void Exlap::tuneWaited() // the radio is the source now (or 4 s passed): send the held command
+{
+    if (!m_tuneWaitingSet) return;
+    m_tuneWaitingSet = false;
+    m_tuneWaitTimer.stop();
+    if (m_radio.source != QLatin1String("radio"))
+        emit log(QStringLiteral("ExLAP: Radio ist noch nicht die Quelle (%1), wähle trotzdem").arg(m_radio.source.left(20)));
+    tuneSend(m_tuneWaiting);
+}
+
 bool Exlap::tuneStation(const FmStation &st)
 {
     if (st.freq <= 0) return false;
@@ -771,14 +813,23 @@ bool Exlap::tuneStation(const FmStation &st)
     for (int i = 1; i < tries.size(); ++i)
         if (tries[i].variant == m_tuneGood) { tries.prepend(tries.takeAt(i)); break; }
     bool sent = false;
+    m_tuneCheckTimer.stop();
+    m_tuneWaitTimer.stop();
+    m_tuneWaitingSet = false;
     if (!tries.isEmpty()) {
         const TuneTry t = tries.takeFirst();
-        sent = call(t.url, t.params);
-        if (sent) {
-            m_tuneTries = tries;
-            m_tuneCur = t.variant;
-            m_tuneCurUrl = t.url;
-            m_tuneCurParams = t.params;
+        m_tuneTries = tries;
+        m_tuneTarget = st.freq;
+        const QString ab = QStringLiteral("Radio_ActivateBand");
+        if (!m_radio.source.isEmpty() && m_radio.source != QLatin1String("radio") && canCall(ab)
+            && call(ab, QStringLiteral("<Enm name=\"Band\" val=\"FM\"/>"))) {
+            emit log(QStringLiteral("ExLAP: Quelle im Auto ist %1, schalte zuerst UKW auf").arg(m_radio.source.left(20)));
+            m_tuneWaiting = t;
+            m_tuneWaitingSet = true;
+            m_tuneWaitTimer.start(4000);
+            sent = true;
+        } else {
+            sent = tuneSend(t);
         }
     }
     if (sent) { // show the list name until the radio text names the station
@@ -878,12 +929,17 @@ void Exlap::handleDat(const QString &xml)
             emit nightDesign(n == 1);
         }
     }
-    if (url == QLatin1String("System_activeSource")) {
+    if (url == QLatin1String("System_activeSource") && vals.contains(QStringLiteral("SourceContext"))) {
         const QString src = vals.value(QStringLiteral("SourceContext"));
         if (src != m_radio.source) {
             m_radio.source = src;
             emit radioChanged();
         }
+        if (src == QLatin1String("radio") && m_tuneWaitingSet) QTimer::singleShot(800, this, &Exlap::tuneWaited);
+    }
+    if (url == QLatin1String("Radio_Tuner") && vals.contains(QStringLiteral("Frequency"))) {
+        m_tunerHz = qRound64(vals.value(QStringLiteral("Frequency")).toDouble());
+        if (m_tuneCheckTimer.isActive() && qAbs(m_tunerHz - m_tuneTarget) < 60000) tuneDone();
     }
     if (url == QLatin1String("Radio_TA")) {
         const bool on = vals.value(QStringLiteral("Active")) == QLatin1String("true");

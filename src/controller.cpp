@@ -342,6 +342,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
                                           QStringLiteral("Das Auto nimmt den Befehl nicht an."));
             return;
         }
+        const Exlap::CarRadio cr = m_exlap.carRadio();
+        if (cmd == QLatin1String("mute") && cr.muted && !cr.source.isEmpty() && cr.source != QLatin1String("radio")
+            && m_exlap.call(QStringLiteral("Radio_ActivateBand"), QStringLiteral("<Enm name=\"Band\" val=\"FM\"/>"))) {
+            appendLog(QStringLiteral("Autoradio: Ton an – Radio war nicht die Quelle, schalte UKW auf"));
+            return; // unmute alone does nothing while another source plays
+        }
         if (cmd == QLatin1String("next") || cmd == QLatin1String("previous")) m_radioTarget.clear(); // by hand: stop searching
         const QString url = carRadioUrl(cmd);
         if (url.isEmpty() || !m_exlap.call(url))

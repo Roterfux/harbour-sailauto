@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.78.0 – Protokoll vom 21.12. 17:46: Senderwahl, wenn das Radio nicht läuft**:
+- **Autoradio**: Das Auto nimmt die Senderwahl jetzt an. Der Tuner blieb aber auf dem alten Sender. Im Auto lief gerade eine andere Quelle („media“), und das Radio war stumm.
+  - Jetzt schaltet SailAuto zuerst UKW auf (Radio_ActivateBand), wenn eine andere Quelle läuft. Dann wartet es, bis das Radio die Quelle ist (höchstens 4 s), und wählt erst danach den Sender.
+  - SailAuto prüft, ob der Tuner den Sender wirklich zeigt (6 s). Sonst steht im Protokoll „Tuner blieb auf … MHz“, und SailAuto versucht die nächste Variante.
+- **Ton an** (Stumm-Knopf): Läuft im Auto eine andere Quelle, wirkte „Ton an“ nicht (3× gedrückt, nichts passiert). Jetzt schaltet der Knopf dann UKW auf.
+- Der Testsimulator kann mit einer anderen Quelle starten und ignoriert die Senderwahl dann wie das Auto.
+
 **0.77.0 – Protokoll vom 21.12. 13:59: Senderwahl aus der Senderliste**:
 - **Autoradio**: Ein Sender aus der Senderliste des Autos ließ sich nicht wählen. Das Auto lehnte jeden Befehl mit „invalidParameter“ ab.
   - Vermutete Ursache: Das Auto will bei Radio_TuneStation und Radio_TuneFrequency alle Werte aus seiner Beschreibung, in derselben Reihenfolge. Unbekannte Werte müssen als „keine Daten“ mitkommen. SailAuto schickte nur Frequenz, PI-Code, Band und Name.

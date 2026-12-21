@@ -426,6 +426,18 @@ class HeadUnit:
         self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Radio_FMStations"><List name="Stations">%s</List></Dat></ExlapStatement>'
                         % (sid, elems))
 
+    def ex_src(self):
+        return getattr(self, "ex_source", self.args.exlap_source)
+
+    def exlap_source(self, sid):
+        self.exlap_send('<ExlapStatement session_id="%s"><Dat url="System_activeSource"><Enm name="SourceContext" val="%s"/></Dat>'
+                        '</ExlapStatement>' % (sid, self.ex_src()))
+
+    def exlap_tuner(self, sid):
+        f = self.EXLAP_FM[getattr(self, "ex_station", 0) % len(self.EXLAP_FM)][1]
+        self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Radio_Tuner"><Abs name="Frequency" val="%.4gE+7"/>'
+                        '<Enm name="Band_Type" val="FM"/></Dat></ExlapStatement>' % (sid, f / 1e7))
+
     def exlap_volume(self, sid):
         v, m = getattr(self, "ex_vol", 5), getattr(self, "ex_mute", False)
         self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Sound_Volume"><Abs name="Volume" val="%d"/>'
@@ -489,6 +501,8 @@ class HeadUnit:
                         body = '<Act name="warningPrimaryTank" val="%s"/>' % ("true" if el > 6 else "false")
                     elif url == "yawRate":
                         body = '<Abs name="yawRate" val="-6.0"/>'
+                    elif url in ("System_activeSource", "Radio_Tuner"):
+                        continue  # sent on change
                     else:
                         body = '<Abs name="speed" val="50"/>'
                     self.exlap_send('<ExlapStatement session_id="%s"><Dat url="%s">%s</Dat></ExlapStatement>' % (sid, url, body))
@@ -564,6 +578,8 @@ class HeadUnit:
                 urls = ["vehicleSpeed"]
             if st.get("user") == "RSE_3-DE1400":
                 urls = list(urls) + [u for u in self.ex_set if u not in urls]
+                if self.args.exlap_source:
+                    urls += ["System_activeSource", "Radio_Tuner"]
                 extra += "".join('<Match url="%s" type="function"/>' % f for f in self.EXLAP_RADIO_FUNCS)
             rsp("<UrlList>\n  " + "\n  ".join('<Match url="%s"/>' % u for u in urls) + extra + "\n</UrlList>")
         elif body.startswith("<Subscribe"):
@@ -580,6 +596,10 @@ class HeadUnit:
             rsp()
             if url == "Radio_Text" and url not in self.ex_set:
                 self.exlap_radio(sid)
+            if url == "System_activeSource":
+                self.exlap_source(sid)
+            if url == "Radio_Tuner":
+                self.exlap_tuner(sid)
             if url == "Sound_Volume":
                 self.exlap_volume(sid)
             if url == "Radio_FMStations":
@@ -620,6 +640,11 @@ class HeadUnit:
             rsp()
             if url == "Radio_ActivateBand":
                 self.log("exlap band", "FM" if '<Enm name="Band" val="FM"/>' in body else "NO BAND")
+                if self.ex_src() != "radio":
+                    self.ex_source = "radio"
+                    for s2, u in self.ex_subs:
+                        if u == "System_activeSource":
+                            self.exlap_source(s2)
                 return
             if url.startswith("Sound_"):
                 v = getattr(self, "ex_vol", 5)
@@ -637,6 +662,10 @@ class HeadUnit:
                 if not idx:
                     self.errors.append("exlap tune to unknown frequency %r" % body)
                     return
+                if self.ex_src() and self.ex_src() != "radio":  # like the Touran: "ok", but the tuner stays
+                    self.log("exlap tune ignored, source", self.ex_src())
+                    self.ex_tune_ignored = getattr(self, "ex_tune_ignored", 0) + 1
+                    return
                 self.ex_station = idx[0]
                 self.ex_extra = idx[0] >= len(self.EXLAP_STATIONS)
             else:
@@ -645,6 +674,8 @@ class HeadUnit:
             for s2, u in self.ex_subs:
                 if u == "Radio_Text":
                     self.exlap_radio(s2)
+                if u == "Radio_Tuner":
+                    self.exlap_tuner(s2)
         else:
             rsp(status="syntaxError")
 
@@ -707,6 +738,8 @@ def main():
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
     ap.add_argument("--restricted", action="store_true", help="driving status 'driving' (restrictions 25) instead of parked")
+    ap.add_argument("--exlap-source", default="",
+                    help="System_activeSource at start (e.g. media); tune commands only work once the radio is the source")
     ap.add_argument("--exlap-tune-reject", type=int, default=0,
                     help="refuse the first N Radio_Tune* calls (invalidParameter), to test the other variants")
     ap.add_argument("--exlap-drop", type=int, default=0,
