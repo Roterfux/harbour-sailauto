@@ -312,8 +312,14 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_radioTuneTimer.stop();
             for (const Exlap::FmStation &st : m_exlap.fmStations())
                 if (st.freq == hz) {
-                    if (m_exlap.tuneStation(st)) appendLog(QStringLiteral("Autoradio: Sender aus der Liste des Autos gewählt"));
-                    else radioTune(st.name); // no direct tuning offered: step through
+                    if (m_exlap.tuneStation(st)) {
+                        appendLog(QStringLiteral("Autoradio: Sender aus der Liste des Autos gewählt"));
+                    } else { // no direct tuning offered: step through, found by frequency
+                        appendLog(QStringLiteral("Autoradio: Auto bietet keinen direkten Senderwechsel (TuneStation %1, TuneFrequency %2)")
+                                      .arg(m_exlap.canCall(QStringLiteral("Radio_TuneStation")) ? QStringLiteral("da") : QStringLiteral("fehlt"),
+                                           m_exlap.canCall(QStringLiteral("Radio_TuneFrequency")) ? QStringLiteral("da") : QStringLiteral("fehlt")));
+                        radioTune(st.name, st.freq);
+                    }
                     break;
                 }
             pushRadioStations();
@@ -4382,7 +4388,9 @@ void Controller::pushCarRadio()
         QSettings().setValue(QStringLiteral("carradio/stations"), m_radioStations);
         appendLog(QStringLiteral("Autoradio: Sender %1 in die Senderliste aufgenommen").arg(m_radioStations.size()));
     }
-    if (!m_radioTarget.isEmpty() && r.station.compare(m_radioTarget, Qt::CaseInsensitive) == 0) {
+    // found: the same name, or (list station) the radio is on its frequency
+    if (!m_radioTarget.isEmpty() && (r.station.compare(m_radioTarget, Qt::CaseInsensitive) == 0
+                                     || (m_radioTargetFreq > 0 && r.freq == m_radioTargetFreq))) {
         appendLog(QStringLiteral("Autoradio: Sender gefunden nach %1 Schritten").arg(m_radioTuneSteps));
         m_radioTarget.clear();
         m_radioTuneTimer.stop();
@@ -4440,15 +4448,17 @@ void Controller::pushRadioStations()
 
 // Tap in the station list: step "next station" until the radio text names it.
 // The car gives no list and no direct tuning by name, so this is the way.
-void Controller::radioTune(const QString &name)
+void Controller::radioTune(const QString &name, qint64 freq)
 {
-    if (m_exlap.carRadio().station.compare(name, Qt::CaseInsensitive) == 0) return;
+    const Exlap::CarRadio now = m_exlap.carRadio();
+    if (now.station.compare(name, Qt::CaseInsensitive) == 0 || (freq > 0 && now.freq == freq)) return;
     if (carRadioUrl(QStringLiteral("next")).isEmpty()) {
         m_screen.showNotification(QStringLiteral("Autoradio"), QStringLiteral("Sender wählen geht nicht"),
                                   QStringLiteral("Das Auto bietet keinen Befehl zum Senderwechsel an."));
         return;
     }
     m_radioTarget = name;
+    m_radioTargetFreq = freq;
     m_radioTuneSteps = 0;
     m_radioTuneClock.start();
     m_radioStepClock = QElapsedTimer();

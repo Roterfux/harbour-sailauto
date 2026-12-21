@@ -425,10 +425,11 @@ private:
     QString m_radioHeld;           // station name seen, since m_radioHeldClock
     QElapsedTimer m_radioHeldClock;
     QString m_radioTarget;         // station being searched ("" none)
+    qint64 m_radioTargetFreq = 0;  // its frequency when it came from the car's list
     int m_radioTuneSteps = 0;
     QElapsedTimer m_radioTuneClock, m_radioStepClock;
     QTimer m_radioTuneTimer;
-    void radioTune(const QString &name);
+    void radioTune(const QString &name, qint64 freq = 0);
     void radioTuneStep();
     void pushRadioStations();
     QHash<qint64, QString> m_radioNames; // station -> full name from the radio text ("HITRADIO OE3"), for logos

@@ -442,6 +442,11 @@ void Exlap::feed(int idx, const QString &innerRaw)
                              .arg(instant ? 100 : fast ? 500 : kIvalMs));
         }
         emit log(QStringLiteral("ExLAP: angemeldet als %1, %2 Werte (%3 neu abonniert), %4 Befehle").arg(user).arg(urls.size()).arg(fresh).arg(functions));
+        if (urls.contains(QStringLiteral("Radio_Text")) || urls.contains(QStringLiteral("Radio_FMStations")))
+            emit log(QStringLiteral("ExLAP: Radio bei %1: Radiotext %2, Senderliste %3, Sender direkt wählen %4").arg(user)
+                         .arg(urls.contains(QStringLiteral("Radio_Text")) ? QStringLiteral("ja") : QStringLiteral("nein"))
+                         .arg(urls.contains(QStringLiteral("Radio_FMStations")) ? QStringLiteral("ja") : QStringLiteral("nein"))
+                         .arg(m_functions.contains(QStringLiteral("Radio_TuneStation")) ? QStringLiteral("ja") : QStringLiteral("nein")));
         dump(QStringLiteral("--"), QStringLiteral("Adressen %1: %2").arg(user, urls.join(QLatin1Char(' '))));
         setStatus(QStringLiteral("aktiv, %1 Adressen").arg(m_subscribed.size()));
         startNext();
@@ -723,6 +728,8 @@ void Exlap::handleDat(const QString &xml)
             if (st.freq > 0) list.append(st);
         }
         std::sort(list.begin(), list.end(), [](const FmStation &a, const FmStation &b) { return a.freq < b.freq; });
+        if (list.size() != m_fm.size()) // count only: station names stay out of the log
+            emit log(QStringLiteral("Autoradio: Senderliste vom Auto: %1 UKW-Sender").arg(list.size()));
         m_fm = list;
         if (m_radio.freq == 0 && !m_radio.station.isEmpty()) { // station named before the list came
             const int i = fmMatch(m_radio.station);
