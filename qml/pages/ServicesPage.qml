@@ -197,21 +197,24 @@ Page {
                 currentIndex: Number(controller.setting("obd/mode", 0))
                 description: currentIndex === 1 ? qsTr("Telefon mit dem WLAN des Adapters verbinden (meist „OBDII“ / „WiFi_OBDII“). Achtung: dann kein mobiles Internet über WLAN.")
                            : currentIndex === 2 ? qsTr("Adapter zuerst in den Bluetooth-Einstellungen koppeln (PIN meist 1234 oder 0000).")
+                           : currentIndex === 3 ? qsTr("Für Adapter, die auch mit dem iPhone gehen (z. B. XTOOL AD20, vLinker BLE). Nicht koppeln: SailAuto sucht ihn selbst. Testmodus: alle Kanäle des Adapters und seine ersten Antworten stehen im Protokoll.")
                            : qsTr("Stecker in der OBD-Buchse (Fahrerfußraum): Drehzahl, Kühlmittel- und Öltemperatur, Bordspannung, Fehlercodes. Nur lesen, nichts wird gelöscht. Wirkt ab der nächsten Verbindung.")
                 menu: ContextMenu {
                     MenuItem { text: qsTr("Aus") }
                     MenuItem { text: qsTr("WLAN") }
                     MenuItem { text: qsTr("Bluetooth") }
+                    MenuItem { text: qsTr("Bluetooth LE (Test)") }
                 }
                 onCurrentIndexChanged: controller.setSetting("obd/mode", currentIndex)
             }
             TextField {
                 visible: obdMode.currentIndex > 0
                 width: parent.width
-                property string key: obdMode.currentIndex === 2 ? "obd/bt" : "obd/host"
-                label: obdMode.currentIndex === 2 ? qsTr("Bluetooth-Adresse des Adapters") : qsTr("Adresse des Adapters")
-                placeholderText: obdMode.currentIndex === 2 ? "AA:BB:CC:DD:EE:FF" : "192.168.0.10:35000"
-                text: controller.setting(key, obdMode.currentIndex === 2 ? "" : "192.168.0.10:35000")
+                property string key: obdMode.currentIndex === 3 ? "obd/ble" : obdMode.currentIndex === 2 ? "obd/bt" : "obd/host"
+                label: obdMode.currentIndex === 3 ? qsTr("Bluetooth-Adresse (leer = nach Namen suchen)")
+                     : obdMode.currentIndex === 2 ? qsTr("Bluetooth-Adresse des Adapters") : qsTr("Adresse des Adapters")
+                placeholderText: obdMode.currentIndex >= 2 ? "AA:BB:CC:DD:EE:FF" : "192.168.0.10:35000"
+                text: controller.setting(key, obdMode.currentIndex >= 2 ? "" : "192.168.0.10:35000")
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
                 EnterKey.iconSource: "image://theme/icon-m-enter-accept"
                 EnterKey.onClicked: { focus = false }

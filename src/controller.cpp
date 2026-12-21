@@ -3792,9 +3792,10 @@ void Controller::startObd()
 {
     QSettings st;
     const int mode = st.value(QStringLiteral("obd/mode"), 0).toInt();
-    const QString target = st.value(mode == Obd::Bluetooth ? QStringLiteral("obd/bt") : QStringLiteral("obd/host"),
+    const QString target = mode == Obd::Ble ? st.value(QStringLiteral("obd/ble")).toString() // empty: find it by name
+                         : st.value(mode == Obd::Bluetooth ? QStringLiteral("obd/bt") : QStringLiteral("obd/host"),
                                     mode == Obd::Bluetooth ? QString() : QStringLiteral("192.168.0.10:35000")).toString();
-    m_obd.start(Obd::Mode(qBound(0, mode, 2)), target);
+    m_obd.start(Obd::Mode(qBound(0, mode, 3)), target);
 }
 
 QVariantList Controller::infoRows() const

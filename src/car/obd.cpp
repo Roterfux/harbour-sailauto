@@ -1,6 +1,14 @@
 #include "obd.h"
 
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QLocale>
+#include <QMap>
+#include <QRegExp>
 #include <QSocketNotifier>
 #include <QTcpSocket>
 
@@ -78,6 +86,83 @@ bool isError(const QString &l)
     return false;
 }
 
+
+// ---- BLE via BlueZ ----
+const char *const kBluez = "org.bluez";
+QDBusConnection bleBus()
+{
+    // tests run a fake BlueZ on the session bus
+    return qgetenv("SAILAUTO_BLE_BUS") == "session" ? QDBusConnection::sessionBus() : QDBusConnection::systemBus();
+}
+typedef QMap<QString, QMap<QString, QVariantMap>> Objects; // path -> interface -> properties
+Objects managedObjects(QString *error)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kBluez), QStringLiteral("/"),
+                                                    QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
+    const QDBusMessage r = bleBus().call(m, QDBus::Block, 3000);
+    Objects out;
+    if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) {
+        if (error) *error = r.errorMessage().isEmpty() ? QStringLiteral("BlueZ antwortet nicht") : r.errorMessage().left(80);
+        return out;
+    }
+    const QDBusArgument arg = r.arguments().first().value<QDBusArgument>();
+    arg.beginMap();
+    while (!arg.atEnd()) {
+        arg.beginMapEntry();
+        QDBusObjectPath path;
+        arg >> path;
+        QMap<QString, QVariantMap> ifaces;
+        arg.beginMap();
+        while (!arg.atEnd()) {
+            arg.beginMapEntry();
+            QString iface;
+            QVariantMap props;
+            arg >> iface >> props;
+            arg.endMapEntry();
+            ifaces.insert(iface, props);
+        }
+        arg.endMap();
+        arg.endMapEntry();
+        out.insert(path.path(), ifaces);
+    }
+    arg.endMap();
+    return out;
+}
+void bleCall(const QString &path, const QString &iface, const QString &method, const QVariantList &args = QVariantList())
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kBluez), path, iface, method);
+    m.setArguments(args);
+    bleBus().asyncCall(m, 25000);
+}
+QStringList flagsOf(const QVariantMap &props)
+{
+    const QVariant f = props.value(QStringLiteral("Flags"));
+    if (f.canConvert<QDBusArgument>()) {
+        QStringList l;
+        f.value<QDBusArgument>() >> l;
+        return l;
+    }
+    return f.toStringList();
+}
+// "0000fff1-0000-1000-8000-00805f9b34fb" -> "fff1"
+QString shortUuid(const QString &u)
+{
+    const QString l = u.toLower();
+    if (l.startsWith(QLatin1String("0000")) && l.endsWith(QLatin1String("-0000-1000-8000-00805f9b34fb"))) return l.mid(4, 4);
+    return l;
+}
+QString hexSpaced(const QByteArray &b) // QByteArray::toHex(char) needs Qt 5.9
+{
+    QString o;
+    for (char c : b) o += QStringLiteral("%1 ").arg(quint8(c), 2, 16, QLatin1Char('0'));
+    return o.trimmed();
+}
+QString printable(const QByteArray &b)
+{
+    QString o;
+    for (char c : b) o += (c >= 32 && c < 127) ? QChar(QLatin1Char(c)) : (c == '\r' ? QChar(0x21B5) : QChar(0xB7));
+    return o;
+}
 } // namespace
 
 Obd::Obd(QObject *parent) : QObject(parent)
@@ -86,6 +171,10 @@ Obd::Obd(QObject *parent) : QObject(parent)
     connect(&m_timeout, &QTimer::timeout, this, [this]() {
         if (m_state == Connecting) { disconnectNow(QStringLiteral("Adapter antwortet nicht")); return; }
         const QString cmd = m_pending;
+        if (cmd == QLatin1String("ATZ") && !m_buf.isEmpty() && !m_buf.contains("ELM") && !m_notElmLogged) {
+            m_notElmLogged = true;
+            emit log(QStringLiteral("OBD: Adapter antwortet, aber nicht wie ein ELM327 (eigenes Protokoll?) – Rohdaten stehen oben im Protokoll"));
+        }
         m_pending.clear();
         m_buf.clear();
         if (++m_noData >= 3) { disconnectNow(QStringLiteral("keine Antwort mehr")); return; }
@@ -95,6 +184,8 @@ Obd::Obd(QObject *parent) : QObject(parent)
     connect(&m_retry, &QTimer::timeout, this, &Obd::connectNow);
     m_pace.setSingleShot(true);
     connect(&m_pace, &QTimer::timeout, this, &Obd::next);
+    m_bleTimer.setInterval(1000);
+    connect(&m_bleTimer, &QTimer::timeout, this, &Obd::bleStep);
 }
 
 Obd::~Obd() { stop(); }
@@ -104,7 +195,7 @@ void Obd::start(Mode mode, const QString &target)
     stop();
     m_mode = mode;
     m_target = target.trimmed();
-    if (m_mode == Off || m_target.isEmpty()) { setStatus(QStringLiteral("aus")); return; }
+    if (m_mode == Off || (m_target.isEmpty() && m_mode != Ble)) { setStatus(QStringLiteral("aus")); return; }
     connectNow();
 }
 
@@ -152,6 +243,17 @@ void Obd::connectNow()
         connect(s, static_cast<void (QAbstractSocket::*)(QAbstractSocket::SocketError)>(&QAbstractSocket::error), this,
                 [this](QAbstractSocket::SocketError) { disconnectNow(QStringLiteral("WLAN-Adapter nicht erreichbar")); });
         s->connectToHost(host, port);
+        return;
+    }
+    if (m_mode == Ble) {
+        m_timeout.start(60000); // search + connect + services can take a while
+        m_bleDev.clear();
+        m_bleWrite.clear();
+        m_bleNotify.clear();
+        m_bleTries = 0;
+        m_bleConnecting = m_bleDiscovering = false;
+        m_bleTimer.start();
+        bleStep();
         return;
     }
     // Bluetooth RFCOMM
@@ -214,6 +316,27 @@ void Obd::disconnectNow(const QString &why)
         if (n) { n->setEnabled(false); n->disconnect(this); n->deleteLater(); }
     m_readN = m_writeN = nullptr;
     if (m_fd >= 0) { ::close(m_fd); m_fd = -1; }
+    m_bleTimer.stop();
+    if (!m_bleNotify.isEmpty()) {
+        bleBus().disconnect(QLatin1String(kBluez), m_bleNotify, QStringLiteral("org.freedesktop.DBus.Properties"),
+                            QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
+        bleCall(m_bleNotify, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("StopNotify"));
+    }
+    if (!m_bleDev.isEmpty()) {
+        bleBus().disconnect(QLatin1String(kBluez), m_bleDev, QStringLiteral("org.freedesktop.DBus.Properties"),
+                            QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
+        bleCall(m_bleDev, QStringLiteral("org.bluez.Device1"), QStringLiteral("Disconnect")); // free it for the next try
+    }
+    if (m_bleDiscovering) {
+        const Objects o = managedObjects(nullptr);
+        for (auto it = o.constBegin(); it != o.constEnd(); ++it)
+            if (it.value().contains(QStringLiteral("org.bluez.Adapter1")))
+                bleCall(it.key(), QStringLiteral("org.bluez.Adapter1"), QStringLiteral("StopDiscovery"));
+    }
+    m_bleDev.clear();
+    m_bleWrite.clear();
+    m_bleNotify.clear();
+    m_bleConnecting = m_bleDiscovering = false;
     m_state = Idle;
     m_pending.clear();
     m_buf.clear();
@@ -230,7 +353,175 @@ bool Obd::writeRaw(const QByteArray &b)
 {
     if (m_tcp) return m_tcp->write(b) == b.size();
     if (m_fd >= 0) return ::write(m_fd, b.constData(), size_t(b.size())) == b.size();
+    if (!m_bleWrite.isEmpty()) {
+        if (m_bleRawLogged < 40) {
+            ++m_bleRawLogged;
+            emit log(QStringLiteral("OBD BLE → %1").arg(printable(b)));
+        }
+        QVariantMap opts;
+        opts.insert(QStringLiteral("type"), m_bleWriteCmd ? QStringLiteral("command") : QStringLiteral("request"));
+        for (int i = 0; i < b.size(); i += 20) // the smallest BLE packet: 20 bytes payload
+            bleCall(m_bleWrite, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("WriteValue"),
+                    QVariantList() << b.mid(i, 20) << opts);
+        return true;
+    }
     return false;
+}
+
+// One step of the BLE connect: find the adapter (scan if needed), connect,
+// wait for its services, pick the data characteristics, switch on notify.
+void Obd::bleStep()
+{
+    if (m_mode != Ble || m_state != Connecting) { m_bleTimer.stop(); return; }
+    ++m_bleTries;
+    QString err;
+    const Objects o = managedObjects(&err);
+    if (o.isEmpty()) { disconnectNow(QStringLiteral("kein Bluetooth (%1)").arg(err)); return; }
+    const QString devIf = QStringLiteral("org.bluez.Device1");
+    if (m_bleDev.isEmpty()) {
+        static const QRegExp kObdName(QStringLiteral("OBD|ELM|AD20|XTOOL|VLINK|V-LINK|VGATE|ICAR|KONNWEI|VEEPEAK|CARISTA|SCAN|LELINK|KIWI"),
+                                      Qt::CaseInsensitive);
+        for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
+            if (!it.value().contains(devIf)) continue;
+            const QVariantMap d = it.value().value(devIf);
+            const QString addr = d.value(QStringLiteral("Address")).toString();
+            const QString name = d.value(QStringLiteral("Name")).toString();
+            const bool match = m_target.isEmpty() ? kObdName.indexIn(name) >= 0
+                                                  : addr.compare(m_target.left(17), Qt::CaseInsensitive) == 0;
+            if (!match) continue;
+            m_bleDev = it.key();
+            emit log(QStringLiteral("OBD: BLE-Adapter gefunden: %1").arg(name.isEmpty() ? QStringLiteral("(ohne Namen)") : name.left(30)));
+            bleBus().connect(QLatin1String(kBluez), m_bleDev, QStringLiteral("org.freedesktop.DBus.Properties"),
+                             QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
+            break;
+        }
+        if (m_bleDev.isEmpty()) {
+            if (!m_bleDiscovering) {
+                for (auto it = o.constBegin(); it != o.constEnd(); ++it)
+                    if (it.value().contains(QStringLiteral("org.bluez.Adapter1"))) {
+                        if (!it.value().value(QStringLiteral("org.bluez.Adapter1")).value(QStringLiteral("Powered")).toBool()) {
+                            disconnectNow(QStringLiteral("Bluetooth ist aus"));
+                            return;
+                        }
+                        QVariantMap filter;
+                        filter.insert(QStringLiteral("Transport"), QStringLiteral("le"));
+                        bleCall(it.key(), QStringLiteral("org.bluez.Adapter1"), QStringLiteral("SetDiscoveryFilter"), QVariantList() << filter);
+                        bleCall(it.key(), QStringLiteral("org.bluez.Adapter1"), QStringLiteral("StartDiscovery"));
+                        m_bleDiscovering = true;
+                        emit log(QStringLiteral("OBD: suche BLE-Adapter …"));
+                        break;
+                    }
+                if (!m_bleDiscovering) { disconnectNow(QStringLiteral("kein Bluetooth-Gerät im Telefon")); return; }
+            }
+            if (m_bleTries > 30) disconnectNow(QStringLiteral("BLE-Adapter nicht gefunden – steckt er, Zündung an?"));
+            return;
+        }
+    }
+    if (m_bleDiscovering) {
+        for (auto it = o.constBegin(); it != o.constEnd(); ++it)
+            if (it.value().contains(QStringLiteral("org.bluez.Adapter1")))
+                bleCall(it.key(), QStringLiteral("org.bluez.Adapter1"), QStringLiteral("StopDiscovery"));
+        m_bleDiscovering = false;
+    }
+    const QVariantMap dev = o.value(m_bleDev).value(devIf);
+    if (dev.isEmpty()) { disconnectNow(QStringLiteral("BLE-Adapter verschwunden")); return; }
+    if (!dev.value(QStringLiteral("Connected")).toBool()) {
+        if (!m_bleConnecting) {
+            m_bleConnecting = true;
+            bleCall(m_bleDev, devIf, QStringLiteral("Connect"));
+        }
+        if (m_bleTries > 45) disconnectNow(QStringLiteral("BLE-Verbindung klappt nicht"));
+        return;
+    }
+    if (!dev.value(QStringLiteral("ServicesResolved")).toBool()) {
+        if (m_bleTries > 50) disconnectNow(QStringLiteral("BLE-Adapter zeigt keine Dienste"));
+        return;
+    }
+    // services and characteristics of this device
+    struct Ch { QString path, uuid, service; QStringList flags; };
+    QVector<Ch> chars;
+    QHash<QString, QString> serviceUuid; // service path -> uuid
+    const QString prefix = m_bleDev + QLatin1Char('/');
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
+        if (!it.key().startsWith(prefix)) continue;
+        if (it.value().contains(QStringLiteral("org.bluez.GattService1")))
+            serviceUuid.insert(it.key(), shortUuid(it.value().value(QStringLiteral("org.bluez.GattService1")).value(QStringLiteral("UUID")).toString()));
+        if (it.value().contains(QStringLiteral("org.bluez.GattCharacteristic1"))) {
+            const QVariantMap c = it.value().value(QStringLiteral("org.bluez.GattCharacteristic1"));
+            chars.append(Ch{it.key(), shortUuid(c.value(QStringLiteral("UUID")).toString()),
+                            c.value(QStringLiteral("Service")).value<QDBusObjectPath>().path(), flagsOf(c)});
+        }
+    }
+    if (!m_bleListed) { // test mode: show what the adapter offers (once per run)
+        m_bleListed = true;
+        for (const Ch &c : chars)
+            emit log(QStringLiteral("OBD BLE: Dienst %1, Merkmal %2 (%3)").arg(serviceUuid.value(c.service, QStringLiteral("?")), c.uuid, c.flags.join(QLatin1Char(','))));
+    }
+    auto canNotify = [](const Ch &c) { return c.flags.contains(QStringLiteral("notify")) || c.flags.contains(QStringLiteral("indicate")); };
+    auto canWrite = [](const Ch &c) { return c.flags.contains(QStringLiteral("write")) || c.flags.contains(QStringLiteral("write-without-response")); };
+    const Ch *wr = nullptr, *nt = nullptr;
+    // known ELM327 BLE layouts first: fff1/fff2, ffe1, 2af0/2af1, vLinker
+    static const char *const kPairs[][2] = {{"fff1", "fff2"}, {"ffe1", "ffe1"}, {"2af0", "2af1"}, {"ffe1", "ffe2"},
+                                            {"bef8d6c9-9c21-4c9e-b632-bd58c1009f9f", "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"}};
+    for (const auto &pr : kPairs) {
+        nt = wr = nullptr;
+        for (const Ch &c : chars) {
+            if (c.uuid == QLatin1String(pr[0]) && canNotify(c)) nt = &c;
+            if (c.uuid == QLatin1String(pr[1]) && canWrite(c)) wr = &c;
+        }
+        if (nt && wr) break;
+    }
+    if (!nt || !wr) { // else: a service with both, not the standard ones (GAP, device info, battery, ...)
+        nt = wr = nullptr;
+        for (auto sit = serviceUuid.constBegin(); sit != serviceUuid.constEnd() && !(nt && wr); ++sit) {
+            if (sit.value().size() == 4 && sit.value().startsWith(QLatin1String("18"))) continue;
+            const Ch *n = nullptr, *w = nullptr;
+            for (const Ch &c : chars) {
+                if (c.service != sit.key()) continue;
+                if (!n && canNotify(c)) n = &c;
+                if (!w && canWrite(c)) w = &c;
+            }
+            if (n && w) { nt = n; wr = w; }
+        }
+    }
+    if (!nt || !wr) { disconnectNow(QStringLiteral("BLE-Adapter ohne passenden Datenkanal (Liste im Protokoll)")); return; }
+    m_bleNotify = nt->path;
+    m_bleWrite = wr->path;
+    m_bleWriteCmd = !wr->flags.contains(QStringLiteral("write"));
+    emit log(QStringLiteral("OBD BLE: nehme Merkmal %1 zum Lesen, %2 zum Schreiben").arg(nt->uuid, wr->uuid));
+    bleBus().connect(QLatin1String(kBluez), m_bleNotify, QStringLiteral("org.freedesktop.DBus.Properties"),
+                     QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
+    bleCall(m_bleNotify, QStringLiteral("org.bluez.GattCharacteristic1"), QStringLiteral("StartNotify"));
+    m_bleTimer.stop();
+    QTimer::singleShot(500, this, &Obd::bleStartInit); // notify on before the first command
+}
+
+void Obd::bleStartInit()
+{
+    if (m_mode != Ble || m_state != Connecting || m_bleWrite.isEmpty()) return;
+    m_timeout.stop();
+    emit log(QStringLiteral("OBD: mit BLE-Adapter verbunden"));
+    m_state = Init;
+    m_initCmds = QStringList() << QStringLiteral("ATZ") << QStringLiteral("ATE0") << QStringLiteral("ATL0")
+                               << QStringLiteral("ATS0") << QStringLiteral("ATH0") << QStringLiteral("ATAT1")
+                               << QStringLiteral("ATSP0");
+    next();
+}
+
+void Obd::bleProps(const QString &iface, const QVariantMap &changed, const QStringList &)
+{
+    if (iface == QLatin1String("org.bluez.Device1")) {
+        if (changed.contains(QStringLiteral("Connected")) && !changed.value(QStringLiteral("Connected")).toBool() && m_state > Connecting)
+            disconnectNow(QStringLiteral("BLE-Adapter getrennt"));
+        return;
+    }
+    if (iface != QLatin1String("org.bluez.GattCharacteristic1") || !changed.contains(QStringLiteral("Value"))) return;
+    const QByteArray data = changed.value(QStringLiteral("Value")).toByteArray();
+    if (m_bleRawLogged < 40) { // test mode: the first answers raw, hex and text
+        ++m_bleRawLogged;
+        emit log(QStringLiteral("OBD BLE ← %1 | %2").arg(hexSpaced(data.left(32)), printable(data.left(32))));
+    }
+    onData(data);
 }
 
 void Obd::send(const QString &cmd)
@@ -308,6 +599,7 @@ void Obd::onAnswer(const QString &cmd, const QStringList &lines)
         for (int p : m_supported) known += pidInfo(p) ? 1 : 0;
         emit log(QStringLiteral("OBD: Auto liefert %1 Messwerte, davon %2 bekannt").arg(m_supported.size()).arg(known));
         m_state = Polling;
+        if (m_mode == Ble) m_bleRawLogged = 40; // it speaks ELM327: enough raw data in the log
         m_cycle = m_pos = 0;
         m_dtcAge.invalidate();
         m_dtcs.clear();

@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.73.0 – OBD2 über Bluetooth LE (Testmodus)**:
+- Neu unter Dienste → OBD2-Adapter: **„Bluetooth LE (Test)“**. Gedacht für Adapter, die auch mit dem iPhone gehen, z. B. XTOOL AD20 Pro oder vLinker BLE.
+- Nicht koppeln: SailAuto sucht den Adapter selbst, nach dem Namen oder nach der eingetragenen Adresse. Dann verbindet es sich und nimmt den Lese- und Schreibkanal.
+- Im Protokoll stehen alle Kanäle des Adapters und seine ersten Antworten, als Hex und als Text.
+- Versteht der Adapter ELM327-Befehle, kommen die Werte wie bei WLAN/Bluetooth. Sonst steht im Protokoll: „antwortet, aber nicht wie ein ELM327“.
+- Für Tests ohne Hardware: `tools/fake_bluez.py`.
+
 **0.72.0 – Fehlersuche im ganzen Code, OBD2 vorbereitet**: Den ganzen Code nach echten Fehlern durchsucht (24 Funde, alle behoben).
 - **Abstürze**:
   - „Neueste Folgen“ antippen, während Sailcast neu lädt

@@ -1,6 +1,6 @@
 # OBD2 in SailAuto – Stand und Plan
 
-## Stand (0.72.0, vorbereitet)
+## Stand (0.72.0 / 0.73.0)
 
 - Adapter: ELM327 (WLAN oder Bluetooth classic). Einstellung am Telefon unter **Dienste → OBD2-Adapter**.
   - WLAN: Adresse `192.168.0.10:35000` (Standard der meisten Adapter).
@@ -21,6 +21,37 @@
   ```
 
   Dazu in der App den Modus WLAN mit der Adresse `127.0.0.1:35000` wählen.
+
+## Bluetooth LE (0.73.0, Testmodus)
+
+Gedacht für Adapter, die auch mit dem iPhone gehen, z. B. **XTOOL AD20 Pro** oder vLinker/Vgate BLE.
+
+**Ablauf:**
+- SailAuto spricht über BlueZ per D-Bus, QtBluetooth ist nicht nötig. Den Adapter **nicht** in den Einstellungen koppeln.
+- Ohne eingetragene Adresse sucht SailAuto 30 s nach einem Gerät, dessen Name nach OBD-Adapter klingt (OBD, ELM, AD20, XTOOL, vLink, Vgate, …).
+- Für die Verbindung braucht SailAuto einen Notify-Kanal und einen Schreib-Kanal. Bekannte Belegungen:
+  - fff1/fff2
+  - ffe1
+  - 2af0/2af1
+  - vLinker
+
+  Bei anderen Adaptern nimmt SailAuto den ersten eigenen Dienst, der beide Kanäle hat.
+
+**Testmodus:**
+- Im Protokoll stehen alle Dienste und Merkmale des Adapters.
+- Dazu kommen die ersten 40 gesendeten Befehle und die Antworten, als Hex und als Text.
+- Antwortet der Adapter auf `ATZ` mit „ELM…“, läuft danach alles wie bei WLAN/Bluetooth.
+- Sonst steht im Protokoll: „antwortet, aber nicht wie ein ELM327“. Dann bitte das Protokoll schicken.
+
+**XTOOL AD20 Pro:** Gebaut für die eigene App „Advancer AD20“. Ob der Adapter auch ELM327-Befehle versteht, zeigt erst dieser Test.
+
+**Test ohne Hardware:**
+
+```bash
+dbus-run-session -- sh -c 'python3 tools/fake_bluez.py --layout elm & SAILAUTO_BLE_BUS=session harbour-sailauto'
+```
+
+Mit `--layout xtool` antwortet der Fake-Adapter in einem Binärprotokoll. Mit `--layout nochan` hat er keinen Datenkanal.
 
 ## Was der Touran über Standard-OBD2 liefert
 
