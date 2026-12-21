@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.77.0 – Protokoll vom 21.12. 13:59: Senderwahl aus der Senderliste**:
+- **Autoradio**: Ein Sender aus der Senderliste des Autos ließ sich nicht wählen. Das Auto lehnte jeden Befehl mit „invalidParameter“ ab.
+  - Vermutete Ursache: Das Auto will bei Radio_TuneStation und Radio_TuneFrequency alle Werte aus seiner Beschreibung, in derselben Reihenfolge. Unbekannte Werte müssen als „keine Daten“ mitkommen. SailAuto schickte nur Frequenz, PI-Code, Band und Name.
+  - Jetzt merkt sich SailAuto die Beschreibung, die das Auto zu jedem Befehl liefert, und füllt fehlende Werte als „keine Daten“ auf.
+  - Die Werte aus der Senderliste gehen 1:1 zurück, so wie das Auto sie geschickt hat (z. B. Frequenz „9.12E+7“).
+  - Lehnt das Auto trotzdem ab, versucht SailAuto der Reihe nach 4 Varianten (Station mit Listenwerten, Station mit Frequenz in Hz, Frequenz allein, Frequenz mit Anzeige „91.2“). Im Protokoll steht dann „Senderwahl klappt mit Variante N“. Diese Variante kommt beim nächsten Mal zuerst.
+- Der Testsimulator verhält sich jetzt wie das Auto: Er lehnt Befehle mit fehlenden Werten ab.
+
 **0.76.0 – Protokoll vom 21.12. 13:11: Internet nach WLAN-Wechsel, ExLAP, OBD-Kanäle**:
 - **Internet im Auto**: Tanken, Tempolimit und Blitzer liefen 30 s in die Zeitgrenze („abgebrochen“), als das Telefon beim Wegfahren das Heim-WLAN verlor.
   - Ursache: Die offen gehaltenen Verbindungen hingen am toten WLAN.

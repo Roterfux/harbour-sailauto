@@ -57,7 +57,7 @@ public:
                       QString source;       // System_activeSource ("radio", ...), "" unknown
                       bool traffic = false; }; // traffic announcement running (Radio_TA)
     // Stations the car can receive (Radio_FMStations): RDS name, Hz, PI code
-    struct FmStation { QString name; qint64 freq = 0; int pi = 0; };
+    struct FmStation { QString name; qint64 freq = 0; int pi = 0; QHash<QString, QString> raw; }; // raw: list values as sent (escaped)
     QVector<FmStation> fmStations() const { return m_fm; }
     // Tune one of fmStations(): Radio_TuneStation, if refused Radio_TuneFrequency
     bool tuneStation(const FmStation &st);
@@ -141,7 +141,15 @@ private:
     QElapsedTimer m_radioStationSince, m_radioSongStart; // song start: only when seen (station on for a while)
     bool m_radioSongStartKnown = false;
     void radioSongChanged(const QString &oldArtist, const QString &oldTitle); // last texts that were neither station nor 'Artist - Title'
-    FmStation m_tuneFallback;   // Radio_TuneStation sent: retry as TuneFrequency if refused
+    // Radio_Tune*: the car wants every In value, missing ones as state="nodata". Several ways
+    // to say it are tried in turn until the car takes one; that one goes first next time
+    struct TuneTry { int variant; QString url, params; };
+    QVector<TuneTry> m_tuneTries;
+    QString m_tuneCurUrl, m_tuneCurParams;
+    int m_tuneCur = 0, m_tuneGood = 0;
+    QHash<QString, QVector<QPair<QString, QString>>> m_inParams; // command -> its In values (tag, name) in order
+    QString callXml(const QString &url, const QHash<QString, QString> &vals) const;
+    void parseFunctions(const QString &xml);
     static QString stationKey(const QString &name); // upper case letters/digits, Ö -> OE
     int fmMatch(const QString &text) const;         // index in m_fm whose name is in text, -1
     QSet<QString> m_seenUrls;

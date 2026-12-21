@@ -124,6 +124,10 @@ void Exlap::attach(aap::Session *session)
     m_nightDesign = -1;
     m_callQueue.clear();
     m_callParams.clear();
+    m_tuneTries.clear();
+    m_tuneCurUrl.clear();
+    m_tuneCurParams.clear();
+    m_inParams.clear();
     m_subQueue.clear();
     m_subPending.clear();
     m_subSentAt.clear();
@@ -389,17 +393,31 @@ void Exlap::feed(int idx, const QString &innerRaw)
                 m_callQueue.prepend(qMakePair(QLatin1Char('!') + sent.first, sent.second)); // once more, a bit later
                 m_callTimer.start(500);
             }
-            if (url == QLatin1String("Radio_TuneStation") && !again) { // a resend keeps its fallback for its own answer
-                const FmStation f = m_tuneFallback;
-                m_tuneFallback = FmStation();
-                if (!ok && f.freq > 0 && canCall(QStringLiteral("Radio_TuneFrequency")))
-                    call(QStringLiteral("Radio_TuneFrequency"),
-                         QStringLiteral("<Abs name=\"Frequency\" val=\"%1\"/><Enm name=\"Band\" val=\"FM\"/>").arg(f.freq));
+            if (url.startsWith(QLatin1String("Radio_Tune")) && !again && url == m_tuneCurUrl && sent.second == m_tuneCurParams) {
+                m_tuneCurUrl.clear();
+                m_tuneCurParams.clear();
+                if (ok) {
+                    m_tuneTries.clear();
+                    if (m_tuneGood != m_tuneCur) {
+                        m_tuneGood = m_tuneCur;
+                        emit log(QStringLiteral("ExLAP: Senderwahl klappt mit Variante %1").arg(m_tuneCur));
+                    }
+                } else if (!m_tuneTries.isEmpty()) {
+                    const TuneTry t = m_tuneTries.takeFirst();
+                    m_tuneCur = t.variant;
+                    m_tuneCurUrl = t.url;
+                    m_tuneCurParams = t.params;
+                    emit log(QStringLiteral("ExLAP: versuche Senderwahl Variante %1").arg(t.variant));
+                    call(t.url, t.params);
+                } else {
+                    emit log(QStringLiteral("ExLAP: Auto lehnt alle Varianten der Senderwahl ab"));
+                }
             }
             if (inner.contains(QLatin1String("<Dat "))) handleDat(inner);
             return;
         }
     }
+    if (inner.contains(QLatin1String("<Function "))) parseFunctions(inner);
     if (inner.contains(QLatin1String("<Dat "))) { handleDat(inner); return; }
     if (s.st == Caps && !m_capsLogged) {
         m_capsLogged = true;
@@ -676,19 +694,92 @@ bool Exlap::sendCall(const QString &url, const QString &params, bool resent)
     return true;
 }
 
+// Interface answer: remember the In values of each command, in their order
+void Exlap::parseFunctions(const QString &xml)
+{
+    static const QRegularExpression fn(QStringLiteral("<Function url=\"([^\"]+)\">(.*?)</Function>"), QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression inRe(QStringLiteral("<In>(.*?)</In>"), QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression par(QStringLiteral("<(Absolute|Relative|Activity|Enumeration|Text)\\b[^>]*\\bname=\"([^\"]+)\""));
+    auto fi = fn.globalMatch(xml);
+    while (fi.hasNext()) {
+        const QRegularExpressionMatch f = fi.next();
+        const QString in = inRe.match(f.captured(2)).captured(1);
+        QVector<QPair<QString, QString>> list;
+        auto pi = par.globalMatch(in);
+        while (pi.hasNext()) {
+            const QRegularExpressionMatch m = pi.next();
+            const QString t = m.captured(1);
+            const QString tag = t == QLatin1String("Absolute") ? QStringLiteral("Abs") : t == QLatin1String("Relative") ? QStringLiteral("Rel")
+                              : t == QLatin1String("Activity") ? QStringLiteral("Act") : t == QLatin1String("Enumeration") ? QStringLiteral("Enm")
+                              : QStringLiteral("Txt");
+            list.append(qMakePair(tag, m.captured(2)));
+        }
+        m_inParams.insert(f.captured(1), list);
+    }
+}
+
+// every In value of the command in its order; the ones not in vals (already escaped) as "no data"
+QString Exlap::callXml(const QString &url, const QHash<QString, QString> &vals) const
+{
+    QVector<QPair<QString, QString>> in = m_inParams.value(url);
+    if (in.isEmpty() && url == QLatin1String("Radio_TuneStation")) // as the Touran describes it
+        in = {qMakePair(QStringLiteral("Abs"), QStringLiteral("Frequency")), qMakePair(QStringLiteral("Abs"), QStringLiteral("PICode")),
+              qMakePair(QStringLiteral("Abs"), QStringLiteral("ServiceId")), qMakePair(QStringLiteral("Abs"), QStringLiteral("EnsembleId")),
+              qMakePair(QStringLiteral("Abs"), QStringLiteral("ExtendedCountryCode")), qMakePair(QStringLiteral("Abs"), QStringLiteral("ServiceComponentId")),
+              qMakePair(QStringLiteral("Enm"), QStringLiteral("Band")), qMakePair(QStringLiteral("Txt"), QStringLiteral("Name")),
+              qMakePair(QStringLiteral("Txt"), QStringLiteral("ShortName"))};
+    else if (in.isEmpty() && url == QLatin1String("Radio_TuneFrequency"))
+        in = {qMakePair(QStringLiteral("Abs"), QStringLiteral("Frequency")), qMakePair(QStringLiteral("Enm"), QStringLiteral("Band")),
+              qMakePair(QStringLiteral("Txt"), QStringLiteral("FrequencyLabel"))};
+    QString p;
+    for (const auto &e : in) {
+        const auto v = vals.constFind(e.second);
+        p += v == vals.constEnd() ? QStringLiteral("<%1 name=\"%2\" state=\"nodata\"/>").arg(e.first, e.second)
+                                  : QStringLiteral("<%1 name=\"%2\" val=\"%3\"/>").arg(e.first, e.second, v.value());
+    }
+    return p;
+}
+
 bool Exlap::tuneStation(const FmStation &st)
 {
     if (st.freq <= 0) return false;
+    const QString ts = QStringLiteral("Radio_TuneStation"), tf = QStringLiteral("Radio_TuneFrequency");
+    const QString hz = QString::number(st.freq);
+    QVector<TuneTry> tries;
+    if (canCall(ts)) {
+        QHash<QString, QString> v = st.raw; // 1: the list values copied as they came
+        v.insert(QStringLiteral("Band"), v.value(QStringLiteral("Band_Type"), QStringLiteral("FM")));
+        if (!v.contains(QStringLiteral("Frequency"))) v.insert(QStringLiteral("Frequency"), hz);
+        if (!v.contains(QStringLiteral("Name")) && !st.name.isEmpty()) v.insert(QStringLiteral("Name"), esc(st.name));
+        tries.append({1, ts, callXml(ts, v)});
+        QHash<QString, QString> w; // 2: Hz as whole number, only what we know
+        w.insert(QStringLiteral("Frequency"), hz);
+        if (st.pi > 0) w.insert(QStringLiteral("PICode"), QString::number(st.pi));
+        w.insert(QStringLiteral("Band"), QStringLiteral("FM"));
+        if (!st.name.isEmpty()) w.insert(QStringLiteral("Name"), esc(st.name));
+        const QString x = callXml(ts, w);
+        if (x != tries.last().params) tries.append({2, ts, x});
+    }
+    if (canCall(tf)) {
+        QHash<QString, QString> w; // 3: just the frequency; 4: with its label ("91.2")
+        w.insert(QStringLiteral("Frequency"), hz);
+        w.insert(QStringLiteral("Band"), QStringLiteral("FM"));
+        tries.append({3, tf, callXml(tf, w)});
+        w.insert(QStringLiteral("FrequencyLabel"), QString::number(st.freq / 1e6, 'f', 1));
+        tries.append({4, tf, callXml(tf, w)});
+    }
+    for (int i = 1; i < tries.size(); ++i)
+        if (tries[i].variant == m_tuneGood) { tries.prepend(tries.takeAt(i)); break; }
     bool sent = false;
-    if (canCall(QStringLiteral("Radio_TuneStation"))) {
-        QString p = QStringLiteral("<Abs name=\"Frequency\" val=\"%1\"/>").arg(st.freq);
-        if (st.pi > 0) p += QStringLiteral("<Abs name=\"PICode\" val=\"%1\"/>").arg(st.pi);
-        p += QStringLiteral("<Enm name=\"Band\" val=\"FM\"/><Txt name=\"Name\" val=\"%1\"/>").arg(esc(st.name));
-        sent = call(QStringLiteral("Radio_TuneStation"), p);
-        if (sent) m_tuneFallback = st;
-    } else if (canCall(QStringLiteral("Radio_TuneFrequency"))) {
-        sent = call(QStringLiteral("Radio_TuneFrequency"),
-                    QStringLiteral("<Abs name=\"Frequency\" val=\"%1\"/><Enm name=\"Band\" val=\"FM\"/>").arg(st.freq));
+    if (!tries.isEmpty()) {
+        const TuneTry t = tries.takeFirst();
+        sent = call(t.url, t.params);
+        if (sent) {
+            m_tuneTries = tries;
+            m_tuneCur = t.variant;
+            m_tuneCurUrl = t.url;
+            m_tuneCurParams = t.params;
+        }
     }
     if (sent) { // show the list name until the radio text names the station
         m_radio.station = st.name.trimmed();
@@ -807,6 +898,7 @@ void Exlap::handleDat(const QString &xml)
         static const QRegularExpression fRe(QStringLiteral("name=\"Frequency\" val=\"([^\"]+)\""));
         static const QRegularExpression pRe(QStringLiteral("name=\"PICode\" val=\"(\\d+)\""));
         static const QRegularExpression nRe(QStringLiteral("<Txt name=\"Name\" val=\"([^\"]*)\""));
+        static const QRegularExpression rawRe(QStringLiteral("<(Abs|Rel|Act|Enm|Txt) name=\"([^\"]+)\" val=\"([^\"]*)\""));
         auto ei = el.globalMatch(xml);
         while (ei.hasNext()) {
             const QString e = ei.next().captured(1);
@@ -814,6 +906,11 @@ void Exlap::handleDat(const QString &xml)
             st.freq = qRound64(fRe.match(e).captured(1).toDouble());
             st.pi = pRe.match(e).captured(1).toInt();
             st.name = nRe.match(e).captured(1);
+            auto ri = rawRe.globalMatch(e);
+            while (ri.hasNext()) {
+                const QRegularExpressionMatch r = ri.next();
+                st.raw.insert(r.captured(2), r.captured(3));
+            }
             st.name.replace(QLatin1String("&apos;"), QLatin1String("'")).replace(QLatin1String("&quot;"), QLatin1String("\""))
                 .replace(QLatin1String("&lt;"), QLatin1String("<")).replace(QLatin1String("&gt;"), QLatin1String(">"))
                 .replace(QLatin1String("&amp;"), QLatin1String("&"));

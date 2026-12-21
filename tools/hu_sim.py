@@ -411,6 +411,13 @@ class HeadUnit:
     EXLAP_FM = [("OE 3", 89200000, 41763), ("ANTENNE", 99100000, 43331), ("FM4", 101700000, 41796), ("RADIO-ST", 95400000, 41730),
                 ("'Servus", 89600000, 41952), ("AKTUAL", 104800000, 37916), ("kronehit", 107500000, 41985), ("OE 1", 91200000, 41761)]
 
+    # In values like the Touran describes them; a call must carry all of them (state="nodata" when unknown)
+    EXLAP_IN = {"Radio_TuneStation": [("Absolute", "Frequency"), ("Absolute", "PICode"), ("Absolute", "ServiceId"),
+                                      ("Absolute", "EnsembleId"), ("Absolute", "ExtendedCountryCode"),
+                                      ("Absolute", "ServiceComponentId"), ("Enumeration", "Band"), ("Text", "Name"),
+                                      ("Text", "ShortName")],
+                "Radio_TuneFrequency": [("Absolute", "Frequency"), ("Enumeration", "Band"), ("Text", "FrequencyLabel")]}
+
     def exlap_fm(self, sid):
         elems = "".join('<Elem><Abs name="Frequency" val="%.4gE+7"/><Abs name="PICode" val="%d"/><Abs name="ServiceId" state="nodata"/>'
                         '<Act name="RDS" val="true"/><Enm name="Band_Type" val="FM"/><Txt name="Name" val="%s"/>'
@@ -579,7 +586,10 @@ class HeadUnit:
                 self.exlap_fm(sid)
         elif body.startswith("<Interface"):
             url = re.search(r'url="([^"]+)"', body).group(1)
-            rsp('<Function url="%s"><In/><Out/></Function>' % url)
+            ins = self.EXLAP_IN.get(url, [])
+            body_in = "".join('<%s name="%s"%s>' % (t, n, "><Member id=\"FM\"/></Enumeration" if t == "Enumeration" else "/")
+                              for t, n in ins)
+            rsp('<Function url="%s">%s<Out/></Function>' % (url, "<In>%s</In>" % body_in if ins else "<In/>"))
         elif body.startswith("<Call"):
             url = re.search(r'url="([^"]+)"', body).group(1)
             self.log("exlap call", url)
@@ -594,6 +604,19 @@ class HeadUnit:
                 rsp(status="error", msg="request_too_fast")
                 return
             self.ex_last_call = now
+            ins = self.EXLAP_IN.get(url)
+            if ins:
+                got = re.findall(r'<(\w+) name="([^"]+)"', body)
+                want = [({"Absolute": "Abs", "Enumeration": "Enm", "Text": "Txt"}[t], n) for t, n in ins]
+                rej = getattr(self, "ex_tune_reject", self.args.exlap_tune_reject)
+                if url.startswith("Radio_Tune") and rej > 0:
+                    self.ex_tune_reject = rej - 1
+                    got = None  # pretend the car wants it said differently
+                if got != want:
+                    self.log("exlap call params", url, "do not match the interface")
+                    self.ex_bad_params = getattr(self, "ex_bad_params", 0) + 1
+                    rsp(status="invalidParameter")
+                    return
             rsp()
             if url == "Radio_ActivateBand":
                 self.log("exlap band", "FM" if '<Enm name="Band" val="FM"/>' in body else "NO BAND")
@@ -607,8 +630,8 @@ class HeadUnit:
                         self.exlap_volume(s2)
                 return
             if url in ("Radio_TuneStation", "Radio_TuneFrequency"):
-                m = re.search(r'<Abs name="Frequency" val="(\d+)"/>', body)
-                hz = int(m.group(1)) if m else 0
+                m = re.search(r'<Abs name="Frequency" val="([^"]+)"/>', body)
+                hz = int(round(float(m.group(1)))) if m else 0
                 idx = [i for i, (n, f, pi) in enumerate(self.EXLAP_FM) if f == hz]
                 self.log("exlap tune", url, hz, "band FM" if '<Enm name="Band" val="FM"/>' in body else "NO BAND")
                 if not idx:
@@ -684,6 +707,8 @@ def main():
     ap.add_argument("--ping", type=float, default=2.0, help="ping interval (OpenAuto: 5 s)")
     ap.add_argument("--night", action="store_true")
     ap.add_argument("--restricted", action="store_true", help="driving status 'driving' (restrictions 25) instead of parked")
+    ap.add_argument("--exlap-tune-reject", type=int, default=0,
+                    help="refuse the first N Radio_Tune* calls (invalidParameter), to test the other variants")
     ap.add_argument("--exlap-drop", type=int, default=0,
                     help="no answer to a subscribe when more than N arrived within 100 ms (the car drops bursts)")
     ap.add_argument("--exlap-touran", action="store_true",
