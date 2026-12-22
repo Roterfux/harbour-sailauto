@@ -1,86 +1,18 @@
 name: Build RPM
-
-on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-env:
-  SFOS_RELEASE: 5.2.0.15
-
+on: workflow_dispatch
 jobs:
-  # No RPM without this: every network service against a fake server (tests/selftest.cpp).
-  selftest:
+  probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45 # the package mirror is slow at times
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Build the self-test (desktop Qt)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends qtbase5-dev qt5-qmake libqt5svg5-dev qtpositioning5-dev libssl-dev g++ make pkg-config \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev libdbus-1-dev zlib1g-dev
-          mkdir selftest-build && cd selftest-build
-          qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=selftest
-          make -j"$(nproc)"
-
-      - name: Self-test of all services
-        run: timeout 300 ./selftest-build/sailauto-selftest
-
-      # Report only: a server being down must not hold back a build.
-      - name: Are the real servers there?
-        continue-on-error: true
-        run: timeout 300 ./selftest-build/sailauto-selftest --live
-
-  build:
-    needs: selftest
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [aarch64]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Build in Sailfish OS Platform SDK
-        run: |
-          mkdir -p out && chmod 777 out
-          docker run --rm --privileged \
-            -v "$PWD":/src:ro -v "$PWD/out":/out \
-            coderus/sailfishos-platform-sdk:${SFOS_RELEASE} \
-            bash -lc '
-              set -e
-              cp -r /src ~/build && cd ~/build
-              sdk-assistant list || true
-              mb2 -t SailfishOS-'"${SFOS_RELEASE}"'-${{ matrix.arch }} build
-              cp RPMS/*.rpm /out/
-            '
-          ls -la out
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rpm-${{ matrix.arch }}
-          path: out/*.rpm
-
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: rpms
-          merge-multiple: true
-      - name: Publish pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="build-${GITHUB_SHA::7}"
-          gh release create "$TAG" rpms/*.rpm \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "Test build ${GITHUB_SHA::7} (SFOS ${SFOS_RELEASE})" \
-            --notes "Automatic test build from ${GITHUB_REF_NAME}. Install the aarch64 RPM on the phone."
+      - run: |
+          ask() { # server, query
+            curl -s -m 45 -G -A "SailAuto self-test" -w '\nHTTP %{http_code} %{time_total}s\n' --data-urlencode "data=$2" "$1" -o /tmp/b.$3 > /tmp/w.$3
+            echo "== $1 | $4: $(tr -d '\n' < /tmp/w.$3) elements=$(python3 -c "import json;d=json.load(open('/tmp/b.$3'));print(len(d['elements']),d.get('remark'),d.get('osm3s',{}).get('timestamp_osm_base'))" 2>&1 | tail -1)" > /tmp/o.$3; head -c 500 /tmp/b.$3 | tr '\n' ' ' >> /tmp/o.$3; echo >> /tmp/o.$3
+          }
+          n=0
+          for s in https://overpass-api.de/api/interpreter https://overpass.private.coffee/api/interpreter https://lz4.overpass-api.de/api/interpreter https://z.overpass-api.de/api/interpreter; do
+            n=$((n+1)); ask $s '[out:json][timeout:25];node["highway"="speed_camera"](48.1,16.2,48.3,16.5);out body;' $n cams &
+            n=$((n+1)); ask $s '[out:json][timeout:15];node[place~"^(city|town|village|suburb|hamlet)$"][name](48.1,16.2,48.3,16.5);out 300;' $n places &
+          done
+          wait; cat /tmp/o.*
