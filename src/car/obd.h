@@ -114,6 +114,8 @@ private:
     int m_noData = 0;
     bool m_gotBytes = false;   // anything at all from the adapter since start()
     int m_silentRounds = 0;    // BLE rounds without a single byte
+    QString m_bleName, m_silentName; // adapter in use / adapter that gave up (kept until the app restarts)
+    bool m_silentLogged = false;
     QElapsedTimer m_dtcAge;
     QVariantMap m_values;
     QStringList m_dtcs;

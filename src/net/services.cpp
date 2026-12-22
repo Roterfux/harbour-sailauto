@@ -1,5 +1,9 @@
 #include "services.h"
 
+#include <QElapsedTimer>
+#include <QHostInfo>
+#include <QTcpSocket>
+#include <QTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkConfigurationManager>
 #include <QNetworkReply>
@@ -166,6 +170,67 @@ void networkChanged()
         if (!l[i]) { l.removeAt(i); continue; }
         l[i]->clearAccessCache();
     }
+}
+
+void diagnose(const QString &host, QObject *context, std::function<void(const QString &)> report)
+{
+    static QElapsedTimer last;
+    if (last.isValid() && last.elapsed() < 4 * 60 * 1000) return;
+    last.start();
+    QNetworkConfigurationManager mgr;
+    int active = 0;
+    QStringList bearers;
+    for (const QNetworkConfiguration &c : mgr.allConfigurations(QNetworkConfiguration::Active))
+        if (c.type() == QNetworkConfiguration::InternetAccessPoint || c.type() == QNetworkConfiguration::ServiceNetwork) {
+            ++active;
+            bearers << c.bearerTypeName();
+        }
+    const QString head = QStringLiteral("Netz-Diagnose: %1, aktive Zugänge %2 (%3)")
+                             .arg(mgr.isOnline() ? QStringLiteral("online") : QStringLiteral("offline"))
+                             .arg(active).arg(bearers.isEmpty() ? QStringLiteral("-") : bearers.join(QLatin1Char('/')));
+    auto *clock = new QElapsedTimer;
+    clock->start();
+    QHostInfo::lookupHost(host, context, [=](const QHostInfo &info) {
+        const qint64 dns = clock->elapsed();
+        if (info.error() != QHostInfo::NoError || info.addresses().isEmpty()) {
+            report(head + QStringLiteral(", Namensauflösung %1 nach %2 ms fehlgeschlagen (%3)").arg(host).arg(dns).arg(info.errorString().left(40)));
+            delete clock;
+            return;
+        }
+        int v4 = 0, v6 = 0;
+        for (const QHostAddress &a : info.addresses()) (a.protocol() == QAbstractSocket::IPv6Protocol ? v6 : v4)++;
+        const QHostAddress first = info.addresses().first();
+        auto *sock = new QTcpSocket(context);
+        auto *t = new QTimer(sock);
+        t->setSingleShot(true);
+        const QString dnsText = QStringLiteral("%1 in %2 ms gefunden (%3× IPv4, %4× IPv6)").arg(host).arg(dns).arg(v4).arg(v6);
+        QObject::connect(sock, &QTcpSocket::connected, sock, [=]() {
+            if (!sock->property("done").isNull()) return;
+            sock->setProperty("done", true);
+            report(head + QStringLiteral(", ") + dnsText + QStringLiteral(", TCP-Verbindung in %1 ms").arg(clock->elapsed() - dns));
+            delete clock;
+            sock->deleteLater();
+        });
+        QObject::connect(sock, static_cast<void (QAbstractSocket::*)(QAbstractSocket::SocketError)>(&QAbstractSocket::error), sock,
+                         [=]() {
+            if (!sock->property("done").isNull()) return;
+            sock->setProperty("done", true);
+            report(head + QStringLiteral(", ") + dnsText + QStringLiteral(", TCP-Verbindung nach %1 ms fehlgeschlagen (%2)")
+                              .arg(clock->elapsed() - dns).arg(sock->errorString().left(40)));
+            delete clock;
+            sock->deleteLater();
+        });
+        QObject::connect(t, &QTimer::timeout, sock, [=]() {
+            if (!sock->property("done").isNull()) return;
+            sock->setProperty("done", true);
+            report(head + QStringLiteral(", ") + dnsText + QStringLiteral(", TCP-Verbindung: keine Antwort in 8 s (Daten kommen nicht durch)"));
+            delete clock;
+            sock->abort();
+            sock->deleteLater();
+        });
+        t->start(8000);
+        sock->connectToHost(first, 443);
+    });
 }
 
 QNetworkAccessManager *newNet(QObject *parent)

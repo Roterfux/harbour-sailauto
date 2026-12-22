@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.81.0 – Protokoll vom 22.12. 07:36: Netz-Diagnose, stummer OBD-Adapter**:
+- **Wetter und Blitzer**: Unterwegs kam trotz 4G oft keine Antwort („abgebrochen“). Die Ursache ist noch unbekannt.
+  - Scheitert das Wetter, steht jetzt eine „Netz-Diagnose“ im Protokoll: online oder offline, Art des Zugangs, wie lange die Namensauflösung und die TCP-Verbindung zum Wetterserver dauern. Höchstens alle 4 Minuten. Namen von Netzen stehen nicht darin.
+  - „HTTP 502“ bei den Blitzern kommt vom Server.
+- **OBD**: Hat ein Adapter in drei Runden kein einziges Byte geschickt, wird er nicht bei jeder Fahrt neu versucht. Er wird übersprungen, bis SailAuto neu startet. Ein Adapter mit anderem Namen wird sofort versucht.
+
 **0.80.0 – Looks für die Anzeige im Auto**:
 - **Looks**: Unter Ziele & Anzeige gibt es „Look“, auch in den Einstellungen im Auto. Jeder Look hat eine helle und eine dunkle Variante. Wann hell oder dunkel gilt, bleibt wie bisher („Aussehen“).
   - **Standard**: die bisherigen Farben.

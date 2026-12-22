@@ -157,6 +157,7 @@ void WeatherClient::fetch()
                 m_net = Services::newNet(this);
             }
             m_retry.start();
+            Services::diagnose(QStringLiteral("api.open-meteo.com"), this, [this](const QString &t) { emit log(t); });
             return;
         }
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();

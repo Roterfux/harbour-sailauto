@@ -9,6 +9,10 @@ class QObject;
 
 // Which outside servers SailAuto may talk to. Every service has a mode the
 // user picks on the "Dienste" page; "Nur offline" turns all internet off.
+#include <functional>
+#include <QString>
+class QObject;
+
 namespace Services {
 
 enum Kind { Routing, Search, Places, Map, Labels, Weather, Radio, Traffic, Fuel, Terrain, Warnings, Video, SpeedCams, RestAreas, Covers, RadioNow, Count };
@@ -44,5 +48,9 @@ QString errorText(QNetworkReply *r);
 QNetworkAccessManager *newNet(QObject *parent);
 // Throw away the kept-open connections of all managers (network changed)
 void networkChanged();
+// After a time-out: what the network does right now (online state, name lookup, TCP connect to port 443
+// of the host, in ms). The answer goes to the callback once; at most once per 4 minutes.
+// Only public host names and times are reported, no names of networks.
+void diagnose(const QString &host, QObject *context, std::function<void(const QString &)> report);
 
 } // namespace Services

@@ -204,6 +204,7 @@ void Obd::start(Mode mode, const QString &target)
     m_target = target.trimmed();
     m_gotBytes = false;
     m_silentRounds = 0;
+    m_silentLogged = false;
     if (m_mode == Off || (m_target.isEmpty() && m_mode != Ble)) { setStatus(QStringLiteral("aus")); return; }
     connectNow();
 }
@@ -361,8 +362,9 @@ void Obd::disconnectNow(const QString &why)
     // 30 s only keeps the phone's Bluetooth busy (the car's audio runs over it as well)
     if (m_mode == Ble && !m_gotBytes && why == QLatin1String("keine Antwort mehr") && ++m_silentRounds >= 3) {
         emit log(QStringLiteral("OBD: Adapter schickt nach 3 Versuchen kein einziges Byte – spricht vermutlich kein ELM327 "
-                                "(eigenes Protokoll des Herstellers). OBD pausiert bis zur nächsten Fahrt."));
+                                "(eigenes Protokoll des Herstellers). OBD pausiert, bis SailAuto neu startet oder ein anderer Adapter da ist."));
         setStatus(QStringLiteral("Adapter spricht kein ELM327"));
+        m_silentName = m_bleName;
         return;
     }
     if (!why.isEmpty() && was) {
@@ -412,6 +414,17 @@ void Obd::bleStep()
             const bool match = m_target.isEmpty() ? kObdName.indexIn(name) >= 0
                                                   : addr.compare(m_target.left(17), Qt::CaseInsensitive) == 0;
             if (!match) continue;
+            if (!m_silentName.isEmpty() && name == m_silentName) { // gave up on it before: not again every drive
+                if (!m_silentLogged) {
+                    m_silentLogged = true;
+                    emit log(QStringLiteral("OBD: %1 hat schon einmal nie geantwortet, überspringe ihn (anderen Adapter nehmen oder SailAuto neu starten)")
+                                 .arg(name.left(30)));
+                    setStatus(QStringLiteral("Adapter spricht kein ELM327"));
+                }
+                m_bleTimer.stop();
+                return;
+            }
+            m_bleName = name;
             m_bleDev = it.key();
             emit log(QStringLiteral("OBD: BLE-Adapter gefunden: %1").arg(name.isEmpty() ? QStringLiteral("(ohne Namen)") : name.left(30)));
             bleBus().connect(QLatin1String(kBluez), m_bleDev, QStringLiteral("org.freedesktop.DBus.Properties"),
