@@ -213,7 +213,7 @@ void CarWatch::findRestArea(double lat, double lon, double bearing)
                                      "way[\"highway\"~\"^(rest_area|services)$\"](around:30000,%1,%2););out center tags;")
                           .arg(lat, 0, 'f', 5).arg(lon, 0, 'f', 5);
     if (!m_net) m_net = Services::newNet(this);
-    Services::overpass(m_net, Services::RestAreas, q, 30000, this, [this, lat, lon, bearing, driven](const QJsonArray &els, const QString &error) {
+    Services::overpass(m_net, Services::RestAreas, q, this, [this, lat, lon, bearing, driven](const QJsonArray &els, const QString &error) {
         m_restBusy = false;
         QString best;
         double bestKm = 1e9;

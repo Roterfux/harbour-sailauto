@@ -362,6 +362,15 @@ void overpassFallback()
         wait([&] { return !lines.isEmpty(); });
         check(c.name, s.cams().size() == c.cams && lines.size() == 1, lines.value(0));
     }
+    const int after1 = Services::overpassPauseMs();
+    {
+        SpeedCams s;
+        bool done = false;
+        QObject::connect(&s, &SpeedCams::log, [&](const QString &) { done = true; });
+        s.update(48.2, 16.3);
+        wait([&] { return done; });
+    }
+    check("Ersatz: Pausen wachsen", after1 == 60000 && Services::overpassPauseMs() == 120000);
     // the one that helped is asked first now
     qputenv("SAILAUTO_OVERPASS_URL", (base() + "/nichts," + base() + "/overpass").toLatin1());
     hits.clear();

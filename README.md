@@ -194,11 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
-**0.86.0 – Ersatz-Server für Blitzer, Rastplätze, Ortsschilder**:
-- **Ersatz-Server**: Antwortet overpass-api.de nicht, mit Fehler oder überlastet, fragt SailAuto sofort overpass.private.coffee. Hat der geholfen, wird er eine halbe Stunde lang zuerst gefragt.
-  - Wie beim Hauptserver geht dabei die ungefähre Position mit, sonst gäbe es keine Blitzer in der Nähe. Mit eigener Adresse wird nur diese gefragt.
+**0.86.1 – Ersatz-Server für Blitzer, Rastplätze, Ortsschilder**:
+- **Ersatz-Server**: overpass-api.de besteht aus zwei Rechnern, und oft ist nur einer überlastet. Kommt ein Fehler oder 20 s nichts, fragt SailAuto beide einzeln (z. und lz4.overpass-api.de). Wer geholfen hat, wird eine halbe Stunde lang zuerst gefragt. Mit eigener Adresse wird nur diese gefragt.
+  - Antwortet keiner, werden die Pausen länger: 1, 2, 4, 8, 16 Minuten.
+  - Der Ersatz aus 0.86.0 (overpass.private.coffee) ist wieder draußen: Seine Datenbank fehlt zurzeit.
 - **Überlastet heißt nicht leer**: Ein überlasteter Server meldet „0 Treffer“ mit einem Hinweis. SailAuto hielt das bisher für „keine Blitzer hier“.
-- **Selbsttest** in der App: fragt den Ersatz mit und zeigt es an. Der Test vor dem Build hat jetzt 26 Punkte.
+- **Selbsttest** in der App: fragt den Ersatz mit und zeigt es an. Der Test vor dem Build hat jetzt 27 Punkte.
 
 **0.85.0 – Selbsttest in der App**:
 - **Selbsttest**: Seite Dienste, Knopf „Selbsttest aller Dienste“ (auch im Pulldown-Menü). Jeder eingeschaltete Dienst wird wirklich gefragt, und die Antwort muss so aussehen, wie SailAuto sie lesen kann. „Antwortet irgendwas“ reicht nicht mehr.

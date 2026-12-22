@@ -39,7 +39,10 @@ const Info kInfo[Count] = {
     {"radionow", "Liedtitel fürs Autoradio (Internetstream des Senders)", "https://all.api.radio-browser.info", ""},
 };
 
-const char kOverpassMirror[] = "https://overpass.private.coffee/api/interpreter";
+// overpass-api.de is two machines; the name leads to either, and often only one of them is
+// overloaded (502). Checked 2026-12: other public servers (private.coffee, kumi.systems,
+// openstreetmap.fr) had no working database or did not answer.
+const char *const kOverpassMirrors[] = {"https://z.overpass-api.de/api/interpreter", "https://lz4.overpass-api.de/api/interpreter"};
 bool isOverpass(Kind k) { return k == Labels || k == SpeedCams || k == RestAreas; }
 
 int rawMode(Kind k)
@@ -109,7 +112,7 @@ QVariantList describe()
         m.insert(QStringLiteral("hasOffline"), hasOffline(k));
         m.insert(QStringLiteral("customAllowed"), k != Map);
         m.insert(QStringLiteral("defaultOnline"), defaultOnline(k));
-        m.insert(QStringLiteral("fallback"), isOverpass(k) ? QString::fromLatin1(kOverpassMirror) : QString());
+        m.insert(QStringLiteral("fallback"), isOverpass(k) ? QStringLiteral("z.overpass-api.de, lz4.overpass-api.de") : QString());
         out.append(m);
     }
     return out;
@@ -150,14 +153,17 @@ QStringList overpassServers(Kind k)
     if (rawMode(k) == Custom) return QStringList() << onlineUrl(k);
     const QString env = QString::fromLocal8Bit(qgetenv("SAILAUTO_OVERPASS_URL")); // tests: "a,b"
     if (!env.isEmpty()) return env.split(QLatin1Char(','));
-    return QStringList() << defaultOnline(k) << QString::fromLatin1(kOverpassMirror);
+    QStringList l(defaultOnline(k));
+    for (const char *m : kOverpassMirrors) l << QString::fromLatin1(m);
+    return l;
 }
 
 namespace {
 QString overpassGood;        // the further server that helped out last goes first ...
 QElapsedTimer overpassSince; // ... for half an hour, then the main one gets another chance
+int overpassFails = 0;       // rounds in a row without any answer
 
-void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString &query, int timeoutMs, QObject *context,
+void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString &query, QObject *context,
                  const std::function<void(const QJsonArray &, const QString &)> &done)
 {
     const QString server = servers.takeFirst();
@@ -168,7 +174,7 @@ void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString 
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     QNetworkReply *r = net->get(req);
-    QTimer::singleShot(timeoutMs, r, [r]() { if (r->isRunning()) r->abort(); });
+    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
     QObject::connect(r, &QNetworkReply::finished, context, [=]() {
         r->deleteLater();
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
@@ -182,23 +188,27 @@ void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString 
                 overpassGood = server;
                 overpassSince.start();
             }
+            overpassFails = 0;
             done(o.value(QStringLiteral("elements")).toArray(), QString());
         } else if (!servers.isEmpty()) {
-            overpassTry(net, servers, query, timeoutMs, context, done);
+            overpassTry(net, servers, query, context, done);
         } else {
+            ++overpassFails;
             done(QJsonArray(), err);
         }
     });
 }
 } // namespace
 
-void overpass(QNetworkAccessManager *net, Kind k, const QString &query, int timeoutMs, QObject *context,
+int overpassPauseMs() { return 60000 << qBound(0, overpassFails - 1, 4); }
+
+void overpass(QNetworkAccessManager *net, Kind k, const QString &query, QObject *context,
               std::function<void(const QJsonArray &, const QString &)> done)
 {
     QStringList servers = overpassServers(k);
     if (overpassSince.isValid() && overpassSince.elapsed() < 30 * 60 * 1000 && servers.removeOne(overpassGood))
         servers.prepend(overpassGood);
-    overpassTry(net, servers, query, timeoutMs, context, done);
+    overpassTry(net, servers, query, context, done);
 }
 
 QString errorText(QNetworkReply *r)

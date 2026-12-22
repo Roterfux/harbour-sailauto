@@ -1,6 +1,6 @@
 # Plan: SailAuto stabiler machen
 
-Stand 0.86.0. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
+Stand 0.86.1. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
 oder Adapter tun. Und wenn doch etwas ausfällt, steht der Grund im Protokoll.
 
 ## Was heute fehlt

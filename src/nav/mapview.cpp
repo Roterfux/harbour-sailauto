@@ -1714,7 +1714,7 @@ void MapView::fetchPlaces(double lat, double lon)
 {
     if (m_placesBusy || !Services::allowOnline(Services::Labels)) return;
     // after an error: a minute (called every frame - no network must not mean a request per frame)
-    if (m_placesFailedAt && QDateTime::currentMSecsSinceEpoch() - m_placesFailedAt < 60000) return;
+    if (m_placesFailedAt && QDateTime::currentMSecsSinceEpoch() - m_placesFailedAt < Services::overpassPauseMs()) return;
     if (m_placesLat < 900 && qAbs(lat - m_placesLat) < 0.05 && qAbs(lon - m_placesLon) < 0.08) return;
     m_placesBusy = true;
     m_placesLat = lat;
@@ -1723,7 +1723,7 @@ void MapView::fetchPlaces(double lat, double lon)
     const QString q = QStringLiteral("[out:json][timeout:15];node[place~\"^(city|town|village|suburb|hamlet)$\"][name](%1,%2,%3,%4);out 300;")
                           .arg(lat - dlat, 0, 'f', 3).arg(lon - dlon, 0, 'f', 3).arg(lat + dlat, 0, 'f', 3).arg(lon + dlon, 0, 'f', 3);
     if (!m_placesNet) m_placesNet = Services::newNet(this); // m_net routes every reply to the tile handler
-    Services::overpass(m_placesNet, Services::Labels, q, 30000, this, [this](const QJsonArray &els, const QString &error) {
+    Services::overpass(m_placesNet, Services::Labels, q, this, [this](const QJsonArray &els, const QString &error) {
         m_placesBusy = false;
         if (!error.isEmpty()) {
             m_placesLat = 1000; // try again later

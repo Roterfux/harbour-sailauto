@@ -42,9 +42,11 @@ QString probeUrl(Kind k);
 // Overpass (speed cameras, rest areas, place signs): the servers to ask in this order. The main
 // one is often overloaded (502/504), then the next takes over. An own address stands alone.
 QStringList overpassServers(Kind k);
+// How long to wait after a failure: 1, 2, 4, 8, 16 minutes (its operator asks for that)
+int overpassPauseMs();
 // Runs a query there; on a failure once on each further server. done() gets the elements,
 // or an error text when no server had an answer.
-void overpass(QNetworkAccessManager *net, Kind k, const QString &query, int timeoutMs, QObject *context,
+void overpass(QNetworkAccessManager *net, Kind k, const QString &query, QObject *context,
               std::function<void(const QJsonArray &elements, const QString &error)> done);
 // Error text for the log without the address (Qt puts the full URL with the
 // query - search text, position, keys - into errorString() on HTTP errors)

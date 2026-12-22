@@ -22,7 +22,7 @@ void SpeedCams::update(double lat, double lon)
     if (m_busy || !Services::allowOnline(Services::SpeedCams)) return;
     const double movedKm = std::hypot((lat - m_lat) * 111.0, (lon - m_lon) * 111.0 * std::cos(lat * M_PI / 180.0));
     if (m_lat < 900 && movedKm < 10) return;
-    if (m_failedAt && QDateTime::currentMSecsSinceEpoch() - m_failedAt < 60000) return; // after an error: a minute
+    if (m_failedAt && QDateTime::currentMSecsSinceEpoch() - m_failedAt < Services::overpassPauseMs()) return;
     m_busy = true;
     const double dlat = 0.14, dlon = 0.2; // ~31 x 30 km
     const QString bbox = QStringLiteral("%1,%2,%3,%4").arg(lat - dlat, 0, 'f', 3).arg(lon - dlon, 0, 'f', 3)
@@ -32,7 +32,7 @@ void SpeedCams::update(double lat, double lon)
                                      "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"^(maxspeed|average_speed)$\"](%1);)->.a;"
                                      ".a out body;node(r.a:\"device\");out;").arg(bbox);
     if (!m_net) m_net = Services::newNet(this);
-    Services::overpass(m_net, Services::SpeedCams, q, 40000, this, [this, lat, lon](const QJsonArray &els, const QString &error) {
+    Services::overpass(m_net, Services::SpeedCams, q, this, [this, lat, lon](const QJsonArray &els, const QString &error) {
         m_busy = false;
         if (!error.isEmpty()) {
             m_failedAt = QDateTime::currentMSecsSinceEpoch();
