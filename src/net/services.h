@@ -49,7 +49,7 @@ QNetworkAccessManager *newNet(QObject *parent);
 // Throw away the kept-open connections of all managers (network changed)
 void networkChanged();
 // After a time-out: what the network does right now (online state, name lookup, TCP connect to port 443
-// of the host, in ms). The answer goes to the callback once; at most once per 4 minutes.
+// of the host, in ms). The answer goes to the callback once; at most once per 4 minutes and host.
 // Only public host names and times are reported, no names of networks.
 void diagnose(const QString &host, QObject *context, std::function<void(const QString &)> report);
 

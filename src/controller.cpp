@@ -257,6 +257,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     }
     pushDestinations();
     connect(&m_screen, &CarScreen::navSearch, this, &Controller::onNavSearch);
+    connect(&m_geo, &GeoSearch::log, this, &Controller::appendLog);
     connect(&m_geo, &GeoSearch::finished, this, [this](const QString &text, const QVector<GeoResult> &res, const QString &error) {
         m_geoResults = res;
         if (!error.isEmpty()) {

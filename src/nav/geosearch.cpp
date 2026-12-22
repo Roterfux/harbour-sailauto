@@ -16,6 +16,7 @@ GeoSearch::GeoSearch(QObject *parent) : QObject(parent), m_net(Services::newNet(
 
 void GeoSearch::search(const QString &text)
 {
+    const int gen = ++m_gen;
     if (!Services::enabled(Services::Search)) {
         emit finished(text, QVector<GeoResult>(), QStringLiteral("Adresssuche ist aus (Seite Dienste)"));
         return;
@@ -34,10 +35,14 @@ void GeoSearch::search(const QString &text)
         q.addQueryItem(QStringLiteral("lng"), QString::number(m_lon, 'f', 5));
     }
     url.setQuery(q);
+    emit log(QStringLiteral("Navigation: suche in OSM Scout Server am Telefon …"));
     QNetworkReply *r = m_net->get(QNetworkRequest(url));
-    // No timeout on purpose: OSM Scout Server may still be starting (see its API notes).
-    connect(r, &QNetworkReply::finished, this, [this, r, text]() {
+    // Generous: OSM Scout Server may still be starting (see its API notes). Without any limit a
+    // server that accepts the connection and never answers left the search hanging for good.
+    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
+    connect(r, &QNetworkReply::finished, this, [this, r, text, gen]() {
         r->deleteLater();
+        if (gen != m_gen) return;
         QVector<GeoResult> out;
         if (r->error() != QNetworkReply::NoError) {
             if (!Services::allowOnline(Services::Search)) {
@@ -79,12 +84,17 @@ void GeoSearch::searchPhoton(const QString &text, const QString &firstError)
     url.setQuery(q);
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
+    emit log(firstError.isEmpty() ? QStringLiteral("Navigation: suche online (Photon) …")
+                                  : QStringLiteral("Navigation: %1, suche online (Photon) …").arg(firstError));
+    const int gen = m_gen;
     QNetworkReply *r = m_net->get(req);
     QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
-    connect(r, &QNetworkReply::finished, this, [this, r, text, firstError]() {
+    connect(r, &QNetworkReply::finished, this, [this, r, text, firstError, gen]() {
         r->deleteLater();
+        if (gen != m_gen) return;
         QVector<GeoResult> out;
         if (r->error() != QNetworkReply::NoError) {
+            Services::diagnose(r->url().host(), this, [this](const QString &t) { emit log(t); });
             emit finished(text, out, (firstError.isEmpty() ? QString() : firstError + QStringLiteral(" / ")) + QStringLiteral("Photon: ") + Services::errorText(r));
             return;
         }

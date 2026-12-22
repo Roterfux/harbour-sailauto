@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.82.0 – Adresssuche**:
+- **Adresssuche**: Die Anfrage an die Offline-Suche am Telefon (OSM Scout Server) hatte keine Zeitgrenze. Nahm der Server die Verbindung an und antwortete nie, kam nichts zurück, und im Protokoll stand auch nichts.
+  - Jetzt gilt eine Grenze von 20 s, danach sucht SailAuto online (Photon).
+  - Eine neue Suche verwirft die verspätete Antwort der alten.
+  - Im Protokoll steht, wo gesucht wird und warum gewechselt wurde. Der Suchbegriff steht nicht darin. Scheitert auch die Online-Suche, folgt eine „Netz-Diagnose“.
+
 **0.81.0 – Protokoll vom 22.12. 07:36: Netz-Diagnose, stummer OBD-Adapter**:
 - **Wetter und Blitzer**: Unterwegs kam trotz 4G oft keine Antwort („abgebrochen“). Die Ursache ist noch unbekannt.
   - Scheitert das Wetter, steht jetzt eine „Netz-Diagnose“ im Protokoll: online oder offline, Art des Zugangs, wie lange die Namensauflösung und die TCP-Verbindung zum Wetterserver dauern. Höchstens alle 4 Minuten. Namen von Netzen stehen nicht darin.

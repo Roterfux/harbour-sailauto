@@ -24,6 +24,7 @@ public:
     void search(const QString &text);
 
 signals:
+    void log(const QString &text); // never the search text
     // error empty = ok (results may still be empty)
     void finished(const QString &text, const QVector<GeoResult> &results, const QString &error);
 
@@ -32,4 +33,5 @@ private:
     QNetworkAccessManager *m_net;
     double m_lat = 0, m_lon = 0;
     bool m_bias = false;
+    int m_gen = 0; // a newer search: late answers of older ones are dropped
 };

@@ -1,6 +1,7 @@
 #include "services.h"
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QTcpSocket>
 #include <QHostAddress>
 #include <QTimer>
@@ -174,7 +175,8 @@ void networkChanged()
 
 void diagnose(const QString &host, QObject *context, std::function<void(const QString &)> report)
 {
-    static QElapsedTimer last;
+    static QHash<QString, QElapsedTimer> lastFor; // per host: weather must not use up the search's turn
+    QElapsedTimer &last = lastFor[host];
     if (last.isValid() && last.elapsed() < 4 * 60 * 1000) return;
     last.start();
     QNetworkConfigurationManager mgr;
