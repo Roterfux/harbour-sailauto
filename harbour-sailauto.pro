@@ -178,3 +178,12 @@ DISTFILES += \
     tools/hu_sim.py \
     tools/aoa-gadget.sh \
     tools/aap_trace.py
+
+# Self-test of the network services (CI runs it before the RPM build):
+#   qmake CONFIG+=desktop CONFIG+=selftest && make && ./sailauto-selftest
+selftest {
+    TARGET = sailauto-selftest
+    SOURCES -= src/main.cpp
+    SOURCES += tests/selftest.cpp
+    INCLUDEPATH += $$PWD/src
+}

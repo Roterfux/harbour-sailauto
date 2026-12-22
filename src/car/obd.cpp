@@ -404,6 +404,7 @@ void Obd::bleStep()
     if (o.isEmpty()) { disconnectNow(QStringLiteral("kein Bluetooth (%1)").arg(err)); return; }
     const QString devIf = QStringLiteral("org.bluez.Device1");
     if (m_bleDev.isEmpty()) {
+        bool skipped = false; // only an adapter given up on earlier is there
         static const QRegExp kObdName(QStringLiteral("OBD|ELM|AD20|XTOOL|VLINK|V-LINK|VGATE|ICAR|KONNWEI|VEEPEAK|CARISTA|SCAN|LELINK|KIWI"),
                                       Qt::CaseInsensitive);
         for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
@@ -421,8 +422,8 @@ void Obd::bleStep()
                                  .arg(name.left(30)));
                     setStatus(QStringLiteral("Adapter spricht kein ELM327"));
                 }
-                m_bleTimer.stop();
-                return;
+                skipped = true;
+                continue; // another adapter may be there
             }
             m_bleName = name;
             m_bleDev = it.key();
@@ -430,6 +431,12 @@ void Obd::bleStep()
             bleBus().connect(QLatin1String(kBluez), m_bleDev, QStringLiteral("org.freedesktop.DBus.Properties"),
                              QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
             break;
+        }
+        if (m_bleDev.isEmpty() && skipped) { // only the silent one: rest, or the time-out retries it all
+            m_bleTimer.stop();
+            m_timeout.stop();
+            m_state = Idle;
+            return;
         }
         if (m_bleDev.isEmpty()) {
             if (!m_bleDiscovering) {

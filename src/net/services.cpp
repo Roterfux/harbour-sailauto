@@ -162,6 +162,16 @@ bool deadConnection(QNetworkReply::NetworkError e)
            || e == QNetworkReply::NetworkSessionFailedError || e == QNetworkReply::UnknownNetworkError
            || e == QNetworkReply::HostNotFoundError;
 }
+// clearAccessCache() also kills what is still running: the reply then never finishes, the caller
+// only sees its own time-out. So flush when the manager is idle; else with the next reply.
+void flush(QNetworkAccessManager *n)
+{
+    bool busy = false;
+    for (QNetworkReply *r : n->findChildren<QNetworkReply *>(QString(), Qt::FindDirectChildrenOnly))
+        busy = busy || r->isRunning();
+    n->setProperty("stale", busy);
+    if (!busy) n->clearAccessCache();
+}
 } // namespace
 
 void networkChanged()
@@ -169,7 +179,7 @@ void networkChanged()
     QList<QPointer<QNetworkAccessManager>> &l = allNets();
     for (int i = l.size() - 1; i >= 0; --i) {
         if (!l[i]) { l.removeAt(i); continue; }
-        l[i]->clearAccessCache();
+        flush(l[i]);
     }
 }
 
@@ -240,7 +250,8 @@ QNetworkAccessManager *newNet(QObject *parent)
     QNetworkAccessManager *n = new QNetworkAccessManager(parent);
     allNets().append(n);
     QObject::connect(n, &QNetworkAccessManager::finished, n, [n](QNetworkReply *r) {
-        if (deadConnection(r->error())) n->clearAccessCache(); // next request: a fresh connection
+        // next request: a fresh connection
+        if (deadConnection(r->error()) || n->property("stale").toBool()) flush(n);
     });
     return n;
 }

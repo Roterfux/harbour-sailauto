@@ -194,6 +194,11 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.84.0 – Selbsttest der Dienste, verlorene Anfragen**:
+- **Selbsttest**: Vor jedem RPM-Build fragt jede Dienst-Klasse einen nachgebauten Server, und das Ergebnis wird geprüft (19 Punkte, `tests/selftest.cpp`). Schlägt einer fehl, gibt es kein RPM. Zusätzlich meldet der Build, welche echten Server gerade nicht antworten (nur Hinweis).
+- **Netz**: Scheiterte eine Anfrage oder wechselte das Netz, wurden gleichzeitig laufende Anfragen still mit abgebrochen (z. B. Unwetterwarnungen und Ortsname neben dem Wetter). Gefunden durch den Selbsttest, behoben.
+- **OBD**: Der übersprungene, stumme Adapter löst nach 60 s keine neuen Versuche mehr aus.
+
 **0.83.0 – Herz im Radio, Liednamen aus der Online-Playlist, Theme**:
 - **Herz**: Auf der Radioseite neben dem Liedtitel. SailAuto bittet TuneBridge, das Lied zu den Favoriten zu legen, und startet TuneBridge dafür, wenn es nicht läuft. „In TuneBridge gespeichert“ kommt erst, wenn das Lied dort wirklich in den Favoriten steht.
   - **TuneBridge braucht dafür ein Update** (`tunebridge:favorite`, `docs/tunebridge-carlink.md`). Bis dahin merkt sich SailAuto das Lied und fragt beim nächsten Herz wieder.
