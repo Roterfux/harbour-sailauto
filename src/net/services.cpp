@@ -4,6 +4,10 @@
 #include <QHash>
 #include <QTcpSocket>
 #include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUrl>
+#include <QUrlQuery>
 #include <QTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkConfigurationManager>
@@ -34,6 +38,9 @@ const Info kInfo[Count] = {
     {"covers", "Cover fürs Autoradio (iTunes-Suche)", "https://itunes.apple.com/search", ""},
     {"radionow", "Liedtitel fürs Autoradio (Internetstream des Senders)", "https://all.api.radio-browser.info", ""},
 };
+
+const char kOverpassMirror[] = "https://overpass.private.coffee/api/interpreter";
+bool isOverpass(Kind k) { return k == Labels || k == SpeedCams || k == RestAreas; }
 
 int rawMode(Kind k)
 {
@@ -102,6 +109,7 @@ QVariantList describe()
         m.insert(QStringLiteral("hasOffline"), hasOffline(k));
         m.insert(QStringLiteral("customAllowed"), k != Map);
         m.insert(QStringLiteral("defaultOnline"), defaultOnline(k));
+        m.insert(QStringLiteral("fallback"), isOverpass(k) ? QString::fromLatin1(kOverpassMirror) : QString());
         out.append(m);
     }
     return out;
@@ -122,7 +130,7 @@ QString probeUrl(Kind k)
                                  "SAILAUTO_FUEL_URL", "SAILAUTO_TERRAIN_URL", "SAILAUTO_WARN_URL", "SAILAUTO_PIPED_URL",
                                  "SAILAUTO_OVERPASS_URL", "SAILAUTO_OVERPASS_URL", "SAILAUTO_COVER_URL", "SAILAUTO_RADIO_URL"};
     static_assert(sizeof(kEnv) / sizeof(*kEnv) == Count, "one per service");
-    QString u = onlineUrl(k, k == Routing ? "SAILAUTO_STATUS_URL" : kEnv[k]);
+    QString u = isOverpass(k) ? overpassServers(k).first() : onlineUrl(k, k == Routing ? "SAILAUTO_STATUS_URL" : kEnv[k]);
     if (k == Routing && rawMode(k) != Custom && qgetenv("SAILAUTO_STATUS_URL").isEmpty()) u += QStringLiteral("/status");
     if (k == Search) u += QStringLiteral("?q=Berlin&limit=1");
     if (k == Places) u += QStringLiteral("?lat=52.52&lon=13.40");
@@ -130,11 +138,67 @@ QString probeUrl(Kind k)
     if (k == Radio || k == RadioNow) u += QStringLiteral("/json/stats");
     if (k == Video) u += QStringLiteral("/trending?region=AT");
     if (k == Covers) u += QStringLiteral("?term=test&entity=song&limit=1");
-    if (k == SpeedCams || k == RestAreas) u += QStringLiteral("?data=%5Bout%3Ajson%5D%3Bnode(47.0%2C9.5%2C47.001%2C9.501)%3Bout%3B");
+    if (isOverpass(k)) u += QStringLiteral("?data=%5Bout%3Ajson%5D%3Bnode(47.0%2C9.5%2C47.001%2C9.501)%3Bout%3B");
     if (k == Warnings) u += QStringLiteral("?lat=48.21&lon=16.37&lang=de");
     if (k == Fuel) u += QStringLiteral("/search/gas-stations/by-address?latitude=48.2&longitude=16.37&fuelType=DIE&includeClosed=false");
     if (k == Terrain) u.replace(QStringLiteral("{z}"), QStringLiteral("0")).replace(QStringLiteral("{x}"), QStringLiteral("0")).replace(QStringLiteral("{y}"), QStringLiteral("0"));
     return u;
+}
+
+QStringList overpassServers(Kind k)
+{
+    if (rawMode(k) == Custom) return QStringList() << onlineUrl(k);
+    const QString env = QString::fromLocal8Bit(qgetenv("SAILAUTO_OVERPASS_URL")); // tests: "a,b"
+    if (!env.isEmpty()) return env.split(QLatin1Char(','));
+    return QStringList() << defaultOnline(k) << QString::fromLatin1(kOverpassMirror);
+}
+
+namespace {
+QString overpassGood;        // the further server that helped out last goes first ...
+QElapsedTimer overpassSince; // ... for half an hour, then the main one gets another chance
+
+void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString &query, int timeoutMs, QObject *context,
+                 const std::function<void(const QJsonArray &, const QString &)> &done)
+{
+    const QString server = servers.takeFirst();
+    QUrl url(server);
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("data"), query);
+    url.setQuery(q);
+    QNetworkRequest req(url);
+    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
+    QNetworkReply *r = net->get(req);
+    QTimer::singleShot(timeoutMs, r, [r]() { if (r->isRunning()) r->abort(); });
+    QObject::connect(r, &QNetworkReply::finished, context, [=]() {
+        r->deleteLater();
+        const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
+        QString err;
+        if (r->error() != QNetworkReply::NoError) err = errorText(r);
+        else if (!o.value(QStringLiteral("elements")).isArray()) err = QStringLiteral("unlesbare Antwort");
+        // too busy to finish: HTTP 200, a remark and few or no elements - not "there is nothing here"
+        else if (o.value(QStringLiteral("remark")).toString().contains(QLatin1String("runtime error"))) err = QStringLiteral("Server überlastet");
+        if (err.isEmpty()) {
+            if (server != overpassGood) {
+                overpassGood = server;
+                overpassSince.start();
+            }
+            done(o.value(QStringLiteral("elements")).toArray(), QString());
+        } else if (!servers.isEmpty()) {
+            overpassTry(net, servers, query, timeoutMs, context, done);
+        } else {
+            done(QJsonArray(), err);
+        }
+    });
+}
+} // namespace
+
+void overpass(QNetworkAccessManager *net, Kind k, const QString &query, int timeoutMs, QObject *context,
+              std::function<void(const QJsonArray &, const QString &)> done)
+{
+    QStringList servers = overpassServers(k);
+    if (overpassSince.isValid() && overpassSince.elapsed() < 30 * 60 * 1000 && servers.removeOne(overpassGood))
+        servers.prepend(overpassGood);
+    overpassTry(net, servers, query, timeoutMs, context, done);
 }
 
 QString errorText(QNetworkReply *r)

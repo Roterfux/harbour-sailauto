@@ -1722,27 +1722,17 @@ void MapView::fetchPlaces(double lat, double lon)
     const double dlat = 0.15, dlon = 0.25; // ~17 x 17 km
     const QString q = QStringLiteral("[out:json][timeout:15];node[place~\"^(city|town|village|suburb|hamlet)$\"][name](%1,%2,%3,%4);out 300;")
                           .arg(lat - dlat, 0, 'f', 3).arg(lon - dlon, 0, 'f', 3).arg(lat + dlat, 0, 'f', 3).arg(lon + dlon, 0, 'f', 3);
-    const QString base = Services::onlineUrl(Services::Labels, "SAILAUTO_OVERPASS_URL");
-    QUrl url(base);
-    QUrlQuery uq;
-    uq.addQueryItem(QStringLiteral("data"), q);
-    url.setQuery(uq);
-    QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     if (!m_placesNet) m_placesNet = Services::newNet(this); // m_net routes every reply to the tile handler
-    QNetworkReply *r = m_placesNet->get(req);
-    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); });
-    connect(r, &QNetworkReply::finished, this, [this, r]() {
-        r->deleteLater();
+    Services::overpass(m_placesNet, Services::Labels, q, 30000, this, [this](const QJsonArray &els, const QString &error) {
         m_placesBusy = false;
-        if (r->error() != QNetworkReply::NoError) {
+        if (!error.isEmpty()) {
             m_placesLat = 1000; // try again later
             m_placesFailedAt = QDateTime::currentMSecsSinceEpoch();
             return;
         }
         m_placesFailedAt = 0;
         QVector<Place> places;
-        for (const QJsonValue &v : QJsonDocument::fromJson(r->readAll()).object().value(QStringLiteral("elements")).toArray()) {
+        for (const QJsonValue &v : els) {
             const QJsonObject o = v.toObject();
             const QJsonObject tags = o.value(QStringLiteral("tags")).toObject();
             const QString type = tags.value(QStringLiteral("place")).toString();

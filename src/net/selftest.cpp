@@ -71,21 +71,36 @@ void SelfTest::run(Kind k)
     const bool asked = !waiting.isEmpty(); // Overpass serves three: one question is enough (it limits)
     if (!waiting.contains(k)) waiting << k;
     if (asked) return;
+    QStringList further; // the same question for the servers that stand in
+    if (k == Labels || k == SpeedCams || k == RestAreas) {
+        const QStringList servers = overpassServers(k);
+        for (const QString &s : servers.mid(1)) further << s + url.mid(servers.first().size());
+    }
+    ask(url, QStringList() << url << further);
+}
 
-    QNetworkRequest req{QUrl(url)};
+// first: the address the services wait under
+void SelfTest::ask(const QString &first, const QStringList &urls)
+{
+    QNetworkRequest req{QUrl(urls.first())};
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
     QNetworkReply *r = m_net->get(req);
     QElapsedTimer clock;
     clock.start();
     QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
-    connect(r, &QNetworkReply::finished, this, [this, r, url, clock]() {
+    connect(r, &QNetworkReply::finished, this, [this, r, first, urls, clock]() {
         r->deleteLater();
         const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = r->readAll();
         const QString host = r->url().host() + (r->url().port() > 0 ? QStringLiteral(":%1").arg(r->url().port()) : QString());
         const QString ms = QString::number(clock.elapsed());
-        for (const int i : m_waiting.take(url)) {
+        if (urls.size() > 1 && !check(Kind(m_waiting.value(first).value(0)), http, body).isEmpty()) {
+            ask(first, urls.mid(1));
+            return;
+        }
+        const QString note = urls.first() == first ? QString() : QStringLiteral(", Ersatz-Server");
+        for (const int i : m_waiting.take(first)) {
             const Kind k = Kind(i);
             // the phone's OSM Scout Server and an own address: their answers have other shapes
             const bool onlyThere = mode(k) == Offline || mode(k) == Custom;
@@ -93,7 +108,7 @@ void SelfTest::run(Kind k)
                                                                : check(k, http, body);
             if (k == Traffic && (http == 401 || http == 403)) why = QStringLiteral("Schlüssel ungültig");
             if (why.isEmpty())
-                finishOne(k, true, QStringLiteral("%1 in Ordnung (%2 ms)").arg(host, ms));
+                finishOne(k, true, QStringLiteral("%1 in Ordnung (%2 ms%3)").arg(host, ms, note));
             else
                 finishOne(k, false, QStringLiteral("%1: %2").arg(host, why));
         }

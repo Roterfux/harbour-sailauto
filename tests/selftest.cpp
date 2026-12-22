@@ -130,6 +130,7 @@ QByteArray answer(const QString &path, const QString &query)
     if (path == "/fuel/search/gas-stations/by-address")
         return j("[{'name':'Teststation','location':{'latitude':48.21,'longitude':16.37},'open':true,"
                  "'prices':[{'fuelType':'DIE','amount':1.555}]}]");
+    if (path == "/overpass-busy") return j("{'elements':[],'remark':'runtime error: Query timed out'}");
     if (path == "/overpass") {
         if (query.contains("speed_camera"))
             return j("{'elements':[{'type':'node','id':5,'lat':48.2,'lon':16.3,'tags':{'maxspeed':'50'}}]}");
@@ -344,6 +345,33 @@ void run()
     }
 }
 
+// Overpass: the second server takes over when the first is gone, too busy or sends rubbish
+void overpassFallback()
+{
+    struct { const char *name; QString servers; int cams; } cases[] = {
+        {"Ersatz: Server weg", "http://127.0.0.1:9/x," + base() + "/overpass", 1},
+        {"Ersatz: HTTP-Fehler", base() + "/nichts," + base() + "/overpass", 1},
+        {"Ersatz: überlastet", base() + "/overpass-busy," + base() + "/overpass", 1},
+        {"Ersatz: alle weg", base() + "/nichts," + base() + "/overpass-busy", 0}};
+    for (const auto &c : cases) {
+        qputenv("SAILAUTO_OVERPASS_URL", c.servers.toLatin1());
+        SpeedCams s;
+        QStringList lines;
+        QObject::connect(&s, &SpeedCams::log, [&](const QString &l) { lines << l; });
+        s.update(48.2, 16.3);
+        wait([&] { return !lines.isEmpty(); });
+        check(c.name, s.cams().size() == c.cams && lines.size() == 1, lines.value(0));
+    }
+    // the one that helped is asked first now
+    qputenv("SAILAUTO_OVERPASS_URL", (base() + "/nichts," + base() + "/overpass").toLatin1());
+    hits.clear();
+    SpeedCams s;
+    s.update(48.2, 16.3);
+    wait([&] { return !s.cams().isEmpty(); });
+    check("Ersatz: merkt sich den guten", s.cams().size() == 1 && !hit("/nichts"));
+    // left like this for appSelfTest(): it has to use the second one as well
+}
+
 // The self-test of the "Dienste" page itself, against the same server
 void appSelfTest()
 {
@@ -390,6 +418,24 @@ int live()
         if (!ok) std::printf("::warning::Dienst %s antwortet nicht\n", qPrintable(Services::key(k)));
         delete r;
     }
+    // each Overpass server by itself, with the app's kind of question (speed cameras around Vienna)
+    for (const QString &s : Services::overpassServers(Services::SpeedCams)) {
+        QUrl url(s);
+        QUrlQuery q;
+        q.addQueryItem("data", "[out:json][timeout:25];node[\"highway\"=\"speed_camera\"](48.1,16.2,48.3,16.5);out body;");
+        url.setQuery(q);
+        QNetworkRequest req(url);
+        req.setRawHeader("User-Agent", "SailAuto self-test");
+        QElapsedTimer t;
+        t.start();
+        QNetworkReply *r = net.get(req);
+        wait([r] { return r->isFinished(); }, 40000);
+        if (!r->isFinished()) r->abort();
+        const int n = QJsonDocument::fromJson(r->readAll()).object().value("elements").toArray().size();
+        std::printf("%s  %s: %d Blitzer, HTTP %d, %lld ms\n", n ? "OK  " : "WEG ", qPrintable(url.host()), n,
+                    r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), t.elapsed());
+        delete r;
+    }
     return down;
 }
 
@@ -422,6 +468,7 @@ int main(int argc, char **argv)
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
     run();
+    overpassFallback();
     appSelfTest();
     std::printf("Selbsttest: %d OK, %d FEHLER\n", passed, failed);
     return failed ? 1 : 0;

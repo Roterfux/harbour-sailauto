@@ -24,6 +24,7 @@ signals:
     void done(const QString &summary);
 
 private:
+    void ask(const QString &first, const QStringList &urls);
     void finishOne(Services::Kind k, bool ok, const QString &text, bool skipped = false);
 
     QNetworkAccessManager *m_net;

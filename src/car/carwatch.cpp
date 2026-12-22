@@ -212,24 +212,14 @@ void CarWatch::findRestArea(double lat, double lon, double bearing)
                                      "(node[\"highway\"~\"^(rest_area|services)$\"](around:30000,%1,%2);"
                                      "way[\"highway\"~\"^(rest_area|services)$\"](around:30000,%1,%2););out center tags;")
                           .arg(lat, 0, 'f', 5).arg(lon, 0, 'f', 5);
-    QUrl url(Services::onlineUrl(Services::RestAreas, "SAILAUTO_OVERPASS_URL"));
-    QUrlQuery uq;
-    uq.addQueryItem(QStringLiteral("data"), q);
-    url.setQuery(uq);
-    QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     if (!m_net) m_net = Services::newNet(this);
-    QNetworkReply *r = m_net->get(req);
-    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); });
-    connect(r, &QNetworkReply::finished, this, [this, r, lat, lon, bearing, driven]() {
-        r->deleteLater();
+    Services::overpass(m_net, Services::RestAreas, q, 30000, this, [this, lat, lon, bearing, driven](const QJsonArray &els, const QString &error) {
         m_restBusy = false;
-        const QJsonDocument doc = QJsonDocument::fromJson(r->readAll());
         QString best;
         double bestKm = 1e9;
         bool bestAhead = false;
-        if (r->error() == QNetworkReply::NoError && doc.isObject()) {
-            for (const QJsonValue &v : doc.object().value(QStringLiteral("elements")).toArray()) {
+        if (error.isEmpty()) {
+            for (const QJsonValue &v : els) {
                 const QJsonObject o = v.toObject();
                 const QJsonObject c = o.value(QStringLiteral("center")).toObject();
                 const double la = o.contains(QStringLiteral("lat")) ? o.value(QStringLiteral("lat")).toDouble() : c.value(QStringLiteral("lat")).toDouble();
@@ -252,7 +242,7 @@ void CarWatch::findRestArea(double lat, double lon, double bearing)
                 }
             }
         } else {
-            emit log(QStringLiteral("Rastplätze: nicht geladen (%1)").arg(r->errorString().left(60)));
+            emit log(QStringLiteral("Rastplätze: nicht geladen (%1)").arg(error));
         }
         QString text = driven + QStringLiteral(" gefahren");
         if (!best.isEmpty())

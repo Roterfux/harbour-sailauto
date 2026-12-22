@@ -104,6 +104,7 @@ Page {
                                                         : qsTr("Jetzt nur Telefon (Nur offline). ")
                             if (svc.key === "map") t += qsTr("Eigene Kartenadresse und Karte aus: Seite Ziele. ")
                             t += qsTr("Standard: ") + svc.defaultOnline
+                            if (svc.fallback) t += qsTr(" · Ersatz: ") + svc.fallback
                             return t
                         }
                         menu: ContextMenu {

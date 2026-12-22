@@ -31,22 +31,12 @@ void SpeedCams::update(double lat, double lon)
                                      "(node[\"highway\"=\"speed_camera\"](%1);"
                                      "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"^(maxspeed|average_speed)$\"](%1);)->.a;"
                                      ".a out body;node(r.a:\"device\");out;").arg(bbox);
-    QUrl url(Services::onlineUrl(Services::SpeedCams, "SAILAUTO_OVERPASS_URL"));
-    QUrlQuery uq;
-    uq.addQueryItem(QStringLiteral("data"), q);
-    url.setQuery(uq);
-    QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     if (!m_net) m_net = Services::newNet(this);
-    QNetworkReply *r = m_net->get(req);
-    QTimer::singleShot(40000, r, [r]() { if (r->isRunning()) r->abort(); });
-    connect(r, &QNetworkReply::finished, this, [this, r, lat, lon]() {
-        r->deleteLater();
+    Services::overpass(m_net, Services::SpeedCams, q, 40000, this, [this, lat, lon](const QJsonArray &els, const QString &error) {
         m_busy = false;
-        const QJsonDocument doc = QJsonDocument::fromJson(r->readAll());
-        if (r->error() != QNetworkReply::NoError || !doc.isObject()) {
+        if (!error.isEmpty()) {
             m_failedAt = QDateTime::currentMSecsSinceEpoch();
-            emit log(QStringLiteral("Blitzer: nicht geladen (%1)").arg(r->error() != QNetworkReply::NoError ? Services::errorText(r) : QStringLiteral("unlesbare Antwort")));
+            emit log(QStringLiteral("Blitzer: nicht geladen (%1)").arg(error));
             return;
         }
         m_failedAt = 0;
@@ -54,7 +44,6 @@ void SpeedCams::update(double lat, double lon)
         m_lon = lon;
         // relations first: their limit and kind go to their devices
         QHash<qint64, QPair<int, bool>> devInfo;
-        const QJsonArray els = doc.object().value(QStringLiteral("elements")).toArray();
         auto speedOf = [](const QJsonObject &tags) {
             const QString v = tags.value(QStringLiteral("maxspeed")).toString();
             bool ok = false;
