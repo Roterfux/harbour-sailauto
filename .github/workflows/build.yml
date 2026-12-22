@@ -16,13 +16,14 @@ jobs:
   # No RPM without this: every network service against a fake server (tests/selftest.cpp).
   selftest:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45 # the package mirror is slow at times
     steps:
       - uses: actions/checkout@v4
 
       - name: Build the self-test (desktop Qt)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q qtbase5-dev qt5-qmake libqt5svg5-dev qtpositioning5-dev libssl-dev \
+          sudo apt-get install -y -q --no-install-recommends qtbase5-dev qt5-qmake libqt5svg5-dev qtpositioning5-dev libssl-dev g++ make pkg-config \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev libdbus-1-dev zlib1g-dev
           mkdir selftest-build && cd selftest-build
           qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=selftest
