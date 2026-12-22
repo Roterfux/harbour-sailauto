@@ -98,6 +98,7 @@ public:
     bool videoFullscreen() const { return videoShowing() && m_videoFull && !m_videoKb; }
     void setParked(bool parked) { m_parked = parked; }
     // Car's own radio (ExLAP radio text): shown on the music page while the phone plays nothing
+    void setCarRadioLiked(bool on) { m_radioLiked = on; }
     void setCarRadio(const QString &station, const QString &artist, const QString &title, const QString &extra)
     { m_radioStation = station; m_radioArtist = artist; m_radioSong = title; m_radioExtra = extra; }
     // commands the car takes: previous next seekback seekfwd volup voldown mute
@@ -464,6 +465,7 @@ private:
     QList<QImage> m_radioLogos;
     QString m_radioSource; // what the car plays (System_activeSource), "radio" or else
     bool m_radioTraffic = false;
+    bool m_radioLiked = false;
     qint64 m_radioSongMs = -1, m_radioSongLen = 0;
     QElapsedTimer m_radioSongClock;
     qint64 radioSongNow() const // -1 unknown

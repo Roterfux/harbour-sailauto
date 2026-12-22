@@ -306,6 +306,9 @@ Controller::Controller(QObject *parent) : QObject(parent)
     m_radioStations = QSettings().value(QStringLiteral("carradio/stations")).toStringList();
     for (const QString &l : QSettings().value(QStringLiteral("carradio/names")).toStringList())
         if (l.contains(QLatin1Char('='))) m_radioNames.insert(l.section(QLatin1Char('='), 0, 0).toLongLong(), l.section(QLatin1Char('='), 1));
+    m_liked = QSettings().value(QStringLiteral("carradio/liked")).toStringList();
+    m_likeTimer.setInterval(2000);
+    connect(&m_likeTimer, &QTimer::timeout, this, &Controller::sendLikes);
     m_ambienceTimer.setInterval(30000);
     connect(&m_ambienceTimer, &QTimer::timeout, this, &Controller::readAmbience);
     m_ambienceTimer.start();
@@ -346,6 +349,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
             if (!m_exlap.call(QStringLiteral("Radio_ActivateBand"), QStringLiteral("<Enm name=\"Band\" val=\"FM\"/>")))
                 m_screen.showNotification(QStringLiteral("Autoradio"), QStringLiteral("Radio einschalten geht nicht"),
                                           QStringLiteral("Das Auto nimmt den Befehl nicht an."));
+            return;
+        }
+        if (cmd == QLatin1String("like")) {
+            likeRadioSong();
             return;
         }
         const Exlap::CarRadio cr = m_exlap.carRadio();
@@ -4461,13 +4468,20 @@ void Controller::pushCarRadio()
                 QSettings().setValue(QStringLiteral("carradio/names"), l);
             }
         }
-    // no song in the radio text: ask the station's internet stream
-    m_radioNow.follow(radioOn && r.title.isEmpty() && !r.station.isEmpty() ? cur : RadioArt::Station());
-    if (r.title.isEmpty() && !m_radioNow.title().isEmpty()) {
+    // The station's online playlist (title in its internet stream) is the reference for the song;
+    // the radio text stands in until it has one. A stream of a merely related name never
+    // overrides the radio.
+    m_radioNow.follow(radioOn && !r.station.isEmpty() ? cur : RadioArt::Station());
+    if (!m_radioNow.title().isEmpty() && (m_radioNow.exact() || r.title.isEmpty())) {
+        const bool same = r.title.compare(m_radioNow.title(), Qt::CaseInsensitive) == 0;
+        const qint64 online = m_radioNow.songMs();
+        r.songMs = online >= 0 ? online : same ? r.songMs : -1;
         r.artist = m_radioNow.artist();
         r.title = m_radioNow.title();
-        r.songMs = m_radioNow.songMs();
     }
+    m_nowArtist = r.artist;
+    m_nowTitle = r.title;
+    m_screen.setCarRadioLiked(!r.title.isEmpty() && likeIndex(r.artist, r.title) >= 0);
     m_screen.setCarRadio(r.station, r.artist, r.title, r.extra);
     m_radioArt.want(cur, r.artist, r.title);
     m_screen.setCarRadioProgress(r.songMs, m_radioArt.durationMs());
@@ -4496,6 +4510,112 @@ void Controller::pushCarRadio()
     if (m_exlap.canCall(QStringLiteral("Radio_ActivateBand"))) cmds << QStringLiteral("radioon");
     m_screen.setCarRadioSource(r.source, r.traffic);
     m_screen.setCarRadioCmds(cmds);
+}
+
+// --- heart on the radio page ------------------------------------------------
+// TuneBridge's files are its own (SailAuto only reads them): it is asked over MPRIS
+// ("tunebridge:favorite", docs/tunebridge-carlink.md), and its favourites show
+// whether it did. Song names never go into the log.
+
+static QString likeKey(const QString &s)
+{
+    QString out;
+    for (const QChar c : s.toLower())
+        if (c.isLetterOrNumber()) out += c;
+    return out;
+}
+
+int Controller::likeIndex(const QString &artist, const QString &title) const
+{
+    for (int i = 0; i < m_liked.size(); ++i)
+        if (likeKey(m_liked[i].section(QLatin1Char('\t'), 0, 0)) == likeKey(artist)
+            && likeKey(m_liked[i].section(QLatin1Char('\t'), 1, 1)) == likeKey(title))
+            return i;
+    return -1;
+}
+
+bool Controller::inTuneBridgeFavs(const QString &artist, const QString &title) const
+{
+    // the found track may be named a little differently ("Title - Remastered", "A, B")
+    const QString t = likeKey(title), a = likeKey(artist);
+    for (const TuneBridgeSource::Track &f : m_tb.tracks(QStringLiteral("favs"), QString())) {
+        const QString ft = likeKey(f.title), fa = likeKey(f.artists);
+        if (ft.isEmpty() || t.isEmpty() || !(ft.startsWith(t) || t.startsWith(ft))) continue;
+        if (a.isEmpty() || fa.isEmpty() || a.contains(fa) || fa.contains(a)) return true;
+    }
+    return false;
+}
+
+void Controller::likeRadioSong()
+{
+    if (m_nowTitle.isEmpty()) return;
+    int i = likeIndex(m_nowArtist, m_nowTitle);
+    if (i < 0) {
+        QString a = m_nowArtist, t = m_nowTitle;
+        a.replace(QLatin1Char('\t'), QLatin1Char(' '));
+        t.replace(QLatin1Char('\t'), QLatin1Char(' '));
+        m_liked.prepend(a + QLatin1Char('\t') + t + QStringLiteral("\t0"));
+        while (m_liked.size() > 200) m_liked.removeLast();
+        QSettings().setValue(QStringLiteral("carradio/liked"), m_liked);
+        appendLog(QStringLiteral("Autoradio: Lied gemerkt (Herz)"));
+        i = 0;
+    } else if (m_liked[i].endsWith(QLatin1String("\t1"))) {
+        m_screen.showNotification(QStringLiteral("Favoriten"), QStringLiteral("Schon gespeichert"),
+                                  QStringLiteral("Das Lied ist in den TuneBridge-Favoriten."));
+        return;
+    }
+    m_screen.setCarRadioLiked(true);
+    if (!TuneBridgeSource::installed()) {
+        m_screen.showNotification(QStringLiteral("Favoriten"), QStringLiteral("Lied gemerkt"),
+                                  QStringLiteral("TuneBridge ist nicht installiert."));
+        return;
+    }
+    if (m_mpris.serviceFor(QStringLiteral("harbour-tunebridge")).isEmpty()) {
+        QString err;
+        if (m_apps.launch(QStringLiteral("harbour-tunebridge"), &err) == AppCatalog::Failed)
+            appendLog(QStringLiteral("TuneBridge: Start nicht möglich (%1)").arg(err));
+    }
+    m_likeSent.clear(); // a tap asks again for everything still waiting
+    m_likeClock.start();
+    m_likeTimer.start();
+    sendLikes();
+}
+
+void Controller::sendLikes()
+{
+    const QString svc = tuneBridgeControl();
+    bool waiting = false, changed = false, saved = false;
+    for (QString &e : m_liked) {
+        if (!e.endsWith(QLatin1String("\t0"))) continue;
+        const QString artist = e.section(QLatin1Char('\t'), 0, 0), title = e.section(QLatin1Char('\t'), 1, 1);
+        if (inTuneBridgeFavs(artist, title)) {
+            e.chop(1);
+            e += QLatin1Char('1');
+            changed = true;
+            saved = true;
+            continue;
+        }
+        waiting = true;
+        if (!svc.isEmpty() && !m_likeSent.contains(e)) {
+            m_likeSent.insert(e);
+            m_mpris.openUri(svc, QStringLiteral("tunebridge:favorite?artist=%1&title=%2")
+                                     .arg(QString::fromUtf8(QUrl::toPercentEncoding(artist)),
+                                          QString::fromUtf8(QUrl::toPercentEncoding(title))));
+        }
+    }
+    if (changed) QSettings().setValue(QStringLiteral("carradio/liked"), m_liked);
+    const bool late = m_likeClock.elapsed() > 30000;
+    if (waiting && !late) return;
+    m_likeTimer.stop();
+    if (!waiting && saved) {
+        appendLog(QStringLiteral("Autoradio: Lied steht in den TuneBridge-Favoriten"));
+        m_screen.showNotification(QStringLiteral("Favoriten"), QStringLiteral("In TuneBridge gespeichert"), QString());
+    } else if (waiting) {
+        appendLog(svc.isEmpty() ? QStringLiteral("Autoradio: Lied wartet, TuneBridge ohne Auto-Erweiterung")
+                                : QStringLiteral("Autoradio: Lied wartet, TuneBridge hat es nicht in die Favoriten gelegt"));
+        m_screen.showNotification(QStringLiteral("Favoriten"), QStringLiteral("Gemerkt, noch nicht in TuneBridge"),
+                                  QStringLiteral("TuneBridge braucht dafür ein Update. SailAuto schickt es beim nächsten Herz wieder."));
+    }
 }
 
 RadioArt::Station Controller::radioStation(const Exlap::FmStation &st) const

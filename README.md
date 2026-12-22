@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.83.0 – Herz im Radio, Liednamen aus der Online-Playlist, Theme**:
+- **Herz**: Auf der Radioseite neben dem Liedtitel. SailAuto bittet TuneBridge, das Lied zu den Favoriten zu legen, und startet TuneBridge dafür, wenn es nicht läuft. „In TuneBridge gespeichert“ kommt erst, wenn das Lied dort wirklich in den Favoriten steht.
+  - **TuneBridge braucht dafür ein Update** (`tunebridge:favorite`, `docs/tunebridge-carlink.md`). Bis dahin merkt sich SailAuto das Lied und fragt beim nächsten Herz wieder.
+- **Liednamen**: Zuerst gilt der Titel aus dem Internetstream des Senders (Online-Playlist), der Radiotext nur, solange dort nichts kommt. Passt der Stream nur ähnlich zum Sendernamen, gewinnt der Radiotext. Der Stream wird jetzt bei laufendem Radio alle 30 s gefragt (Dienst „Liedtitel fürs Autoradio“ schaltet das ab).
+- **Theme**: VW Blau, Sailfish und Retro gelten auch im Radio. Die Farbe vom Senderlogo gibt es nur noch beim Look „Standard“.
+
 **0.82.0 – Adresssuche**:
 - **Adresssuche**: Die Anfrage an die Offline-Suche am Telefon (OSM Scout Server) hatte keine Zeitgrenze. Nahm der Server die Verbindung an und antwortete nie, kam nichts zurück, und im Protokoll stand auch nichts.
   - Jetzt gilt eine Grenze von 20 s, danach sucht SailAuto online (Photon).

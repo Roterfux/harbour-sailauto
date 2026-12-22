@@ -107,7 +107,8 @@ Palette CarScreen::pal() const
 Palette CarScreen::radioPal() const
 {
     Palette c = pal();
-    if (m_radioAccent.isValid()) c.accent = Themes::readable(m_radioAccent, c.panel);
+    // a chosen look wins; only "Standard" takes the colour of the station logo
+    if (m_look == Themes::Standard && m_radioAccent.isValid()) c.accent = Themes::readable(m_radioAccent, c.panel);
     return c;
 }
 
@@ -2705,7 +2706,7 @@ void CarScreen::touch(int action, int x, int y)
                     else if (b.second.startsWith(QLatin1String("tune:")))
                         emit carRadioCommand(hold && b.second.startsWith(QLatin1String("tune:h:")) ? QStringLiteral("forget:") + b.second.mid(5)
                                                                                                     : b.second);
-                    else if (m_radioCmds.contains(b.second)) emit carRadioCommand(b.second);
+                    else if (b.second == QLatin1String("like") || m_radioCmds.contains(b.second)) emit carRadioCommand(b.second);
                     break;
                 }
         } else if (m_page == Music && !m_hasPlayer) {
@@ -4640,13 +4641,24 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
             m_radioStation.isEmpty() ? (any ? QStringLiteral("Radio") : QStringLiteral("Kein Radiotext")) : m_radioStation);
     y += bar * 3 / 4 + pad / 3;
     if (!m_radioSong.isEmpty()) {
+        // heart, right of title and artist: keep this song
+        const int hs = bar;
+        const QRect heart(col.right() - hs + 1, y + bar / 12, hs, hs);
+        const bool heartDown = down0 && heart.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2).contains(m_touch);
+        p.setPen(Qt::NoPen);
+        p.setBrush(heartDown ? c.panelPressed : c.panel);
+        p.drawEllipse(heart);
+        drawMdi(p, QRectF(heart).adjusted(hs / 4.5, hs / 4.5, -hs / 4.5, -hs / 4.5),
+                m_radioLiked ? QStringLiteral("heart") : QStringLiteral("heart_outline"), c.accent);
+        m_radioBtns.append(qMakePair(heart.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2), QStringLiteral("like")));
+        const int textW = col.width() - hs - pad / 2;
         font(bar / 2, true);
         p.setPen(c.text);
-        drawFit(p, QRect(col.left(), y, col.width(), bar * 2 / 3), Qt::AlignLeft | Qt::AlignVCenter, m_radioSong);
+        drawFit(p, QRect(col.left(), y, textW, bar * 2 / 3), Qt::AlignLeft | Qt::AlignVCenter, m_radioSong);
         y += bar * 2 / 3;
         font(bar * 2 / 5, false);
         p.setPen(c.dim);
-        drawFit(p, QRect(col.left(), y, col.width(), bar / 2), Qt::AlignLeft | Qt::AlignVCenter, m_radioArtist);
+        drawFit(p, QRect(col.left(), y, textW, bar / 2), Qt::AlignLeft | Qt::AlignVCenter, m_radioArtist);
         y += bar / 2 + pad / 3;
         // how far the song is: estimate (song start seen in the radio text, length from the cover search)
         const qint64 now = radioSongNow();

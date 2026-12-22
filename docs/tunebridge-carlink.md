@@ -39,6 +39,8 @@ Amber.Mpris kann das schon.
    | `tunebridge:play?source=search&start=N` | Die gemerkte Suche ab Song `N` als Warteschlange abspielen. |
    | `tunebridge:fetch?kind=K&id=I` | (ab SailAuto 0.32) Liste laden wie beim Öffnen (Spotify), **nicht** abspielen, und die Kopie `list-<kind>-<id>.json` schreiben wie sonst beim Öffnen. SailAuto wartet bis 25 s darauf und zeigt dann die Songs. Für Listen, die am Telefon noch nie geöffnet wurden. |
 
+   | `tunebridge:favorite?artist=A&title=T` | (ab SailAuto 0.83, Herz im Radio) Lied `A – T` online suchen, den besten Treffer in die Favoriten legen (`favourites.json`, wie beim Herz in TuneBridge; bei angemeldetem Spotify auch „Lieblingssongs“, wenn das Herz das sonst tut). Ist es schon drin: nichts tun. Nicht abspielen. SailAuto liest danach `favourites.json` und meldet „gespeichert“, sobald Titel und Künstler passen. |
+
    Unbekanntes einfach ignorieren.
 
    Cover: Beim Abspielen wie bisher `mpris:artUrl` in den MPRIS-Metadaten

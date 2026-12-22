@@ -127,12 +127,14 @@ void RadioNow::findNext(const QStringList &tries)
             // only a related name: another station's songs must never show as ours
             if (loose.isEmpty() && want.size() >= 3 && got.size() >= 3 && (got.contains(want) || want.contains(got))) loose = url;
         }
+        const bool related = best.isEmpty() && !loose.isEmpty();
         if (best.isEmpty()) best = loose;
         if (best.isEmpty()) {
             findNext(tries.mid(1));
             return;
         }
         m_streams.insert(key, best);
+        if (related) m_loose.insert(key);
         m_url = best;
         emit log(QStringLiteral("Autoradio: Internetstream zum Sender gefunden"));
         poll();
@@ -144,6 +146,8 @@ void RadioNow::findNext(const QStringList &tries)
 void RadioNow::poll()
 {
     if (m_url.isEmpty() || m_reply) return;
+    // the online song now wins over the radio text: never keep one the stream stopped confirming
+    if (!m_title.isEmpty() && m_lastTitle.isValid() && m_lastTitle.elapsed() > 100000) setSong(QString(), QString());
     QNetworkRequest req{QUrl(m_url)};
     req.setRawHeader("Icy-MetaData", "1");
     req.setRawHeader("User-Agent", "SailAuto (Sailfish OS car radio)");
@@ -202,7 +206,16 @@ void RadioNow::parseMeta(const QByteArray &meta)
         setSong(QString(), QString());
         return;
     }
-    setSong(t.left(dash).trimmed(), t.mid(dash + 3).trimmed());
+    const QString artist = t.left(dash).trimmed(), title = t.mid(dash + 3).trimmed();
+    for (const QString &n : RadioArt::logoNames(m_station)) { // "HITRADIO OE3 - die beste Musik" is no song
+        const QString c = compactName(n);
+        if (c.size() >= 3 && (compactName(artist).startsWith(c) || compactName(title) == c)) {
+            setSong(QString(), QString());
+            return;
+        }
+    }
+    m_lastTitle.start();
+    setSong(artist, title);
 }
 
 void RadioNow::setSong(const QString &artist, const QString &title)

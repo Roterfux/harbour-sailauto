@@ -12,6 +12,7 @@
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 
 class QNetworkAccessManager;
@@ -26,6 +27,8 @@ public:
     void follow(const RadioArt::Station &station);
     QString artist() const { return m_artist; }
     QString title() const { return m_title; }
+    // false: the stream was found by a related name only, it may be a sister station
+    bool exact() const { return !m_loose.contains(m_key); }
     qint64 songMs() const; // since the title changed while we watched, -1 unknown
 
 signals:
@@ -43,6 +46,8 @@ private:
     RadioArt::Station m_station;
     QString m_key;                       // station being followed
     QHash<QString, QString> m_streams;   // station key -> stream url ("" none)
+    QSet<QString> m_loose;               // station keys whose stream name only resembles ours
+    QElapsedTimer m_lastTitle;           // last time the stream sent a title
     QString m_url;
     QTimer m_poll;
     QPointer<QNetworkReply> m_reply;

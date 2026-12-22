@@ -446,6 +446,16 @@ private:
     static qint64 radioNameKey(const Exlap::FmStation &st) { return st.pi > 0 ? -qint64(st.pi) : st.freq; }
     RadioArt::Station radioStation(const Exlap::FmStation &st) const;
     TuneBridgeSource m_tb;
+    // Hearted radio songs: "artist\ttitle\t0|1" (1: seen in TuneBridge's favourites)
+    void likeRadioSong();
+    void sendLikes();
+    bool inTuneBridgeFavs(const QString &artist, const QString &title) const;
+    int likeIndex(const QString &artist, const QString &title) const;
+    QStringList m_liked;
+    QString m_nowArtist, m_nowTitle;  // the radio song shown
+    QSet<QString> m_likeSent;         // asked TuneBridge since the last tap
+    QTimer m_likeTimer;
+    QElapsedTimer m_likeClock;
     QVector<QueueItem> m_tbQueue;   // shown TuneBridge songs (playable ones)
     QString m_tbListName;
     bool m_kbForTuneBridge = false; // music keyboard searches TuneBridge, not radio
