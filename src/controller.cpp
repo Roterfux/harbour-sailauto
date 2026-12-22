@@ -3394,35 +3394,30 @@ QString Controller::servicesSummary() const
     return parts.join(QStringLiteral(" · "));
 }
 
-void Controller::testService(const QString &key)
+SelfTest *Controller::selfTest()
 {
-    int kind = -1;
-    for (int i = 0; i < Services::Count; ++i)
-        if (Services::key(Services::Kind(i)) == key) kind = i;
-    if (kind < 0) return;
-    const QString url = Services::probeUrl(Services::Kind(kind));
-    if (url.isEmpty()) {
-        emit serviceTested(key, false, QStringLiteral("ist aus"));
-        return;
-    }
-    if (!m_probeNet) m_probeNet = Services::newNet(this);
-    QNetworkRequest req{QUrl(url)};
-    req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    QNetworkReply *r = m_probeNet->get(req);
-    QElapsedTimer clock;
-    clock.start();
-    QTimer::singleShot(8000, r, [r]() { if (r->isRunning()) r->abort(); });
-    connect(r, &QNetworkReply::finished, this, [this, r, key, clock, url]() {
-        r->deleteLater();
-        const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QString host = QUrl(url).host() + (QUrl(url).port() > 0 ? QStringLiteral(":%1").arg(QUrl(url).port()) : QString());
-        // Any HTTP answer below 500 means: the server is there
-        const bool ok = code > 0 && code < 500;
-        const QString text = ok ? QStringLiteral("%1 antwortet in %2 ms").arg(host).arg(clock.elapsed())
-                                : QStringLiteral("%1: %2").arg(host, code ? QStringLiteral("HTTP %1").arg(code) : r->errorString());
-        appendLog(QStringLiteral("Dienste: %1 – %2").arg(key, text));
+    if (m_selfTest) return m_selfTest;
+    m_selfTest = new SelfTest(this);
+    connect(m_selfTest, &SelfTest::result, this, [this](const QString &key, bool ok, const QString &text) {
+        appendLog(QStringLiteral("Dienste: %1 – %2 %3").arg(key, ok ? QStringLiteral("ok,") : QStringLiteral("FEHLER,"), text));
         emit serviceTested(key, ok, text);
     });
+    connect(m_selfTest, &SelfTest::done, this, [this](const QString &summary) {
+        appendLog(QStringLiteral("Selbsttest: ") + summary);
+        emit selfTestDone(summary);
+    });
+    return m_selfTest;
+}
+
+void Controller::testService(const QString &key)
+{
+    for (int i = 0; i < Services::Count; ++i)
+        if (Services::key(Services::Kind(i)) == key) selfTest()->run(Services::Kind(i));
+}
+
+void Controller::testAllServices()
+{
+    selfTest()->runAll();
 }
 
 QVariantList Controller::dependencies() const

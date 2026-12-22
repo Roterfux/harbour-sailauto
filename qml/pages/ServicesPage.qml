@@ -11,10 +11,21 @@ Page {
     property var deps: controller.dependencies()
     property var results: ({})
 
+    property string summary: ""
+
     function reload() { services = controller.services() }
+    function testAll() {
+        var r = page.results
+        for (var i = 0; i < page.services.length; ++i) r[page.services[i].key] = qsTr("prüfe …")
+        page.results = r
+        page.resultsChanged()
+        page.summary = qsTr("Selbsttest läuft …")
+        controller.testAllServices()
+    }
 
     Connections {
         target: controller
+        onSelfTestDone: page.summary = summary
         onServiceTested: {
             var r = page.results
             r[key] = (ok ? "✓ " : "✗ ") + text
@@ -29,16 +40,8 @@ Page {
 
         PullDownMenu {
             MenuItem {
-                text: qsTr("Alle testen")
-                onClicked: {
-                    for (var i = 0; i < page.services.length; ++i) {
-                        var r = page.results
-                        r[page.services[i].key] = qsTr("prüfe …")
-                        page.results = r
-                        controller.testService(page.services[i].key)
-                    }
-                    page.resultsChanged()
-                }
+                text: qsTr("Selbsttest")
+                onClicked: page.testAll()
             }
         }
 
@@ -57,6 +60,21 @@ Page {
                                   + "Eigene Adressen unten bleiben erlaubt.")
                 checked: controller.setting("svc/offlineOnly", false)
                 onCheckedChanged: { controller.setSetting("svc/offlineOnly", checked); page.reload() }
+            }
+
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("Selbsttest aller Dienste")
+                onClicked: page.testAll()
+            }
+            Label {
+                visible: page.summary !== ""
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.highlightColor
+                text: page.summary
             }
 
             IconSection { text: qsTr("Server"); icon: "link" }

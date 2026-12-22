@@ -39,6 +39,7 @@
 #include "media/ytdlp.h"
 #include "media/radioart.h"
 #include "media/radionow.h"
+#include "net/selftest.h"
 #include "nav/speedcams.h"
 
 #include <QDateTime>
@@ -131,6 +132,7 @@ public:
     Q_INVOKABLE void renameFavorite(int index, const QString &name);
     Q_INVOKABLE QString currentDestination() const; // empty without a route     // month, records, style, when you drive, forecasts
     Q_INVOKABLE void testService(const QString &key);
+    Q_INVOKABLE void testAllServices();
     Q_INVOKABLE QVariantList dependencies() const;
     // Simple settings for the settings page (stored in QSettings, applied at once):
     // map/marker 0 car 1 arrow, map/range -1 near 0 normal 1 far, map/smooth, power/save
@@ -199,6 +201,7 @@ public:
 signals:
     void tripsChanged();
     void serviceTested(const QString &key, bool ok, const QString &text);
+    void selfTestDone(const QString &summary);
     void listeningChanged();
     void certWarningChanged();
     void statusChanged();
@@ -330,7 +333,8 @@ private:
     void saveFavorites(const QVariantList &l);
     void updateDayNight();
     bool m_darkRecheck = false;
-    class QNetworkAccessManager *m_probeNet = nullptr;
+    SelfTest *m_selfTest = nullptr;
+    SelfTest *selfTest();
     static bool linkOn(const char *app); // link to another app allowed (Dienste page)
     QString servicesSummary() const;
     static double sunElevation(double lat, double lon, const QDateTime &utc);

@@ -20,6 +20,7 @@
 #include "nav/speedcams.h"
 #include "nav/speedlimit.h"
 #include "nav/traffic.h"
+#include "net/selftest.h"
 #include "net/services.h"
 #include "weather/weather.h"
 
@@ -103,6 +104,9 @@ QByteArray weather(const QString &query)
 // path (without query) and query of one request -> body; empty: 404
 QByteArray answer(const QString &path, const QString &query)
 {
+    if (path == "/status") return j("{'version':'test'}");
+    if (path == "/radio/json/stats") return j("{'stations':1}");
+    if (path == "/piped/trending") return "[]";
     if (path == "/weather") return weather(query);
     if (path == "/reverse") return j("{'features':[{'properties':{'city':'Teststadt'}}]}");
     if (path == "/warn") {
@@ -340,6 +344,31 @@ void run()
     }
 }
 
+// The self-test of the "Dienste" page itself, against the same server
+void appSelfTest()
+{
+    SelfTest t;
+    QStringList bad;
+    QString summary;
+    QObject::connect(&t, &SelfTest::result, [&](const QString &key, bool ok, const QString &text) {
+        if (!ok) bad << key + ": " + text;
+    });
+    QObject::connect(&t, &SelfTest::done, [&](const QString &s) { summary = s; });
+    QSettings().setValue("traffic/key", "test");
+    t.runAll();
+    wait([&] { return !summary.isEmpty(); });
+    check("Selbsttest in der App", bad.isEmpty() && summary.startsWith(QString::number(int(Services::Count)) + " in Ordnung"),
+          summary + bad.join(", "));
+    // and it must notice a wrong answer
+    qputenv("SAILAUTO_FUEL_URL", (base() + "/nichts").toLatin1());
+    qputenv("SAILAUTO_WEATHER_URL", (base() + "/reverse").toLatin1());
+    summary.clear();
+    bad.clear();
+    t.runAll();
+    wait([&] { return !summary.isEmpty(); });
+    check("Selbsttest merkt Fehler", bad.size() == 2, bad.join(", "));
+}
+
 // Is every real server there? Any answer below HTTP 500 counts (no key: 401 / 403).
 int live()
 {
@@ -388,11 +417,12 @@ int main(int argc, char **argv)
         {"SAILAUTO_ROUTE_ONLINE_URL", "/route"}, {"SAILAUTO_TRACE_URL", "/trace"}, {"SAILAUTO_TRACE_ONLINE_URL", "/trace"},
         {"SAILAUTO_TRAFFIC_URL", "/traffic"}, {"SAILAUTO_FUEL_URL", "/fuel"}, {"SAILAUTO_OVERPASS_URL", "/overpass"},
         {"SAILAUTO_RADIO_URL", "/radio"}, {"SAILAUTO_COVER_URL", "/cover"}, {"SAILAUTO_PIPED_URL", "/piped"},
-        {"SAILAUTO_TILEJSON_URL", "/tilejson"}, {"SAILAUTO_TERRAIN_URL", "/terrain/{z}/{x}/{y}.png"}};
+        {"SAILAUTO_TILEJSON_URL", "/tilejson"}, {"SAILAUTO_STATUS_URL", "/status"}, {"SAILAUTO_TERRAIN_URL", "/terrain/{z}/{x}/{y}.png"}};
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
     run();
+    appSelfTest();
     std::printf("Selbsttest: %d OK, %d FEHLER\n", passed, failed);
     return failed ? 1 : 0;
 }

@@ -116,8 +116,14 @@ QString probeUrl(Kind k)
         if (k == Map) return QStringLiteral("http://127.0.0.1:8553/v1/mbgl/tile?z=0&x=0&y=0");
         return defaultOffline(k);
     }
-    QString u = onlineUrl(k);
-    if (k == Routing && rawMode(k) != Custom) u += QStringLiteral("/status");
+    // environment overrides: the same as the clients use (tests)
+    static const char *kEnv[] = {nullptr, "SAILAUTO_PHOTON_URL", "SAILAUTO_REVERSE_URL", "SAILAUTO_TILEJSON_URL",
+                                 "SAILAUTO_OVERPASS_URL", "SAILAUTO_WEATHER_URL", "SAILAUTO_RADIO_URL", "SAILAUTO_TRAFFIC_URL",
+                                 "SAILAUTO_FUEL_URL", "SAILAUTO_TERRAIN_URL", "SAILAUTO_WARN_URL", "SAILAUTO_PIPED_URL",
+                                 "SAILAUTO_OVERPASS_URL", "SAILAUTO_OVERPASS_URL", "SAILAUTO_COVER_URL", "SAILAUTO_RADIO_URL"};
+    static_assert(sizeof(kEnv) / sizeof(*kEnv) == Count, "one per service");
+    QString u = onlineUrl(k, k == Routing ? "SAILAUTO_STATUS_URL" : kEnv[k]);
+    if (k == Routing && rawMode(k) != Custom && qgetenv("SAILAUTO_STATUS_URL").isEmpty()) u += QStringLiteral("/status");
     if (k == Search) u += QStringLiteral("?q=Berlin&limit=1");
     if (k == Places) u += QStringLiteral("?lat=52.52&lon=13.40");
     if (k == Weather) u += QStringLiteral("?latitude=52.5&longitude=13.4&current=temperature_2m");

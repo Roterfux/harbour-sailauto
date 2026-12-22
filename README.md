@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.85.0 – Selbsttest in der App**:
+- **Selbsttest**: Seite Dienste, Knopf „Selbsttest aller Dienste“ (auch im Pulldown-Menü). Jeder eingeschaltete Dienst wird wirklich gefragt, und die Antwort muss so aussehen, wie SailAuto sie lesen kann. „Antwortet irgendwas“ reicht nicht mehr.
+  - Unter jedem Dienst steht ✓ oder ✗ mit dem Grund, oben die Summe. Beides steht auch im Protokoll.
+  - Ausgeschaltete Dienste und TomTom ohne Schlüssel zählen als „nicht geprüft“.
+  - Bei „Nur Telefon“ und eigener Adresse wird nur geprüft, ob der Server antwortet.
+
 **0.84.0 – Selbsttest der Dienste, verlorene Anfragen**:
 - **Selbsttest**: Vor jedem RPM-Build fragt jede Dienst-Klasse einen nachgebauten Server, und das Ergebnis wird geprüft (19 Punkte, `tests/selftest.cpp`). Schlägt einer fehl, gibt es kein RPM. Zusätzlich meldet der Build, welche echten Server gerade nicht antworten (nur Hinweis).
 - **Netz**: Scheiterte eine Anfrage oder wechselte das Netz, wurden gleichzeitig laufende Anfragen still mit abgebrochen (z. B. Unwetterwarnungen und Ortsname neben dem Wetter). Gefunden durch den Selbsttest, behoben.

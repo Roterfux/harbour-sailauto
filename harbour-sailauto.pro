@@ -74,6 +74,7 @@ HEADERS += \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/net/services.h \
+    src/net/selftest.h \
     src/nav/speedlimit.h \
     src/nav/traffic.h \
     src/media/tunebridge.h \
@@ -126,6 +127,7 @@ SOURCES += \
     src/ui/mdi.cpp \
     src/video/droidmediaenc.cpp \
     src/net/services.cpp \
+    src/net/selftest.cpp \
     src/nav/speedlimit.cpp \
     src/nav/traffic.cpp \
     src/media/tunebridge.cpp \
