@@ -31,7 +31,7 @@ Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 - Fertig, wenn: eine Gegenstelle, die nie antwortet, im Test keinen Hänger über 500 ms auslöst. **Erfüllt**, prüft die CI vor jedem RPM: längste Pause 10 ms, vorher bis 2 s.
 - Bleibt blockierend: die Version von droidmedia (`rpm -q`), einmal pro App-Start vor dem ersten Bild. Dazu PulseAudio beim Umleiten des Tons (`audiorouter.cpp`). Beides meldet der Hänger-Melder, wenn es lange dauert.
 - `ping timeout`: **geklärt, kein Fehler von SailAuto.** Der Simulator las und schrieb sein TLS-Objekt gleichzeitig aus zwei Threads. Ab und zu starb dabei sein Empfangs-Thread, danach zählte er keine Antworten mehr. Einzeln nachgestellt: ohne Sperre 2 von 2 Läufen mit genau diesem Fehler, mit Sperre keiner in 312.000 Lesevorgängen. In `tools/hu_sim.py` behoben.
-- Neu aufgefallen: Der Speicher wächst in einer 200-s-Fahrt im Simulator von 40 auf 235 MB. Ob er danach stehen bleibt, klärt der Dauerlauf in Schritt 3.
+- Speicher in einer 8-Minuten-Fahrt im Simulator: steigt von 40 auf 231 MB und bleibt ab Minute 4 genau dort. Kein Leck zu sehen; Stunden prüft erst der Dauerlauf in Schritt 3.
 
 ### 3. Automatisch prüfen, vor jedem RPM (0.90)
 - Den Auto-Simulator in die CI: Verbindung, Bild, Touch auf jeder Seite, Trennen und neu Verbinden.
