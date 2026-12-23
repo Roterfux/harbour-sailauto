@@ -7,6 +7,9 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVector>
+
+class QDBusMessage;
 
 struct PhoneState {
     int battery = -1;          // percent, -1 unknown
@@ -42,9 +45,12 @@ signals:
 private:
     void poll();
     void readBattery(PhoneState &s) const;
-    void readModem(PhoneState &s) const;
-    void readConnman(PhoneState &s) const;
-    void readBluetooth(PhoneState &s) const;
+    // Each reads one answer; no answer in time: the old values stay
+    void readModem(PhoneState &s, const QVector<QDBusMessage> &registrations) const;
+    void readConnman(PhoneState &s, const QDBusMessage &services) const;
+    void readBluetooth(PhoneState &s, const QDBusMessage &objects) const;
+    void update(const PhoneState &s);
+    bool m_polling = false;
 
     QTimer m_timer;
     PhoneState m_state;

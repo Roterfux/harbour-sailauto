@@ -199,6 +199,7 @@ public:
     double kbps() const { return m_kbps; }
 
 signals:
+    void ytDlpInfoChanged();
     void tripsChanged();
     void serviceTested(const QString &key, bool ok, const QString &text);
     void selfTestDone(const QString &summary);
@@ -224,6 +225,8 @@ private:
     bool requestAoa(const QString &cmd);
     QString aoaState() const;
     QString phoneBluetoothAddress(QString *why = nullptr) const;
+    void fetchBluetoothAddress();
+    QString m_btAddress, m_btWhy; // from BlueZ; why it has none
     void onSessionState(aap::Session::State s);
     void onVideoStart(const aap::VideoConfig &cfg);
     void onVideoStop();
@@ -346,6 +349,8 @@ private:
     void onNavSearch(const QString &text);
     void sendToPureMaps(const QString &text);
     QVector<MprisClient::Entry> m_browse;
+    QString m_browseOf;        // the player these lists are from
+    bool m_rootShown = false;  // the first page of the music list is on screen
     // Music list in the car: own sources (radio, files) + the player's lists
     OwnPlayer m_own;
     AppSources m_appSources;
@@ -444,6 +449,7 @@ private:
     QColor m_ambience;
     bool m_ambienceRead = false;
     void readAmbience();
+    void setAmbienceText(QString v);
     void radioTune(const QString &name, qint64 freq = 0);
     void radioTuneStep();
     void pushRadioStations();
@@ -501,7 +507,7 @@ private:
     static QString episodeStatus(const Episode &e);
     void playEpisodeList(const QVector<QPair<int, int>> &list, int index);
     void showItems(const QVector<BrowseItem> &items, bool push);
-    void showBrowseRoot();
+    void showBrowseRoot(bool askPlayer = true);
     void openFolder(const QString &dir);
     void onBrowsePick(int i);
     // Calls

@@ -107,6 +107,9 @@ class HeadUnit:
         self.partial = {}
         self.lock = threading.Lock()
         self.pings = self.pongs = 0
+        self.ping_sent = []       # times of the pings still open
+        self.slowest_pong = 0.0   # longest wait for an answer ...
+        self.own_stall = 0.0      # ... and the longest time this simulator did not read itself
         self.session = None
         self.frames = 0
         self.config_msgs = 0
@@ -166,10 +169,14 @@ class HeadUnit:
         self.sock.sendall(hdr + chunk)
 
     def recv_loop(self):
+        back = time.monotonic()
         while not self.done:
+            self.own_stall = max(self.own_stall, time.monotonic() - back)
             try:
                 data = self.sock.recv(65536)
+                back = time.monotonic()
             except socket.timeout:
+                back = time.monotonic()
                 continue
             except OSError:
                 break
@@ -225,6 +232,7 @@ class HeadUnit:
                 self.done = True
                 return
             self.pings += 1
+            self.ping_sent.append(time.monotonic())
             self.send(CH_CONTROL, PING_REQUEST, b"", enc=False)
 
     def handshake_step(self):
@@ -265,6 +273,8 @@ class HeadUnit:
                 self.send(CH_CONTROL, SD_RESPONSE, self.discovery or self.sd_response())
             elif msg_id == PING_RESPONSE:
                 self.pongs += 1
+                if self.ping_sent:
+                    self.slowest_pong = max(self.slowest_pong, time.monotonic() - self.ping_sent.pop(0))
             elif msg_id == 0x12:  # AUDIO_FOCUS_REQUEST -> grant like a car
                 req = pb_parse(p).get(1, [0])[0]
                 state = {1: 1, 2: 2, 3: 2, 4: 3}.get(req, 1)  # GAIN/TRANSIENT/LOSS
@@ -907,6 +917,7 @@ def main():
         print("exlap           : %d frames, %d logins ok, %d subscriptions" % (getattr(hu, "ex_frames", 0), getattr(hu, "ex_auth_ok", 0), len(getattr(hu, "ex_subs", []))))
     print("video bytes     : %d" % hu.video_bytes)
     print("pings/pongs     : %d/%d" % (hu.pings, hu.pongs))
+    print("slowest pong    : %.2f s (simulator itself busy for up to %.2f s)" % (hu.slowest_pong, hu.own_stall))
     print("errors          : %s" % (hu.errors or "none"))
     ok = hu.frames > 0 and hu.config_msgs == 1 and not hu.errors and hu.pongs >= hu.pings - 1
     print("RESULT          :", "OK" if ok else "FAIL")

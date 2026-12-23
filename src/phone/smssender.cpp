@@ -1,5 +1,5 @@
 #include "smssender.h"
-#include "../diag/watchdog.h"
+#include "../net/dbusasync.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -17,16 +17,6 @@ const char kCdService[] = "org.freedesktop.Telepathy.ChannelDispatcher";
 const char kCdPath[] = "/org/freedesktop/Telepathy/ChannelDispatcher";
 const char kReqIface[] = "org.freedesktop.Telepathy.ChannelRequest";
 const char kTp[] = "org.freedesktop.Telepathy.";
-
-QVariant dbusProperty(const QString &service, const QString &path, const QString &iface, const QString &name)
-{
-    QDBusMessage m = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-    m << iface << name;
-    const Watchdog::Task watch("SMS: Dienst abfragen");
-    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 5000);
-    if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return QVariant();
-    return r.arguments().first().value<QDBusVariant>().variant();
-}
 
 QList<QDBusObjectPath> paths(const QVariant &v)
 {
@@ -49,39 +39,48 @@ QList<QDBusObjectPath> paths(const QVariant &v)
 
 SmsSender::SmsSender(QObject *parent) : QObject(parent) {}
 
-QString SmsSender::ringAccount(QString *error) const
-{
-    const QList<QDBusObjectPath> accounts = paths(dbusProperty(QString::fromLatin1(kAmService), QString::fromLatin1(kAmPath),
-                                                           QString::fromLatin1(kAmService), QStringLiteral("ValidAccounts")));
-    if (accounts.isEmpty()) {
-        *error = QStringLiteral("kein Telepathy-Konto");
-        return QString();
-    }
-    for (const QDBusObjectPath &a : accounts) {
-        if (!a.path().contains(QStringLiteral("/ring/tel/"))) continue; // the SIM, not XMPP & co
-        const QVariant en = dbusProperty(QString::fromLatin1(kAmService), a.path(), QStringLiteral("org.freedesktop.Telepathy.Account"), QStringLiteral("Enabled"));
-        if (en.isValid() && !en.toBool()) continue;
-        return a.path();
-    }
-    *error = QStringLiteral("kein SIM-Konto (ring)");
-    return QString();
-}
-
 void SmsSender::send(const QString &number, const QString &text)
 {
     if (busy()) {
         emit done(number, false, QStringLiteral("es wird schon gesendet"));
         return;
     }
-    QString err;
-    const QString account = ringAccount(&err);
-    if (account.isEmpty()) {
-        emit log(QStringLiteral("SMS: nicht gesendet (%1)").arg(err));
-        emit done(number, false, err);
-        return;
-    }
     m_number = number;
     m_text = text;
+    DBusAsync::call(QDBusConnection::sessionBus(),
+                    DBusAsync::get(QString::fromLatin1(kAmService), QString::fromLatin1(kAmPath), QString::fromLatin1(kAmService), QStringLiteral("ValidAccounts")),
+                    10000, this, [this](const QDBusMessage &r) {
+        const QList<QDBusObjectPath> all = paths(DBusAsync::value(r));
+        if (all.isEmpty()) {
+            finish(false, DBusAsync::timedOut(r) ? QStringLiteral("Telepathy antwortet nicht") : QStringLiteral("kein Telepathy-Konto"));
+            return;
+        }
+        QStringList sims;
+        for (const QDBusObjectPath &a : all)
+            if (a.path().contains(QStringLiteral("/ring/tel/"))) sims << a.path(); // the SIM, not XMPP & co
+        nextAccount(sims);
+    });
+}
+
+void SmsSender::nextAccount(QStringList accounts)
+{
+    if (accounts.isEmpty()) {
+        finish(false, QStringLiteral("kein SIM-Konto (ring)"));
+        return;
+    }
+    const QString a = accounts.takeFirst();
+    DBusAsync::call(QDBusConnection::sessionBus(),
+                    DBusAsync::get(QString::fromLatin1(kAmService), a, QStringLiteral("org.freedesktop.Telepathy.Account"), QStringLiteral("Enabled")),
+                    10000, this, [this, a, accounts](const QDBusMessage &r) {
+        const QVariant on = DBusAsync::value(r);
+        if (on.isValid() && !on.toBool()) nextAccount(accounts);
+        else sendWith(a);
+    });
+}
+
+void SmsSender::sendWith(const QString &account)
+{
+    const QString number = m_number;
     QVariantMap req;
     req.insert(QString::fromLatin1(kTp) + QStringLiteral("Channel.ChannelType"), QString::fromLatin1(kTp) + QStringLiteral("Channel.Type.Text"));
     req.insert(QString::fromLatin1(kTp) + QStringLiteral("Channel.TargetHandleType"), QVariant::fromValue<uint>(1)); // contact

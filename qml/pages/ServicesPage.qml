@@ -13,6 +13,8 @@ Page {
 
     property string summary: ""
 
+    property int ytAsked: 0
+
     function reload() { services = controller.services() }
     function testAll() {
         var r = page.results
@@ -26,6 +28,7 @@ Page {
     Connections {
         target: controller
         onSelfTestDone: page.summary = summary
+        onYtDlpInfoChanged: page.ytAsked++ // the version came later
         onServiceTested: {
             var r = page.results
             r[key] = (ok ? "✓ " : "✗ ") + text
@@ -132,7 +135,7 @@ Page {
                         description: (currentIndex === 1 ? qsTr("Nur Piped.")
                                       : currentIndex === 2 ? qsTr("Nur yt-dlp auf dem Telefon: Suche, Playlists, Abspielen. Keine Trends.")
                                       : qsTr("Wie FinTube: yt-dlp auf dem Telefon für Suche und Abspielen (Bild und Ton getrennt, bis 480p), Piped nur als Ersatz und für Trends."))
-                                     + " " + (visible ? controller.ytDlpInfo() : "")
+                                     + " " + (visible && page.ytAsked >= 0 ? controller.ytDlpInfo() : "")
                         menu: ContextMenu {
                             MenuItem { text: qsTr("Automatisch (yt-dlp, sonst Piped)") }
                             MenuItem { text: qsTr("Nur Piped") }

@@ -1,5 +1,5 @@
 #include "obd.h"
-#include "../diag/watchdog.h"
+#include "../net/dbusasync.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -97,17 +97,10 @@ QDBusConnection bleBus()
     return qgetenv("SAILAUTO_BLE_BUS") == "session" ? QDBusConnection::sessionBus() : QDBusConnection::systemBus();
 }
 typedef QMap<QString, QMap<QString, QVariantMap>> Objects; // path -> interface -> properties
-Objects managedObjects(QString *error)
+Objects managedObjects(const QDBusMessage &r)
 {
-    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kBluez), QStringLiteral("/"),
-                                                    QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
-    const Watchdog::Task watch("OBD: Bluetooth-Geräte lesen");
-    const QDBusMessage r = bleBus().call(m, QDBus::Block, 3000);
     Objects out;
-    if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) {
-        if (error) *error = r.errorMessage().isEmpty() ? QStringLiteral("BlueZ antwortet nicht") : r.errorMessage().left(80);
-        return out;
-    }
+    if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return out;
     const QDBusArgument arg = r.arguments().first().value<QDBusArgument>();
     arg.beginMap();
     while (!arg.atEnd()) {
@@ -345,12 +338,8 @@ void Obd::disconnectNow(const QString &why)
                             QStringLiteral("PropertiesChanged"), this, SLOT(bleProps(QString,QVariantMap,QStringList)));
         bleCall(m_bleDev, QStringLiteral("org.bluez.Device1"), QStringLiteral("Disconnect")); // free it for the next try
     }
-    if (m_bleDiscovering) {
-        const Objects o = managedObjects(nullptr);
-        for (auto it = o.constBegin(); it != o.constEnd(); ++it)
-            if (it.value().contains(QStringLiteral("org.bluez.Adapter1")))
-                bleCall(it.key(), QStringLiteral("org.bluez.Adapter1"), QStringLiteral("StopDiscovery"));
-    }
+    if (m_bleDiscovering)
+        for (const QString &a : m_bleAdapters) bleCall(a, QStringLiteral("org.bluez.Adapter1"), QStringLiteral("StopDiscovery"));
     m_bleDev.clear();
     m_bleWrite.clear();
     m_bleNotify.clear();
@@ -400,10 +389,25 @@ bool Obd::writeRaw(const QByteArray &b)
 void Obd::bleStep()
 {
     if (m_mode != Ble || m_state != Connecting) { m_bleTimer.stop(); return; }
+    if (m_bleAsking) return;
+    m_bleAsking = true;
+    const QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kBluez), QStringLiteral("/"),
+                                                          QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
+    DBusAsync::call(bleBus(), m, 5000, this, [this](const QDBusMessage &r) {
+        m_bleAsking = false;
+        if (m_mode != Ble || m_state != Connecting || !m_bleTimer.isActive()) return; // moved on meanwhile
+        const Objects o = managedObjects(r);
+        if (o.isEmpty())
+            disconnectNow(QStringLiteral("kein Bluetooth (%1)")
+                              .arg(r.errorMessage().isEmpty() ? QStringLiteral("BlueZ antwortet nicht") : r.errorMessage().left(80)));
+        else
+            bleStepWith(o);
+    });
+}
+
+void Obd::bleStepWith(const BleObjects &o)
+{
     ++m_bleTries;
-    QString err;
-    const Objects o = managedObjects(&err);
-    if (o.isEmpty()) { disconnectNow(QStringLiteral("kein Bluetooth (%1)").arg(err)); return; }
     const QString devIf = QStringLiteral("org.bluez.Device1");
     if (m_bleDev.isEmpty()) {
         bool skipped = false; // only an adapter given up on earlier is there
@@ -453,6 +457,7 @@ void Obd::bleStep()
                         bleCall(it.key(), QStringLiteral("org.bluez.Adapter1"), QStringLiteral("SetDiscoveryFilter"), QVariantList() << filter);
                         bleCall(it.key(), QStringLiteral("org.bluez.Adapter1"), QStringLiteral("StartDiscovery"));
                         m_bleDiscovering = true;
+                        m_bleAdapters = QStringList(it.key());
                         emit log(QStringLiteral("OBD: suche BLE-Adapter …"));
                         break;
                     }

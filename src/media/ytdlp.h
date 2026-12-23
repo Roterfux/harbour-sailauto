@@ -18,7 +18,7 @@ public:
     explicit YtDlp(QObject *parent = nullptr);
     static QString program();   // empty: not installed
     static QString deno();      // JavaScript runtime yt-dlp uses for YouTube (empty: none)
-    QString version();          // "" if not installed (cached)
+    QString version();          // "" at first: asked in the background, versionKnown() follows
     bool available() { return !program().isEmpty(); }
     // -> streamReady; single: one file with picture and sound (360p), when the split streams fail
     void stream(const VideoItem &v, bool single = false);
@@ -26,6 +26,7 @@ public:
     void playlist(const QString &id);    // -> listReady
 
 signals:
+    void versionKnown();
     void streamReady(const VideoStream &s, const QString &error);
     void listReady(const QVector<VideoItem> &items, const QString &error);
     void log(const QString &line);

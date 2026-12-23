@@ -7,7 +7,10 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QSet>
+#include <QVariantMap>
 #include <QVector>
+#include <functional>
+#include <memory>
 #include <QImage>
 #include <QObject>
 #include <QString>
@@ -33,13 +36,14 @@ public:
     qint64 lengthMs() const { return m_lengthMs; }
     // Browsing (optional MPRIS interfaces Playlists and TrackList).
     struct Entry { QString id, title, sub; bool playlist; };
-    QVector<Entry> browse(QString *info);       // playlists first, then tracks
+    // Asks the player; playlists first, then tracks. info: one line for the log
+    void browse(const std::function<void(const QVector<Entry> &, const QString &info)> &done);
     void activate(const Entry &e);
     // Player of an app by desktop entry or bus name part ("harbour-tunebridge"), empty if not running
     QString serviceFor(const QString &app) const;
-    // MPRIS OpenUri on that player; true if the player takes the URI scheme
+    // MPRIS OpenUri on that player; supportsScheme: true if the player takes the URI scheme
     bool supportsScheme(const QString &service, const QString &scheme) const;
-    bool openUri(const QString &service, const QString &uri);
+    void openUri(const QString &service, const QString &uri);
 
 public slots:
     void playPause();
@@ -55,10 +59,9 @@ public slots:
     // The player of the app started from the car is now the shown one.
     bool showingPreferred() const { return m_showingPreferred; }
     // Close players that have not played for idleMs (Quit, else SIGTERM).
-    // Returns "Name beendet/gestoppt" per closed player.
-    QStringList quitIdle(qint64 idleMs);
-    // End the shown player (Quit, else SIGTERM). Returns its name or empty.
-    QString quitCurrent();
+    void quitIdle(qint64 idleMs);
+    // End the shown player (Quit, else SIGTERM).
+    void quitCurrent();
     QString currentDesktopEntry() const { return m_desktopOf.value(m_service); }
 
 signals:
@@ -68,7 +71,20 @@ signals:
     void finished();
 
 private:
+    // What each player last said about itself. poll() fills it without waiting, evaluate() reads it.
+    struct Player {
+        QVariantMap root, play;     // properties of the two interfaces
+        QElapsedTimer known, rootAge, silent;
+        bool single = false;        // no GetAll: ask one by one
+    };
+    QHash<QString, Player> m_players;
+    QStringList m_names;            // players on the bus, in its order
+    bool m_polling = false, m_pollAgain = false;
     void poll();
+    void ask(const QString &service, bool root, const std::function<void()> &done);
+    void evaluate();
+    QVariant prop(const QString &service, const char *iface, const char *name) const;
+    void quit(const QString &service, const QString &why);
     void call(const QString &method);
 
     QTimer m_timer;

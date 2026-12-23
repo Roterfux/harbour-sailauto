@@ -155,6 +155,7 @@ public:
     // tile: shown as a small icon in the app strip on top (switch/close app); image: app icon
     struct ListItem { QString title, sub; bool playlist; QString icon; bool tile = false; QImage image; };
     void setMusicList(const QVector<ListItem> &items) { m_musicList = items; m_musicListOn = true; m_musicListPage = 0; m_musicKb = false; }
+    bool musicListOpen() const { return m_musicListOn; }
     void closeMusicList() { m_musicListOn = false; m_musicKb = false; }
     int currentPage() const { return m_page; }
     // Keyboard on the music page (radio search), parked only

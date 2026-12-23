@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <QVector>
 
 #include "phonebook.h"
@@ -37,11 +38,11 @@ public:
     void stop();
     const CallInfo &call() const { return m_call; }
 
-    bool answer();
-    bool hangup();
-    bool silenceRingtone();
+    void answer();
+    void hangup();
+    void silenceRingtone();
     // Outgoing call over the first cellular provider (SIM).
-    bool dial(const QString &number, const QString &name = QString(), const QImage &photo = QImage());
+    void dial(const QString &number, const QString &name = QString(), const QImage &photo = QImage());
     // Caller name/photo come from the phonebook (loaded by PhoneBook).
     void setContacts(const QVector<PhoneContact> &contacts);
 
@@ -51,6 +52,11 @@ signals:
 
 private:
     void poll();
+    void evaluate(const QStringList &ids, const QVector<QVariantMap> &calls);
+    void control(const QString &path, const char *iface, const char *method, const QVariantList &args,
+                 const QString &good, const QString &bad);
+    bool m_polling = false;
+    int m_silentPolls = 0;
     void lookupContact(const QString &number, QString *name, QImage *photo);
 
     QTimer m_timer;

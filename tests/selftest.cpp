@@ -8,9 +8,11 @@
 #include <QtGui>
 #define private public // rest areas need hours of driving, place names the raster map
 #include "car/carwatch.h"
+#include "car/obd.h"
 #include "nav/mapview.h"
 #undef private
 #include "diag/watchdog.h"
+#include "media/mprisclient.h"
 #include "media/ownplayer.h"
 #include "media/piped.h"
 #include "media/radioart.h"
@@ -18,14 +20,21 @@
 #include "nav/fuelprices.h"
 #include "nav/geosearch.h"
 #include "nav/navigator.h"
+#include "nav/puremaps.h"
 #include "nav/speedcams.h"
 #include "nav/speedlimit.h"
 #include "nav/traffic.h"
+#include "net/dbusasync.h"
 #include "net/selftest.h"
 #include "net/services.h"
+#include "phone/callmonitor.h"
+#include "phone/phonestatus.h"
+#include "phone/smssender.h"
 #include "weather/weather.h"
 
 #include <QBuffer>
+#include <QDBusMetaType>
+#include <QDBusVirtualObject>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QHash>
@@ -48,6 +57,12 @@
 #include <csignal>
 #include <cstdio>
 #include <functional>
+
+struct PlaylistRow { QDBusObjectPath id; QString name, icon; }; // D-Bus (oss)
+Q_DECLARE_METATYPE(PlaylistRow)
+Q_DECLARE_METATYPE(QList<PlaylistRow>)
+QDBusArgument &operator<<(QDBusArgument &a, const PlaylistRow &p) { a.beginStructure(); a << p.id << p.name << p.icon; a.endStructure(); return a; }
+const QDBusArgument &operator>>(const QDBusArgument &a, PlaylistRow &p) { a.beginStructure(); a >> p.id >> p.name >> p.icon; a.endStructure(); return a; }
 
 namespace {
 
@@ -425,6 +440,203 @@ int endLike(const QString &how, const QString &file)
     return 0;
 }
 
+// ---- The other programs on the phone (players, calls, Pure Maps, BlueZ ...) ----
+const char *const kPeers[] = {"org.mpris.MediaPlayer2.neu", "org.mpris.MediaPlayer2.alt", "org.nemomobile.voicecall",
+                              "io.github.rinigus.PureMaps", "org.ofono", "net.connman", "org.bluez",
+                              "org.freedesktop.Telepathy.AccountManager"};
+
+// Plays all of them. "alt" only knows Get, as some players do.
+class Peer : public QDBusVirtualObject
+{
+public:
+    explicit Peer(bool old) : old(old) {}
+    const bool old;
+    qlonglong position = 5000000;
+    QString introspect(const QString &) const override { return QString(); }
+    bool handleMessage(const QDBusMessage &m, const QDBusConnection &bus) override
+    {
+        const QString iface = m.arguments().value(0).toString(), name = m.arguments().value(1).toString();
+        const auto answer = [&](const QVariant &v) { return bus.send(m.createReply(v)); };
+        const QVariantMap play{{"PlaybackStatus", old ? "Paused" : "Playing"}, {"Position", QVariant::fromValue<qlonglong>(position)},
+                               {"Metadata", QVariantMap{{"xesam:title", old ? "Altes Lied" : "Neues Lied"}, {"mpris:length", QVariant::fromValue<qlonglong>(200000000)},
+                                                         {"mpris:trackid", QVariant::fromValue(QDBusObjectPath("/lied/1"))}}}};
+        const QVariantMap root{{"Identity", old ? "Alt" : "Neu"}, {"DesktopEntry", old ? "harbour-alt" : "harbour-neu"},
+                               {"SupportedUriSchemes", QStringList{"tunebridge"}}, {"HasTrackList", true}, {"CanQuit", !old}};
+        const QVariantMap mpris = iface.endsWith(".Player") ? play : root;
+        if (m.member() == "GetAll") {
+            if (iface.startsWith("org.mpris")) return old ? bus.send(m.createErrorReply(QDBusError::UnknownMethod, "nur Get")) : answer(mpris);
+            if (iface.endsWith("VoiceCallManager")) return answer(QVariantMap{{"voiceCalls", QStringList{"7"}}, {"providers", QStringList{"sim:cellular"}}});
+            if (iface.endsWith("VoiceCall")) return answer(QVariantMap{{"status", 5}, {"lineId", "+431234567"}});
+            return answer(QVariantMap{{"running", true}, {"hasRoute", true}, {"street", "Testweg"}});
+        }
+        if (m.member() == "Get" && iface.startsWith("org.mpris") && name != "Tracks")
+            return mpris.contains(name) ? answer(QVariant::fromValue(QDBusVariant(mpris.value(name))))
+                                        : bus.send(m.createErrorReply(QDBusError::InvalidArgs, "gibt es nicht"));
+        const auto path = [](const char *p) { return QVariant::fromValue(QDBusObjectPath(p)); };
+        if (m.member() == "Get" && name == "Tracks")
+            return answer(QVariant::fromValue(QDBusVariant(QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath("/lied/1")}))));
+        if (m.member() == "GetTracksMetadata")
+            return answer(QVariant::fromValue(QList<QVariantMap>{QVariantMap{{"mpris:trackid", path("/lied/1")}, {"xesam:title", "Neues Lied"}}}));
+        if (m.member() == "GetPlaylists")
+            return answer(QVariant::fromValue(QList<PlaylistRow>{{QDBusObjectPath("/liste/1"), "Meine Liste", ""}, {QDBusObjectPath("/liste/2"), "Zweite", ""}}));
+        if (m.member() == "SetPosition") {
+            position = m.arguments().value(1).toLongLong();
+            return bus.send(m.createReply());
+        }
+        if (m.member() == "Quit") {
+            bus.send(m.createReply());
+            return QDBusConnection(bus).unregisterService("org.mpris.MediaPlayer2.neu");
+        }
+        if (m.member() == "Get" && name == "ValidAccounts") // no SIM among them
+            return answer(QVariant::fromValue(QDBusVariant(QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath("/konto/gabble/jabber/x")}))));
+        if (m.member() == "answer") return answer(true);
+        if (m.member() == "Next" || m.member() == "Pause") return bus.send(m.createReply());
+        return false;
+    }
+};
+
+int playPeers(bool silent)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    qDBusRegisterMetaType<PlaylistRow>();
+    qDBusRegisterMetaType<QList<PlaylistRow>>();
+    qDBusRegisterMetaType<QList<QVariantMap>>();
+    QDBusConnection second = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "alt");
+    Peer peer(false), oldPlayer(true);
+    if (!silent) {
+        bus.registerVirtualObject("/", &peer, QDBusConnection::SubPath);
+        second.registerVirtualObject("/", &oldPlayer, QDBusConnection::SubPath);
+    }
+    for (const char *n : kPeers)
+        if (!(QString(n).endsWith(".alt") ? second : bus).registerService(n)) return 1;
+    std::puts("bereit");
+    std::fflush(stdout);
+    if (silent) for (;;) QThread::sleep(60); // has the names, never answers: like a frozen app
+    return QCoreApplication::exec();
+}
+
+int askPeers(const QString &how, const QString &file)
+{
+    Watchdog dog(file);
+    QStringList hangs, lines;
+    QObject::connect(&dog, &Watchdog::log, [&](const QString &l) { hangs << l; });
+    qint64 longest = 0;
+    QElapsedTimer last;
+    QTimer beat; // finer than the watchdog: how long did the car have to wait at most?
+    beat.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&beat, &QTimer::timeout, [&] { longest = qMax(longest, last.restart()); });
+    MprisClient music;
+    PureMapsClient maps;
+    CallMonitor calls;
+    PhoneStatus phone;
+    SmsSender sms;
+    Obd obd;
+    const auto note = [&](const QString &l) { lines << l; };
+    QObject::connect(&music, &MprisClient::log, note);
+    QObject::connect(&maps, &PureMapsClient::log, note);
+    QObject::connect(&calls, &CallMonitor::log, note);
+    QObject::connect(&sms, &SmsSender::log, note);
+    dog.start();
+    last.start();
+    beat.start(10);
+    music.start();
+    maps.start();
+    calls.start();
+    phone.start();
+    if (how == "gut") {
+        wait([&] { return music.title() == "Neues Lied" && calls.call().state != CallInfo::None && maps.state().running; }, 5000);
+        check("Apps: Player", music.title() == "Neues Lied" && music.playing() && music.playerName() == "Neu" && music.lengthMs() == 200000, music.title());
+        check("Apps: Anruf", calls.call().state == CallInfo::Incoming && calls.call().number == "+431234567");
+        check("Apps: Pure Maps", maps.state().app && maps.state().running && maps.state().street == "Testweg");
+        check("Apps: TuneBridge-Befehle", music.supportsScheme(music.serviceFor("harbour-neu"), "tunebridge"));
+        music.setPreferred("harbour-alt"); // no GetAll there: asked one by one
+        wait([&] { return music.title() == "Altes Lied"; }, 5000);
+        check("Apps: Player ohne GetAll", music.title() == "Altes Lied" && !music.playing() && music.playerName() == "Alt", music.title());
+        music.setPreferred("harbour-neu");
+        wait([&] { return music.title() == "Neues Lied"; }, 5000);
+        calls.answer();
+        music.next();
+        wait([&] { return lines.filter("angenommen").size() && lines.filter("Next -> Neu").size(); }, 3000);
+        check("Apps: Befehle kommen an", lines.filter("Anruf: angenommen").size() == 1 && lines.filter("Fehler").isEmpty(), lines.value(lines.size() - 1));
+        QVector<MprisClient::Entry> lists;
+        QString info;
+        music.browse([&](const QVector<MprisClient::Entry> &l, const QString &i) { lists = l; info = i; });
+        wait([&] { return !info.isEmpty(); }, 3000);
+        check("Apps: Listen des Players", lists.size() == 3 && lists[0].title == "Meine Liste" && lists[0].playlist && lists[2].title == "Neues Lied"
+                                              && !lists[2].playlist, info);
+        music.seekToFraction(0.5);
+        wait([&] { return music.positionMs() >= 100000; }, 3000);
+        wait([] { return false; }, 1500); // and the player says so as well
+        check("Apps: Spulen", music.positionMs() >= 100000 && music.positionMs() < 104000, QString::number(music.positionMs()));
+        QString smsError;
+        QObject::connect(&sms, &SmsSender::done, [&](const QString &, bool, const QString &e) { smsError = e; });
+        sms.send("1", "x");
+        wait([&] { return !smsError.isEmpty(); }, 3000);
+        check("Apps: SMS ohne SIM", smsError.contains("kein SIM-Konto") && !sms.busy(), smsError);
+        music.quitCurrent();
+        wait([&] { return music.playerName() == "Alt"; }, 4000);
+        check("Apps: Player beenden", music.playerName() == "Alt" && lines.filter("Neu beendet").size() == 1);
+    } else {
+        // everything the car can trigger, while nobody answers
+        obd.start(Obd::Ble, QString());
+        sms.send("1", "x");
+        calls.dial("1");
+        calls.silenceRingtone();
+        maps.search("x");
+        maps.showPoi("x", 1, 2);
+        maps.stopNavigation();
+        wait([&] { return music.hasPlayer(); }, 4000);
+        check("Apps stumm: Player bleibt sichtbar", music.hasPlayer() && lines.filter("antwortet nicht").size() >= 1, lines.value(0));
+        music.next();
+        music.seek(1000);
+        music.browse([](const QVector<MprisClient::Entry> &, const QString &) {});
+        music.openUri("org.mpris.MediaPlayer2.neu", "tunebridge:x");
+        wait([] { return false; }, 6500);
+        check("Apps stumm: Fehler gemeldet", lines.filter("Next -> ").size() == 1 && lines.filter("Klingelton").size() + lines.filter("Stumm fehlgeschlagen").size() == 1);
+    }
+    dog.stop();
+    check(how == "gut" ? "Apps: kein Hänger" : "Apps stumm: kein Hänger", hangs.isEmpty() && longest < 300,
+          QString("längste Pause %1 ms").arg(longest));
+    std::fflush(stdout);
+    return failed;
+}
+
+// Own bus, so nothing on the machine takes part
+void otherApps()
+{
+    QTemporaryDir dir;
+    QProcess daemon;
+    daemon.start("dbus-daemon", {"--session", "--nofork", "--print-address"});
+    if (!daemon.waitForStarted(5000) || !daemon.waitForReadyRead(5000)) {
+        check("Apps: dbus-daemon", false, "fehlt");
+        return;
+    }
+    const QString address = QString::fromLatin1(daemon.readLine()).trimmed();
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("DBUS_SESSION_BUS_ADDRESS", address);
+    env.insert("DBUS_SYSTEM_BUS_ADDRESS", address);
+    env.insert("SAILAUTO_BLE_BUS", "session");
+    for (const QString &how : {QString("gut"), QString("stumm")}) {
+        QProcess peers, asker;
+        peers.setProcessEnvironment(env);
+        peers.start(QCoreApplication::applicationFilePath(), {"--peers", how});
+        peers.waitForReadyRead(5000);
+        asker.setProcessEnvironment(env);
+        asker.start(QCoreApplication::applicationFilePath(), {"--ask", how, dir.path() + "/lauf.txt"});
+        const bool ended = asker.waitForFinished(40000);
+        for (const QByteArray &l : asker.readAllStandardOutput().split('\n')) {
+            if (l.startsWith("OK ")) ++passed;
+            else if (l.startsWith("FAIL")) ++failed;
+            if (!l.isEmpty()) std::printf("%s\n", l.constData());
+        }
+        if (!ended || asker.exitStatus() != QProcess::NormalExit) check("Apps: Testlauf", false, how);
+        peers.kill();
+        peers.waitForFinished(2000);
+    }
+    daemon.kill();
+    daemon.waitForFinished(2000);
+}
+
 // Overpass: the second server takes over when the first is gone, too busy or sends rubbish
 void overpassFallback()
 {
@@ -540,6 +752,8 @@ int main(int argc, char **argv)
     app.setOrganizationName("selftest");
     app.setApplicationName("selftest");
     if (argc > 1 && QString(argv[1]) == "--live") return live() ? 1 : 0;
+    if (argc > 2 && QString(argv[1]) == "--peers") return playPeers(QString(argv[2]) == "stumm");
+    if (argc > 3 && QString(argv[1]) == "--ask") return askPeers(argv[2], argv[3]);
     if (argc > 3 && QString(argv[1]) == "--end") return endLike(argv[2], argv[3]);
 
     QTcpServer server;
@@ -558,6 +772,7 @@ int main(int argc, char **argv)
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
     watchdog();
+    otherApps();
     run();
     overpassFallback();
     const QString stats = Services::takeStats();

@@ -1,12 +1,9 @@
 #include "mprisclient.h"
-#include "../diag/watchdog.h"
+#include "../net/dbusasync.h"
 
 #include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
-#include <QDBusReply>
 #include <QDBusVariant>
 #include <QDateTime>
 #include <QThread>
@@ -23,29 +20,8 @@ const char kPlayerIface[] = "org.mpris.MediaPlayer2.Player";
 const char kRootIface[] = "org.mpris.MediaPlayer2";
 const char kPath[] = "/org/mpris/MediaPlayer2";
 
-QVariant getProperty(const QString &service, const char *iface, const char *name)
-{
-    QDBusMessage m = QDBusMessage::createMethodCall(service, QLatin1String(kPath),
-                                                    QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                    QStringLiteral("Get"));
-    m << QLatin1String(iface) << QLatin1String(name);
-    const Watchdog::Task watch("Musik: Player abfragen");
-    QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 500);
-    if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return QVariant();
-    return r.arguments().first().value<QDBusVariant>().variant();
-}
-
-QVariantMap toMap(const QVariant &v)
-{
-    if (v.canConvert<QDBusArgument>()) {
-        QVariantMap map;
-        const QDBusArgument arg = v.value<QDBusArgument>();
-        arg >> map;
-        return map;
-    }
-    return v.toMap();
-}
-
+const int kAnswerMs = 2000;   // a player that needs longer is frozen ...
+const int kSilentMs = 10000;  // ... and is left alone for this long
 QString joinList(const QVariant &v)
 {
     if (v.type() == QVariant::StringList) return v.toStringList().join(QStringLiteral(", "));
@@ -61,8 +37,8 @@ MprisClient::MprisClient(QObject *parent) : QObject(parent)
 
 void MprisClient::start()
 {
-    poll();
     m_timer.start();
+    poll();
 }
 
 void MprisClient::stop()
@@ -70,23 +46,118 @@ void MprisClient::stop()
     m_timer.stop();
 }
 
+QVariant MprisClient::prop(const QString &service, const char *iface, const char *name) const
+{
+    const auto it = m_players.constFind(service);
+    if (it == m_players.constEnd()) return QVariant();
+    return (iface == kRootIface ? it->root : it->play).value(QLatin1String(name));
+}
+
+// Asks all players at once and evaluates when the answers are in (or the time is up)
 void MprisClient::poll()
 {
-    QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
-    if (!bus) return;
-    const QStringList names = bus->registeredServiceNames().value();
-    QStringList players;
-    for (const QString &n : names)
-        if (n.startsWith(QLatin1String("org.mpris.MediaPlayer2."))) players << n;
+    if (!m_timer.isActive()) return; // stopped meanwhile
+    if (m_polling) {
+        m_pollAgain = true;
+        return;
+    }
+    m_polling = true;
+    const QDBusMessage list = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                                                             QStringLiteral("org.freedesktop.DBus"), QStringLiteral("ListNames"));
+    DBusAsync::call(QDBusConnection::sessionBus(), list, kAnswerMs, this, [this](const QDBusMessage &r) {
+        m_names.clear();
+        for (const QString &n : DBusAsync::first(r).toStringList())
+            if (n.startsWith(QLatin1String("org.mpris.MediaPlayer2."))) m_names << n;
+        for (auto it = m_players.begin(); it != m_players.end();) { // forget closed players
+            if (m_names.contains(it.key())) ++it;
+            else it = m_players.erase(it);
+        }
+        auto open = std::make_shared<int>(1);
+        const auto oneDone = [this, open]() {
+            if (--*open > 0) return;
+            m_polling = false;
+            if (!m_timer.isActive()) return;
+            evaluate();
+            if (m_pollAgain) {
+                m_pollAgain = false;
+                QTimer::singleShot(0, this, &MprisClient::poll);
+            }
+        };
+        for (const QString &n : m_names) {
+            Player &p = m_players[n];
+            if (!p.known.isValid()) p.known.start();
+            if (p.silent.isValid() && p.silent.elapsed() < kSilentMs) continue; // its last words still count
+            ++*open;
+            ask(n, false, oneDone);
+            // name, abilities: hardly ever change, but an app that just started may still add some
+            if (!p.rootAge.isValid() || p.rootAge.elapsed() > (p.known.elapsed() < 20000 ? 0 : kSilentMs)) {
+                ++*open;
+                p.rootAge.start();
+                ask(n, true, oneDone);
+            }
+        }
+        oneDone(); // the 1 it started with
+    });
+}
+
+void MprisClient::ask(const QString &service, bool root, const std::function<void()> &done)
+{
+    const QString iface = QLatin1String(root ? kRootIface : kPlayerIface);
+    static const QStringList rootNames = {QStringLiteral("DesktopEntry"), QStringLiteral("Identity"), QStringLiteral("CanQuit"),
+                                          QStringLiteral("HasTrackList"), QStringLiteral("SupportedUriSchemes")};
+    static const QStringList playNames = {QStringLiteral("PlaybackStatus"), QStringLiteral("Metadata"), QStringLiteral("Position")};
+    const QStringList names = root ? rootNames : playNames;
+    const bool single = m_players.value(service).single;
+    QVector<QDBusMessage> questions;
+    if (single)
+        for (const QString &n : names) questions << DBusAsync::get(service, QLatin1String(kPath), iface, n);
+    else
+        questions << DBusAsync::getAll(service, QLatin1String(kPath), iface);
+    DBusAsync::callAll(QDBusConnection::sessionBus(), questions, kAnswerMs, this,
+                       [this, service, root, names, single, done](const QVector<QDBusMessage> &r) {
+        const auto it = m_players.find(service);
+        if (it == m_players.end()) {
+            done();
+            return;
+        }
+        if (DBusAsync::timedOut(r.first())) {
+            if (!it->silent.isValid())
+                emit log(QStringLiteral("Musik: Player %1 antwortet nicht").arg(service.section(QLatin1Char('.'), 3, 3)));
+            it->silent.start();
+            done();
+            return;
+        }
+        it->silent.invalidate();
+        if (!single && !DBusAsync::ok(r.first())) { // some players only know Get
+            it->single = true;
+            ask(service, root, done);
+            return;
+        }
+        QVariantMap now;
+        if (single) {
+            for (int i = 0; i < names.size(); ++i)
+                if (DBusAsync::ok(r[i])) now.insert(names[i], DBusAsync::value(r[i]));
+        } else {
+            now = DBusAsync::toMap(DBusAsync::first(r.first()));
+        }
+        const QString md = QStringLiteral("Metadata");
+        if (now.contains(md)) now.insert(md, DBusAsync::toMap(now.value(md)));
+        (root ? it->root : it->play) = now;
+        done();
+    });
+}
+
+void MprisClient::evaluate()
+{
+    const QStringList players = m_names;
 
     // Prefer the app just started from the car (for 30 s, or while it plays
     // or nothing else does); else the one that is playing; else keep the
     // current one; else the first.
     QString chosen, playingOne, preferredOne;
     for (const QString &p : players) {
-        if (!m_desktopOf.contains(p))
-            m_desktopOf.insert(p, getProperty(p, kRootIface, "DesktopEntry").toString());
-        const bool playing = getProperty(p, kPlayerIface, "PlaybackStatus").toString() == QLatin1String("Playing");
+        if (m_desktopOf.value(p).isEmpty()) m_desktopOf.insert(p, prop(p, kRootIface, "DesktopEntry").toString());
+        const bool playing = prop(p, kPlayerIface, "PlaybackStatus").toString() == QLatin1String("Playing");
         if (playing || !m_lastActive.contains(p)) m_lastActive.insert(p, QDateTime::currentMSecsSinceEpoch());
         if (playing && playingOne.isEmpty()) playingOne = p;
         if (!m_preferred.isEmpty()
@@ -115,7 +186,7 @@ void MprisClient::poll()
         m_posScale = 0.001; // learn the unit again for this player
         m_unitVotes = 0;
         m_rawPrev = -1;
-        m_identity = chosen.isEmpty() ? QString() : getProperty(chosen, kRootIface, "Identity").toString();
+        m_identity = chosen.isEmpty() ? QString() : prop(chosen, kRootIface, "Identity").toString();
         emit log(chosen.isEmpty() ? QStringLiteral("Musik: kein Player gefunden")
                                   : QStringLiteral("Musik: Player \"%1\" (%2), insgesamt %3 Player")
                                         .arg(m_identity, chosen).arg(players.size()));
@@ -130,7 +201,7 @@ void MprisClient::poll()
         return;
     }
 
-    const QVariantMap md = toMap(getProperty(m_service, kPlayerIface, "Metadata"));
+    const QVariantMap md = prop(m_service, kPlayerIface, "Metadata").toMap();
     const QString title = md.value(QStringLiteral("xesam:title")).toString();
     const QString artist = joinList(md.value(QStringLiteral("xesam:artist")));
     const QString album = md.value(QStringLiteral("xesam:album")).toString();
@@ -151,14 +222,14 @@ void MprisClient::poll()
     }
     const QVariant tid = md.value(QStringLiteral("mpris:trackid"));
     m_trackId = tid.canConvert<QDBusObjectPath>() ? tid.value<QDBusObjectPath>().path() : tid.toString();
-    const QString status = getProperty(m_service, kPlayerIface, "PlaybackStatus").toString();
+    const QString status = prop(m_service, kPlayerIface, "PlaybackStatus").toString();
     const bool playing = status == QLatin1String("Playing");
     // Episode/album over: Playing -> Stopped (same player)
     if (m_lastStatus == QLatin1String("Playing") && status == QLatin1String("Stopped") && m_lastStatusService == m_service)
         emit finished();
     m_lastStatus = status;
     m_lastStatusService = m_service;
-    const QVariant rawPosV = getProperty(m_service, kPlayerIface, "Position");
+    const QVariant rawPosV = prop(m_service, kPlayerIface, "Position");
     const qint64 rawPos = rawPosV.toLongLong();
     // Unit check while playing: raw growth per ms of wall time is ~1000 for µs
     // (the spec), ~1 for ms, ~0.001 for seconds. Three agreeing polls decide.
@@ -247,13 +318,13 @@ void MprisClient::call(const QString &method)
         emit log(QStringLiteral("Musik: kein Player für \"%1\"").arg(method));
         return;
     }
-    QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
-                                                    QLatin1String(kPlayerIface), method);
-    const Watchdog::Task watch("Musik: Player steuern");
-    QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
-    emit log(QStringLiteral("Musik: %1 -> %2%3").arg(method, playerName())
-                 .arg(r.type() == QDBusMessage::ErrorMessage ? QStringLiteral(" (Fehler: %1)").arg(r.errorMessage()) : QString()));
-    QTimer::singleShot(150, this, &MprisClient::poll);
+    const QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath), QLatin1String(kPlayerIface), method);
+    const QString name = playerName();
+    DBusAsync::call(QDBusConnection::sessionBus(), m, kAnswerMs, this, [this, method, name](const QDBusMessage &r) {
+        emit log(QStringLiteral("Musik: %1 -> %2%3").arg(method, name)
+                     .arg(DBusAsync::ok(r) ? QString() : QStringLiteral(" (Fehler: %1)").arg(r.errorMessage())));
+        QTimer::singleShot(150, this, &MprisClient::poll);
+    });
 }
 
 void MprisClient::playPause() { call(QStringLiteral("PlayPause")); }
@@ -271,16 +342,16 @@ void MprisClient::seek(qint64 offsetMs)
     QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
                                                     QLatin1String(kPlayerIface), QStringLiteral("Seek"));
     m << static_cast<qlonglong>(offsetMs * 1000);
-    const Watchdog::Task watch("Musik: Player steuern");
-    QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
-    if (r.type() == QDBusMessage::ErrorMessage)
-        emit log(QStringLiteral("Musik: Spulen %1 s -> %2 (Fehler: %3)")
-                     .arg(offsetMs / 1000).arg(playerName(), r.errorMessage()));
+    const QString name = playerName();
+    DBusAsync::call(QDBusConnection::sessionBus(), m, kAnswerMs, this, [this, offsetMs, name](const QDBusMessage &r) {
+        if (!DBusAsync::ok(r))
+            emit log(QStringLiteral("Musik: Spulen %1 s -> %2 (Fehler: %3)").arg(offsetMs / 1000).arg(name, r.errorMessage()));
+        QTimer::singleShot(150, this, &MprisClient::poll);
+    });
     // Show the new position right away (the next poll corrects it).
     m_positionMs = qBound<qint64>(0, m_positionMs + offsetMs, m_lengthMs > 0 ? m_lengthMs : m_positionMs + offsetMs);
     m_ownBaseMs = qMax<qint64>(0, m_ownBaseMs + offsetMs);
     emit changed();
-    QTimer::singleShot(150, this, &MprisClient::poll);
 }
 
 void MprisClient::seekToFraction(double fraction)
@@ -289,24 +360,34 @@ void MprisClient::seekToFraction(double fraction)
     const qint64 target = static_cast<qint64>(qBound(0.0, fraction, 1.0) * m_lengthMs);
     emit log(QStringLiteral("Musik: Spulen auf %1:%2 -> %3")
                  .arg(target / 60000).arg((target / 1000) % 60, 2, 10, QLatin1Char('0')).arg(playerName()));
-    if (m_trackId.startsWith(QLatin1Char('/'))) {
-        QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
-                                                        QLatin1String(kPlayerIface), QStringLiteral("SetPosition"));
-        m << QVariant::fromValue(QDBusObjectPath(m_trackId)) << static_cast<qlonglong>(target * 1000);
-        const Watchdog::Task watch("Musik: Player steuern");
-        QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
-        if (r.type() != QDBusMessage::ErrorMessage) {
+    const QString service = m_service;
+    // No track id (or refused): relative seek from the current position.
+    const auto relative = [this, service, target]() {
+        DBusAsync::call(QDBusConnection::sessionBus(), DBusAsync::get(service, QLatin1String(kPath), QLatin1String(kPlayerIface), QStringLiteral("Position")),
+                        kAnswerMs, this, [this, service, target](const QDBusMessage &r) {
+            if (service != m_service || !DBusAsync::ok(r)) return;
+            const qint64 now = DBusAsync::value(r).toLongLong() / 1000;
+            m_positionMs = now;
+            seek(target - now);
+        });
+    };
+    if (!m_trackId.startsWith(QLatin1Char('/'))) {
+        relative();
+        return;
+    }
+    QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath), QLatin1String(kPlayerIface), QStringLiteral("SetPosition"));
+    m << QVariant::fromValue(QDBusObjectPath(m_trackId)) << static_cast<qlonglong>(target * 1000);
+    DBusAsync::call(QDBusConnection::sessionBus(), m, kAnswerMs, this, [this, service, target, relative](const QDBusMessage &r) {
+        if (service != m_service) return; // another player is shown by now
+        if (DBusAsync::ok(r)) {
             m_positionMs = target;
             emit changed();
             QTimer::singleShot(150, this, &MprisClient::poll);
             return;
         }
         emit log(QStringLiteral("Musik: SetPosition geht nicht (%1), versuche Seek").arg(r.errorMessage()));
-    }
-    // No track id (or refused): relative seek from the current position.
-    const qint64 now = getProperty(m_service, kPlayerIface, "Position").toLongLong() / 1000;
-    m_positionMs = now;
-    seek(target - now);
+        if (!DBusAsync::timedOut(r)) relative();
+    });
 }
 
 void MprisClient::setPreferred(const QString &desktopId)
@@ -317,69 +398,68 @@ void MprisClient::setPreferred(const QString &desktopId)
     QTimer::singleShot(1500, this, &MprisClient::poll);
 }
 
-QVector<MprisClient::Entry> MprisClient::browse(QString *info)
+void MprisClient::browse(const std::function<void(const QVector<Entry> &, const QString &)> &done)
 {
-    QVector<Entry> out;
     if (m_service.isEmpty()) {
-        if (info) *info = QStringLiteral("kein Player");
-        return out;
+        done(QVector<Entry>(), QStringLiteral("kein Player"));
+        return;
     }
-    QDBusConnection bus = QDBusConnection::sessionBus();
+    const QString service = m_service, name = playerName();
     // Playlists: GetPlaylists(u index, u max, s order, b reverse) -> a(oss)
-    int playlists = 0, tracks = 0;
-    {
-        QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
-                                                        QStringLiteral("org.mpris.MediaPlayer2.Playlists"),
+    QDBusMessage lists = QDBusMessage::createMethodCall(service, QLatin1String(kPath), QStringLiteral("org.mpris.MediaPlayer2.Playlists"),
                                                         QStringLiteral("GetPlaylists"));
-        m << 0u << 200u << QStringLiteral("Alphabetical") << false;
-        const Watchdog::Task watch("Musik: Listen laden");
-        const QDBusMessage r = bus.call(m, QDBus::Block, 1500);
-        if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
-            const QDBusArgument arg = r.arguments().first().value<QDBusArgument>();
+    lists << 0u << 200u << QStringLiteral("Alphabetical") << false;
+    QVector<QDBusMessage> questions{lists};
+    // TrackList: Tracks (ao) + GetTracksMetadata(ao) -> aa{sv}
+    const QString trackIface = QStringLiteral("org.mpris.MediaPlayer2.TrackList");
+    if (prop(service, kRootIface, "HasTrackList").toBool())
+        questions << DBusAsync::get(service, QLatin1String(kPath), trackIface, QStringLiteral("Tracks"));
+    DBusAsync::callAll(QDBusConnection::sessionBus(), questions, kAnswerMs, this,
+                       [this, service, name, trackIface, done](const QVector<QDBusMessage> &r) {
+        QVector<Entry> out;
+        if (DBusAsync::first(r[0]).canConvert<QDBusArgument>()) {
+            const QDBusArgument arg = DBusAsync::first(r[0]).value<QDBusArgument>();
             arg.beginArray();
             while (!arg.atEnd()) {
                 QDBusObjectPath id;
-                QString name, icon;
+                QString title, icon;
                 arg.beginStructure();
-                arg >> id >> name >> icon;
+                arg >> id >> title >> icon;
                 arg.endStructure();
-                out.append({id.path(), name, QString(), true});
-                ++playlists;
+                out.append({id.path(), title, QString(), true});
             }
             arg.endArray();
         }
-    }
-    // TrackList: Tracks (ao) + GetTracksMetadata(ao) -> aa{sv}
-    if (getProperty(m_service, kRootIface, "HasTrackList").toBool()) {
-        const QVariant v = getProperty(m_service, "org.mpris.MediaPlayer2.TrackList", "Tracks");
         QList<QDBusObjectPath> ids;
+        const QVariant v = r.size() > 1 ? DBusAsync::value(r[1]) : QVariant();
         if (v.canConvert<QDBusArgument>()) v.value<QDBusArgument>() >> ids;
-        if (!ids.isEmpty()) {
-            QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
-                                                            QStringLiteral("org.mpris.MediaPlayer2.TrackList"),
-                                                            QStringLiteral("GetTracksMetadata"));
-            m << QVariant::fromValue(ids.mid(0, 200));
-            const Watchdog::Task watch("Musik: Listen laden");
-            const QDBusMessage r = bus.call(m, QDBus::Block, 2000);
-            if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
-                const QDBusArgument arg = r.arguments().first().value<QDBusArgument>();
+        const auto finish = [name, done](const QVector<Entry> &all, int playlists) {
+            done(all, QStringLiteral("%1: %2 Playlists, %3 Titel in der Liste").arg(name).arg(playlists).arg(all.size() - playlists));
+        };
+        if (ids.isEmpty()) {
+            finish(out, out.size());
+            return;
+        }
+        QDBusMessage m = QDBusMessage::createMethodCall(service, QLatin1String(kPath), trackIface, QStringLiteral("GetTracksMetadata"));
+        m << QVariant::fromValue(ids.mid(0, 200));
+        DBusAsync::call(QDBusConnection::sessionBus(), m, kAnswerMs, this, [out, finish](const QDBusMessage &r) {
+            QVector<Entry> all = out;
+            if (DBusAsync::first(r).canConvert<QDBusArgument>()) {
+                const QDBusArgument arg = DBusAsync::first(r).value<QDBusArgument>();
                 arg.beginArray();
                 while (!arg.atEnd()) {
                     QVariantMap md;
                     arg >> md;
                     const QVariant tid = md.value(QStringLiteral("mpris:trackid"));
                     const QString id = tid.canConvert<QDBusObjectPath>() ? tid.value<QDBusObjectPath>().path() : tid.toString();
-                    out.append({id, md.value(QStringLiteral("xesam:title")).toString(),
+                    all.append({id, md.value(QStringLiteral("xesam:title")).toString(),
                                 joinList(md.value(QStringLiteral("xesam:artist"))), false});
-                    ++tracks;
                 }
                 arg.endArray();
             }
-        }
-    }
-    if (info)
-        *info = QStringLiteral("%1: %2 Playlists, %3 Titel in der Liste").arg(playerName()).arg(playlists).arg(tracks);
-    return out;
+            finish(all, out.size());
+        });
+    });
 }
 
 void MprisClient::activate(const Entry &e)
@@ -390,84 +470,86 @@ void MprisClient::activate(const Entry &e)
         : QDBusMessage::createMethodCall(m_service, QLatin1String(kPath), QStringLiteral("org.mpris.MediaPlayer2.TrackList"),
                                          QStringLiteral("GoTo"));
     m << QVariant::fromValue(QDBusObjectPath(e.id));
-    const Watchdog::Task watch("Musik: Eintrag wählen");
-    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 2000);
-    emit log(r.type() == QDBusMessage::ErrorMessage
-                 ? QStringLiteral("Musik: Auswahl fehlgeschlagen (%1)").arg(r.errorMessage())
-                 : QStringLiteral("Musik: %1 gewählt").arg(e.playlist ? QStringLiteral("Playlist") : QStringLiteral("Titel")));
-    QTimer::singleShot(300, this, &MprisClient::poll);
+    const bool playlist = e.playlist;
+    DBusAsync::call(QDBusConnection::sessionBus(), m, kAnswerMs, this, [this, playlist](const QDBusMessage &r) {
+        emit log(DBusAsync::ok(r) ? QStringLiteral("Musik: %1 gewählt").arg(playlist ? QStringLiteral("Playlist") : QStringLiteral("Titel"))
+                                  : QStringLiteral("Musik: Auswahl fehlgeschlagen (%1)").arg(r.errorMessage()));
+        QTimer::singleShot(300, this, &MprisClient::poll);
+    });
 }
 
 QString MprisClient::serviceFor(const QString &app) const
 {
-    QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
-    if (!bus) return QString();
     const QString shortName = QString(app).remove(QStringLiteral("harbour-"));
-    for (const QString &n : bus->registeredServiceNames().value()) {
-        if (!n.startsWith(QLatin1String("org.mpris.MediaPlayer2."))) continue;
+    for (const QString &n : m_names) {
         if (n.contains(shortName, Qt::CaseInsensitive)) return n;
-        if (getProperty(n, kRootIface, "DesktopEntry").toString() == app) return n;
+        if (prop(n, kRootIface, "DesktopEntry").toString() == app) return n;
     }
     return QString();
 }
 
 bool MprisClient::supportsScheme(const QString &service, const QString &scheme) const
 {
-    if (service.isEmpty()) return false;
-    return getProperty(service, kRootIface, "SupportedUriSchemes").toStringList().contains(scheme, Qt::CaseInsensitive);
+    return prop(service, kRootIface, "SupportedUriSchemes").toStringList().contains(scheme, Qt::CaseInsensitive);
 }
 
-bool MprisClient::openUri(const QString &service, const QString &uri)
+void MprisClient::openUri(const QString &service, const QString &uri)
 {
     QDBusMessage m = QDBusMessage::createMethodCall(service, QLatin1String(kPath), QLatin1String(kPlayerIface), QStringLiteral("OpenUri"));
     m << uri;
-    const Watchdog::Task watch("Musik: Titel an Player schicken");
-    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
-    const bool ok = r.type() != QDBusMessage::ErrorMessage;
-    emit log(ok ? QStringLiteral("Musik: an %1 geschickt: %2").arg(service.section(QLatin1Char('.'), 3, 3), uri.section(QLatin1Char('?'), 0, 0))
-                : QStringLiteral("Musik: OpenUri fehlgeschlagen (%1)").arg(r.errorMessage()));
-    if (ok) setPreferred(m_desktopOf.value(service));
-    QTimer::singleShot(500, this, &MprisClient::poll);
-    return ok;
+    const QString what = uri.section(QLatin1Char('?'), 0, 0); // the log gets no search terms
+    DBusAsync::call(QDBusConnection::sessionBus(), m, 5000, this, [this, service, what](const QDBusMessage &r) {
+        emit log(DBusAsync::ok(r) ? QStringLiteral("Musik: an %1 geschickt: %2").arg(service.section(QLatin1Char('.'), 3, 3), what)
+                                  : QStringLiteral("Musik: OpenUri fehlgeschlagen (%1)").arg(r.errorMessage()));
+        if (DBusAsync::ok(r)) setPreferred(m_desktopOf.value(service));
+        QTimer::singleShot(500, this, &MprisClient::poll);
+    });
 }
 
-QStringList MprisClient::quitIdle(qint64 idleMs)
+void MprisClient::quitIdle(qint64 idleMs)
 {
-    QStringList done;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     for (auto it = m_lastActive.begin(); it != m_lastActive.end(); ++it) {
         if (now - it.value() < idleMs) continue;
-        const QString svc = it.key();
-        const QString name = getProperty(svc, kRootIface, "Identity").toString();
-        QString how;
-        if (getProperty(svc, kRootIface, "CanQuit").toBool()) {
-            QDBusMessage m = QDBusMessage::createMethodCall(svc, QLatin1String(kPath), QLatin1String(kRootIface), QStringLiteral("Quit"));
-            const Watchdog::Task watch("Musik: Player beenden");
-            if (QDBusConnection::sessionBus().call(m, QDBus::Block, 2000).type() != QDBusMessage::ErrorMessage)
-                how = QStringLiteral("beendet");
-        }
-        if (how.isEmpty()) {
-            // No Quit: end the process that owns the bus name (same user only).
-            const QDBusReply<uint> pid = QDBusConnection::sessionBus().interface()->servicePid(svc);
-            if (pid.isValid() && pid.value() > 1 && ::kill(static_cast<pid_t>(pid.value()), SIGTERM) == 0)
-                how = QStringLiteral("gestoppt");
-        }
-        if (!how.isEmpty()) {
-            done << QStringLiteral("%1 %2").arg(name.isEmpty() ? svc : name, how);
-            it.value() = now; // do not repeat right away
-        }
+        it.value() = now; // do not repeat right away
+        quit(it.key(), QStringLiteral(" (%1 min Pause)").arg(idleMs / 60000));
     }
-    if (!done.isEmpty()) QTimer::singleShot(500, this, &MprisClient::poll);
-    return done;
 }
 
-QString MprisClient::quitCurrent()
+void MprisClient::quitCurrent()
 {
-    if (m_service.isEmpty()) return QString();
-    const QString name = playerName();
-    m_lastActive.insert(m_service, 0); // older than any idle limit
-    const QStringList done = quitIdle(1);
-    return done.isEmpty() ? QString() : name;
+    if (!m_service.isEmpty()) quit(m_service, QString());
+}
+
+void MprisClient::quit(const QString &service, const QString &why)
+{
+    const QString identity = prop(service, kRootIface, "Identity").toString();
+    const QString name = identity.isEmpty() ? service : identity;
+    const auto ended = [this, name, why](const QString &how) {
+        emit log(QStringLiteral("Musik: %1 %2%3").arg(name, how, why));
+        QTimer::singleShot(500, this, &MprisClient::poll);
+    };
+    // No Quit: end the process that owns the bus name (same user only).
+    const auto stop = [this, service, ended](bool asked) {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                                                        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetConnectionUnixProcessID"));
+        m << service;
+        DBusAsync::call(QDBusConnection::sessionBus(), m, kAnswerMs, this, [ended, asked](const QDBusMessage &r) {
+            const uint pid = DBusAsync::first(r).toUInt();
+            if (pid > 1 && ::kill(static_cast<pid_t>(pid), SIGTERM) == 0) ended(QStringLiteral("gestoppt"));
+            else if (asked && !DBusAsync::ok(r)) ended(QStringLiteral("beendet")); // gone before it could answer
+            else ended(QStringLiteral("ließ sich nicht beenden"));
+        });
+    };
+    if (!prop(service, kRootIface, "CanQuit").toBool()) {
+        stop(false);
+        return;
+    }
+    const QDBusMessage m = QDBusMessage::createMethodCall(service, QLatin1String(kPath), QLatin1String(kRootIface), QStringLiteral("Quit"));
+    DBusAsync::call(QDBusConnection::sessionBus(), m, kAnswerMs, this, [ended, stop](const QDBusMessage &r) {
+        if (DBusAsync::ok(r)) ended(QStringLiteral("beendet"));
+        else stop(true);
+    });
 }
 
 namespace {

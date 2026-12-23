@@ -1,5 +1,5 @@
 #include "callmonitor.h"
-#include "../diag/watchdog.h"
+#include "../net/dbusasync.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -21,43 +21,11 @@ QString numberKey(const QString &n)
 const char kService[] = "org.nemomobile.voicecall";
 const char kManagerIface[] = "org.nemomobile.voicecall.VoiceCallManager";
 const char kCallIface[] = "org.nemomobile.voicecall.VoiceCall";
+const int kAnswerMs = 2000;
 
 // voicecall AbstractVoiceCallHandler::VoiceCallStatus
 enum { StNull, StActive, StHeld, StDialing, StAlerting, StIncoming, StWaiting, StDisconnected, StRejected, StIgnored };
 
-QVariantMap getAll(const QString &path, const char *iface, QString *error = nullptr)
-{
-    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), path,
-                                                    QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                    QStringLiteral("GetAll"));
-    m << QLatin1String(iface);
-    const Watchdog::Task watch("Anrufe abfragen");
-    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 400);
-    QVariantMap out;
-    if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty())
-        r.arguments().first().value<QDBusArgument>() >> out;
-    else if (error)
-        *error = r.errorMessage();
-    return out;
-}
-
-bool callMethod(const QString &path, const char *iface, const char *method, QString *error)
-{
-    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), path, QLatin1String(iface),
-                                                    QLatin1String(method));
-    const Watchdog::Task watch("Anruf steuern");
-    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 2000);
-    if (r.type() == QDBusMessage::ErrorMessage) {
-        *error = r.errorMessage();
-        return false;
-    }
-    // answer()/hangup() return bool
-    if (!r.arguments().isEmpty() && r.arguments().first().type() == QVariant::Bool && !r.arguments().first().toBool()) {
-        *error = QStringLiteral("abgelehnt");
-        return false;
-    }
-    return true;
-}
 } // namespace
 
 CallMonitor::CallMonitor(QObject *parent) : QObject(parent)
@@ -68,8 +36,8 @@ CallMonitor::CallMonitor(QObject *parent) : QObject(parent)
 
 void CallMonitor::start()
 {
-    poll();
     m_timer.start();
+    poll();
 }
 
 void CallMonitor::stop()
@@ -79,23 +47,50 @@ void CallMonitor::stop()
 
 void CallMonitor::poll()
 {
-    QString err;
-    const QVariantMap mgr = getAll(QStringLiteral("/"), kManagerIface, &err);
-    if (mgr.isEmpty()) {
-        if (!m_serviceErrorLogged) {
-            m_serviceErrorLogged = true;
-            emit log(QStringLiteral("Anrufe: voicecall-Dienst nicht erreichbar (%1)").arg(err));
+    if (m_polling || !m_timer.isActive()) return;
+    m_polling = true;
+    const QDBusConnection bus = QDBusConnection::sessionBus();
+    DBusAsync::call(bus, DBusAsync::getAll(QLatin1String(kService), QStringLiteral("/"), QLatin1String(kManagerIface)), kAnswerMs, this,
+                    [this, bus](const QDBusMessage &r) {
+        const QVariantMap mgr = DBusAsync::toMap(DBusAsync::first(r));
+        if (mgr.isEmpty()) {
+            m_polling = false;
+            if (!m_serviceErrorLogged) {
+                m_serviceErrorLogged = true;
+                emit log(QStringLiteral("Anrufe: voicecall-Dienst nicht erreichbar (%1)").arg(r.errorMessage()));
+            }
+            // slow for a moment: the call is still there. For good: do not show it for ever
+            if (DBusAsync::timedOut(r) && ++m_silentPolls < 3) return;
+            if (m_timer.isActive()) evaluate(QStringList(), QVector<QVariantMap>());
+            return;
         }
-    } else if (m_serviceErrorLogged) {
         m_serviceErrorLogged = false;
-    }
+        m_silentPolls = 0;
+        const QStringList ids = mgr.value(QStringLiteral("voiceCalls")).toStringList();
+        QVector<QDBusMessage> questions;
+        for (const QString &id : ids)
+            questions << DBusAsync::getAll(QLatin1String(kService), QStringLiteral("/calls/") + id, QLatin1String(kCallIface));
+        DBusAsync::callAll(bus, questions, kAnswerMs, this, [this, ids](const QVector<QDBusMessage> &answers) {
+            m_polling = false;
+            if (!m_timer.isActive()) return;
+            QVector<QVariantMap> calls;
+            for (const QDBusMessage &a : answers) {
+                if (DBusAsync::timedOut(a)) return; // half a picture would end the call on the car screen
+                calls << DBusAsync::toMap(DBusAsync::first(a));
+            }
+            evaluate(ids, calls);
+        });
+    });
+}
 
+void CallMonitor::evaluate(const QStringList &ids, const QVector<QVariantMap> &calls)
+{
     // Pick the call that matters most: ringing > active > outgoing > held.
     CallInfo best;
     int bestRank = 0;
-    for (const QString &id : mgr.value(QStringLiteral("voiceCalls")).toStringList()) {
-        const QString path = QStringLiteral("/calls/") + id;
-        const QVariantMap c = getAll(path, kCallIface);
+    for (int i = 0; i < ids.size(); ++i) {
+        const QString &id = ids[i];
+        const QVariantMap &c = calls[i];
         const int st = c.value(QStringLiteral("status")).toInt();
         CallInfo ci;
         int rank = 0;
@@ -132,61 +127,61 @@ void CallMonitor::poll()
     }
 }
 
-bool CallMonitor::answer()
+void CallMonitor::control(const QString &path, const char *iface, const char *method, const QVariantList &args,
+                          const QString &good, const QString &bad)
 {
-    if (m_call.id.isEmpty()) return false;
-    QString err;
-    const bool ok = callMethod(QStringLiteral("/calls/") + m_call.id, kCallIface, "answer", &err);
-    emit log(ok ? QStringLiteral("Anruf: angenommen") : QStringLiteral("Anruf: Annehmen fehlgeschlagen (%1)").arg(err));
-    QTimer::singleShot(200, this, &CallMonitor::poll);
-    return ok;
+    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), path, QLatin1String(iface), QLatin1String(method));
+    m.setArguments(args);
+    DBusAsync::call(QDBusConnection::sessionBus(), m, 5000, this, [this, good, bad](const QDBusMessage &r) {
+        const QVariant v = DBusAsync::first(r); // answer(), hangup(), dial() return bool
+        if (!DBusAsync::ok(r)) emit log(bad.arg(r.errorMessage()));
+        else if (v.type() == QVariant::Bool && !v.toBool()) emit log(bad.arg(QStringLiteral("abgelehnt")));
+        else emit log(good);
+        QTimer::singleShot(200, this, &CallMonitor::poll);
+    });
 }
 
-bool CallMonitor::hangup()
+void CallMonitor::answer()
 {
-    if (m_call.id.isEmpty()) return false;
-    QString err;
-    const bool ok = callMethod(QStringLiteral("/calls/") + m_call.id, kCallIface, "hangup", &err);
-    emit log(ok ? QStringLiteral("Anruf: aufgelegt/abgelehnt") : QStringLiteral("Anruf: Auflegen fehlgeschlagen (%1)").arg(err));
-    QTimer::singleShot(200, this, &CallMonitor::poll);
-    return ok;
+    if (m_call.id.isEmpty()) return;
+    control(QStringLiteral("/calls/") + m_call.id, kCallIface, "answer", QVariantList(),
+            QStringLiteral("Anruf: angenommen"), QStringLiteral("Anruf: Annehmen fehlgeschlagen (%1)"));
 }
 
-bool CallMonitor::silenceRingtone()
+void CallMonitor::hangup()
 {
-    QString err;
-    const bool ok = callMethod(QStringLiteral("/"), kManagerIface, "silenceRingtone", &err);
-    emit log(ok ? QStringLiteral("Anruf: Klingelton stumm") : QStringLiteral("Anruf: Stumm fehlgeschlagen (%1)").arg(err));
-    return ok;
+    if (m_call.id.isEmpty()) return;
+    control(QStringLiteral("/calls/") + m_call.id, kCallIface, "hangup", QVariantList(),
+            QStringLiteral("Anruf: aufgelegt/abgelehnt"), QStringLiteral("Anruf: Auflegen fehlgeschlagen (%1)"));
 }
 
-bool CallMonitor::dial(const QString &number, const QString &name, const QImage &photo)
+void CallMonitor::silenceRingtone()
+{
+    control(QStringLiteral("/"), kManagerIface, "silenceRingtone", QVariantList(),
+            QStringLiteral("Anruf: Klingelton stumm"), QStringLiteral("Anruf: Stumm fehlgeschlagen (%1)"));
+}
+
+void CallMonitor::dial(const QString &number, const QString &name, const QImage &photo)
 {
     m_dialKey = numberKey(number);
     m_dialName = name;
     m_dialPhoto = photo;
-    QString err;
-    const QVariantMap mgr = getAll(QStringLiteral("/"), kManagerIface, &err);
-    // providers: "providerId:providerType", e.g. "ril_0:cellular"
-    const QStringList providers = mgr.value(QStringLiteral("providers")).toStringList();
-    QString provider;
-    for (const QString &pr : providers)
-        if (pr.endsWith(QLatin1String(":cellular"))) { provider = pr.section(QLatin1Char(':'), 0, -2); break; }
-    if (provider.isEmpty() && !providers.isEmpty()) provider = providers.first().section(QLatin1Char(':'), 0, -2);
-    if (provider.isEmpty()) {
-        emit log(QStringLiteral("Anruf: kein Anbieter/SIM gefunden (%1)").arg(err.isEmpty() ? providers.join(QLatin1Char(',')) : err));
-        return false;
-    }
-    QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), QStringLiteral("/"),
-                                                    QLatin1String(kManagerIface), QStringLiteral("dial"));
-    m << provider << number;
-    const Watchdog::Task watch("Anruf steuern");
-    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 5000);
-    const bool ok = r.type() == QDBusMessage::ReplyMessage && (r.arguments().isEmpty() || r.arguments().first().toBool());
-    emit log(ok ? QStringLiteral("Anruf: wähle (über %1)").arg(provider)
-                : QStringLiteral("Anruf: Wählen fehlgeschlagen (%1)").arg(r.errorMessage().isEmpty() ? QStringLiteral("abgelehnt") : r.errorMessage()));
-    QTimer::singleShot(300, this, &CallMonitor::poll);
-    return ok;
+    DBusAsync::call(QDBusConnection::sessionBus(), DBusAsync::getAll(QLatin1String(kService), QStringLiteral("/"), QLatin1String(kManagerIface)),
+                    5000, this, [this, number](const QDBusMessage &r) {
+        // providers: "providerId:providerType", e.g. "ril_0:cellular"
+        const QStringList providers = DBusAsync::toMap(DBusAsync::first(r)).value(QStringLiteral("providers")).toStringList();
+        QString provider;
+        for (const QString &pr : providers)
+            if (pr.endsWith(QLatin1String(":cellular"))) { provider = pr.section(QLatin1Char(':'), 0, -2); break; }
+        if (provider.isEmpty() && !providers.isEmpty()) provider = providers.first().section(QLatin1Char(':'), 0, -2);
+        if (provider.isEmpty()) {
+            emit log(QStringLiteral("Anruf: kein Anbieter/SIM gefunden (%1)")
+                         .arg(DBusAsync::ok(r) ? providers.join(QLatin1Char(',')) : r.errorMessage()));
+            return;
+        }
+        control(QStringLiteral("/"), kManagerIface, "dial", {provider, number},
+                QStringLiteral("Anruf: wähle (über %1)").arg(provider), QStringLiteral("Anruf: Wählen fehlgeschlagen (%1)"));
+    });
 }
 
 void CallMonitor::setContacts(const QVector<PhoneContact> &contacts)

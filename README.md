@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.88.0 – Andere Apps halten SailAuto nicht mehr an** (Schritt 2 aus `docs/STABILITAET.md`):
+- Musik-Player, Anrufe, Pure Maps, Telefonstatus, SMS und OBD über Bluetooth werden im Hintergrund gefragt. Friert eine App ein, laufen Bild, Touch und die Verbindung zum Auto weiter. Vorher stand SailAuto dann bis zu 2 s.
+- Antwortet ein Player nicht, zeigt SailAuto weiter das letzte Lied und fragt nach 10 s wieder.
+- „Listen von …“ auf der Musikseite erscheint, sobald der Player geantwortet hat. Die Seite selbst ist sofort da.
+- Der Test vor dem Build hat jetzt 53 Punkte, mit eingefrorenen Apps als Gegenstelle.
+
 **0.87.0 – Hänger und Abstürze stehen im Protokoll** (Schritt 1 aus `docs/STABILITAET.md`):
 - **Hänger**: Steht SailAuto im Auto länger als eine halbe Sekunde, kommt „Hänger: 1200 ms bei: Musik: Player abfragen“ ins Protokoll. Ist die Aufgabe unbekannt, steht die Aufrufkette dabei.
 - **Absturz**: Der nächste Start meldet „Letzter Lauf nicht sauber beendet“ mit Signal und Aufrufkette. Auch wenn das System die App beendet hat oder der Akku leer war.

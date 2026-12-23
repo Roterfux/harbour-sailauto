@@ -11,6 +11,7 @@
 #include <QDBusObjectPath>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 class SmsSender : public QObject
@@ -32,7 +33,8 @@ private slots:
     void onFailed(const QString &error, const QString &message);
 
 private:
-    QString ringAccount(QString *error) const;
+    void nextAccount(QStringList accounts); // finds the SIM's account, then sends
+    void sendWith(const QString &account);
     void finish(bool ok, const QString &error);
     void sendOn(const QString &connection, const QString &channel);
     QString m_number, m_text, m_request;

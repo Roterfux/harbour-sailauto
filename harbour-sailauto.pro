@@ -75,6 +75,7 @@ HEADERS += \
     src/ui/mdi.h \
     src/video/droidmediaenc.h \
     src/net/services.h \
+    src/net/dbusasync.h \
     src/net/selftest.h \
     src/nav/speedlimit.h \
     src/nav/traffic.h \

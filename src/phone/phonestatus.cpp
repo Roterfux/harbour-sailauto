@@ -1,6 +1,6 @@
 #include "phonestatus.h"
-#include "../diag/watchdog.h"
 
+#include "../net/dbusasync.h"
 #include "../net/services.h"
 
 #include <QDBusArgument>
@@ -13,19 +13,12 @@
 #include <QVariantMap>
 
 namespace {
-const int kTimeout = 400; // ms per D-Bus call; the car frame loop must not stall
+const int kTimeout = 5000; // ms per D-Bus call, nothing waits for it
 
 QString readFile(const QString &path)
 {
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? QString::fromLatin1(f.readAll()).trimmed() : QString();
-}
-
-QDBusMessage call(const QString &service, const QString &path, const QString &iface, const QString &method)
-{
-    const Watchdog::Task watch("Telefonstatus abfragen");
-    return QDBusConnection::systemBus().call(QDBusMessage::createMethodCall(service, path, iface, method),
-                                             QDBus::Block, kTimeout);
 }
 
 // a(oa{sv}) as returned by oFono GetModems and ConnMan GetServices
@@ -92,8 +85,8 @@ PhoneStatus::PhoneStatus(QObject *parent) : QObject(parent)
 void PhoneStatus::start()
 {
     m_logged = false;
-    poll();
     m_timer.start();
+    poll();
 }
 
 void PhoneStatus::stop()
@@ -103,13 +96,41 @@ void PhoneStatus::stop()
 
 void PhoneStatus::poll()
 {
-    PhoneState s;
-    readBattery(s);
-    if (QDBusConnection::systemBus().isConnected()) {
-        readModem(s);
-        readConnman(s);
-        readBluetooth(s);
+    if (m_polling || !m_timer.isActive()) return;
+    if (!QDBusConnection::systemBus().isConnected()) {
+        PhoneState s;
+        readBattery(s);
+        update(s);
+        return;
     }
+    m_polling = true;
+    const QVector<QDBusMessage> questions{
+        QDBusMessage::createMethodCall(QStringLiteral("org.ofono"), QStringLiteral("/"), QStringLiteral("org.ofono.Manager"), QStringLiteral("GetModems")),
+        QDBusMessage::createMethodCall(QStringLiteral("net.connman"), QStringLiteral("/"), QStringLiteral("net.connman.Manager"), QStringLiteral("GetServices")),
+        QDBusMessage::createMethodCall(QStringLiteral("org.bluez"), QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
+                                       QStringLiteral("GetManagedObjects"))};
+    DBusAsync::callAll(QDBusConnection::systemBus(), questions, kTimeout, this, [this](const QVector<QDBusMessage> &r) {
+        QVector<QDBusMessage> modems;
+        for (const auto &m : pathPropsList(r[0]))
+            if (m.second.value(QStringLiteral("Online")).toBool())
+                modems << QDBusMessage::createMethodCall(QStringLiteral("org.ofono"), m.first, QStringLiteral("org.ofono.NetworkRegistration"),
+                                                         QStringLiteral("GetProperties"));
+        const bool modemSilent = DBusAsync::timedOut(r[0]);
+        DBusAsync::callAll(QDBusConnection::systemBus(), modems, kTimeout, this, [this, r, modemSilent](const QVector<QDBusMessage> &regs) {
+            m_polling = false;
+            if (!m_timer.isActive()) return;
+            PhoneState s;
+            readBattery(s);
+            readModem(s, modemSilent ? QVector<QDBusMessage>{r[0]} : regs);
+            readConnman(s, r[1]);
+            readBluetooth(s, r[2]);
+            update(s);
+        });
+    });
+}
+
+void PhoneStatus::update(const PhoneState &s)
+{
     if (!m_logged) {
         m_logged = true;
         // No Wi-Fi name, operator or Bluetooth device name in the shared log
@@ -155,14 +176,16 @@ void PhoneStatus::readBattery(PhoneState &s) const
     }
 }
 
-void PhoneStatus::readModem(PhoneState &s) const
+void PhoneStatus::readModem(PhoneState &s, const QVector<QDBusMessage> &registrations) const
 {
-    const auto modems = pathPropsList(call(QStringLiteral("org.ofono"), QStringLiteral("/"),
-                                           QStringLiteral("org.ofono.Manager"), QStringLiteral("GetModems")));
-    for (const auto &m : modems) {
-        if (!m.second.value(QStringLiteral("Online")).toBool()) continue;
-        const QDBusMessage r = call(QStringLiteral("org.ofono"), m.first,
-                                    QStringLiteral("org.ofono.NetworkRegistration"), QStringLiteral("GetProperties"));
+    for (const QDBusMessage &r : registrations) {
+        if (DBusAsync::timedOut(r)) {
+            s.signal = m_state.signal;
+            s.operatorName = m_state.operatorName;
+            s.tech = m_state.tech;
+            s.roaming = m_state.roaming;
+            continue; // the other SIM may answer
+        }
         if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) continue;
         QVariantMap p;
         r.arguments().first().value<QDBusArgument>() >> p;
@@ -176,11 +199,16 @@ void PhoneStatus::readModem(PhoneState &s) const
     }
 }
 
-void PhoneStatus::readConnman(PhoneState &s) const
+void PhoneStatus::readConnman(PhoneState &s, const QDBusMessage &services) const
 {
-    const auto services = pathPropsList(call(QStringLiteral("net.connman"), QStringLiteral("/"),
-                                             QStringLiteral("net.connman.Manager"), QStringLiteral("GetServices")));
-    for (const auto &svc : services) {
+    if (DBusAsync::timedOut(services)) {
+        s.wifi = m_state.wifi;
+        s.wifiStrength = m_state.wifiStrength;
+        s.wifiName = m_state.wifiName;
+        s.mobileData = m_state.mobileData;
+        return;
+    }
+    for (const auto &svc : pathPropsList(services)) {
         const QVariantMap &p = svc.second;
         const QString state = p.value(QStringLiteral("State")).toString();
         if (state != QLatin1String("online") && state != QLatin1String("ready")) continue;
@@ -195,11 +223,14 @@ void PhoneStatus::readConnman(PhoneState &s) const
     }
 }
 
-void PhoneStatus::readBluetooth(PhoneState &s) const
+void PhoneStatus::readBluetooth(PhoneState &s, const QDBusMessage &reply) const
 {
-    const QDBusMessage reply = call(QStringLiteral("org.bluez"), QStringLiteral("/"),
-                                    QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                                    QStringLiteral("GetManagedObjects"));
+    if (DBusAsync::timedOut(reply)) {
+        s.btOn = m_state.btOn;
+        s.btConnected = m_state.btConnected;
+        s.btDevice = m_state.btDevice;
+        return;
+    }
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) return;
     const QDBusArgument arg = reply.arguments().first().value<QDBusArgument>();
     arg.beginMap();

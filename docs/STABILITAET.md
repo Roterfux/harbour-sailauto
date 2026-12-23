@@ -1,6 +1,6 @@
 # Plan: SailAuto stabiler machen
 
-Stand 0.87.0, Schritt 1 ist gebaut. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
+Stand 0.88.0, Schritt 1 und 2 sind gebaut. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
 oder Adapter tun. Und wenn doch etwas ausfällt, steht der Grund im Protokoll.
 
 ## Was vor Schritt 1 fehlte
@@ -25,11 +25,13 @@ Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 - Erste Messung im Simulator: Friert der Player ein, steht SailAuto mehrfach hintereinander bis zu 2 s („Musik: Player abfragen“).
 - Adressen aus einem Absturz lesbar machen: `tools/absturz.sh <Datei .debug.xz vom selben Release> < Protokoll`.
 
-### 2. Nichts darf die Hauptschleife anhalten (0.88 bis 0.89)
-- Zuerst die Player-Abfrage (gemessen: bis 2 s) und `obd.cpp`, dann prüfen, ob der `ping timeout` verschwindet.
-- Danach die übrigen regelmäßigen Abfragen: Anrufe (0,5 s), Pure Maps (1 s), Telefonstatus (10 s).
-- Zuletzt die seltenen: SMS senden, Anruf annehmen, Programmstarts mit `waitForFinished`.
-- Fertig, wenn: eine Gegenstelle, die nie antwortet, im Test keinen Hänger über 500 ms auslöst.
+### 2. Nichts darf die Hauptschleife anhalten (0.88) – gebaut, Testfahrt steht aus
+- Alle Fragen an andere Programme laufen im Hintergrund (`src/net/dbusasync.h`): Player, Anrufe, Pure Maps, Telefonstatus, SMS, OBD über BLE, Bluetooth-Adresse, Ambience-Farbe, yt-dlp-Version.
+- Wer nicht antwortet, behält seine letzten Werte. Ein stummer Player wird 10 s in Ruhe gelassen.
+- Fertig, wenn: eine Gegenstelle, die nie antwortet, im Test keinen Hänger über 500 ms auslöst. **Erfüllt**, prüft die CI vor jedem RPM: längste Pause 10 ms, vorher bis 2 s.
+- Bleibt blockierend: die Version von droidmedia (`rpm -q`), einmal pro App-Start vor dem ersten Bild. Dazu PulseAudio beim Umleiten des Tons (`audiorouter.cpp`). Beides meldet der Hänger-Melder, wenn es lange dauert.
+- `ping timeout`: Der Verdacht „blockierender Aufruf in `obd.cpp`“ hat sich **nicht** bestätigt. Eine Fahrt mit 2 offenen Pings hatte keinen Hänger ab 500 ms. Der Simulator misst jetzt mit, wie lange eine Antwort dauert und wie lange er selbst nicht liest.
+- Neu aufgefallen: Der Speicher wächst in einer 200-s-Fahrt im Simulator von 40 auf 235 MB. Ob er danach stehen bleibt, klärt der Dauerlauf in Schritt 3.
 
 ### 3. Automatisch prüfen, vor jedem RPM (0.90)
 - Den Auto-Simulator in die CI: Verbindung, Bild, Touch auf jeder Seite, Trennen und neu Verbinden.

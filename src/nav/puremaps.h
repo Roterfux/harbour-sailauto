@@ -9,6 +9,10 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
+#include <functional>
+
+class QDBusMessage;
 
 struct NavState {
     bool app = false;        // Pure Maps is running
@@ -41,12 +45,12 @@ public:
     QImage icon(const QString &name, int size);
     void stopNavigation();
     // Destination: Pure Maps search (shows results on the phone; pick one and
-    // "Route" there). Returns false if Pure Maps is not running.
-    bool search(const QString &text);
+    // "Route" there).
+    void search(const QString &text);
     // Start the route Pure Maps has (hasRoute && !running).
-    bool startNavigation();
+    void startNavigation();
     // Show a picked destination in Pure Maps (there: "Navigate").
-    bool showPoi(const QString &title, double lat, double lon);
+    void showPoi(const QString &title, double lat, double lon);
 
 signals:
     void changed();
@@ -54,6 +58,10 @@ signals:
 
 private:
     void poll();
+    void update(const NavState &s);
+    bool m_polling = false;
+    void send(const char *path, const char *iface, const char *method, const QVariantList &args,
+              const std::function<void(const QDBusMessage &)> &done);
     QTimer m_timer;
     NavState m_state;
     QHash<QString, QImage> m_icons;

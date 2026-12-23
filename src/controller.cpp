@@ -1,5 +1,6 @@
 #include "controller.h"
 #include "diag/watchdog.h"
+#include "net/dbusasync.h"
 
 #include "net/services.h"
 #include "ui/mdi.h"
@@ -231,7 +232,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
             appendLog(QStringLiteral("App: Pure Maps beendet (5 min ohne Route)"));
             m_navUsed.invalidate();
         }
-        for (const QString &d : m_mpris.quitIdle(idle)) appendLog(QStringLiteral("Musik: ") + d + QStringLiteral(" (2 min Pause)"));
+        m_mpris.quitIdle(idle);
     });
     connect(&m_weather, &WeatherClient::log, this, &Controller::appendLog);
     connect(&m_weather, &WeatherClient::changed, this, [this]() { m_screen.setWeather(m_weather.data()); });
@@ -318,6 +319,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     m_ambienceTimer.setInterval(30000);
     connect(&m_ambienceTimer, &QTimer::timeout, this, &Controller::readAmbience);
     m_ambienceTimer.start();
+    fetchBluetoothAddress();
     QTimer::singleShot(500, this, &Controller::readAmbience);
     m_radioTuneTimer.setInterval(1000);
     connect(&m_radioTuneTimer, &QTimer::timeout, this, &Controller::radioTuneStep);
@@ -538,7 +540,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         if (m_apps.launch(QStringLiteral("harbour-pure-maps"), &err) == AppCatalog::Failed)
             appendLog(QStringLiteral("Navigation: Pure Maps nicht startbar (%1)").arg(err));
     });
-    connect(&m_screen, &CarScreen::musicListRequested, this, &Controller::showBrowseRoot);
+    connect(&m_screen, &CarScreen::musicListRequested, this, [this]() { showBrowseRoot(); });
     // Playback over: offer what is next (other episodes, sources, other apps)
     connect(&m_mpris, &MprisClient::finished, this, [this]() {
         if (!m_session || m_calls.call().state != CallInfo::None) return;
@@ -714,6 +716,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_video, &VideoPlayer::log, this, &Controller::appendLog);
     loadVideoLibrary();
     connect(&m_ytdlp, &YtDlp::log, this, &Controller::appendLog);
+    connect(&m_ytdlp, &YtDlp::versionKnown, this, &Controller::ytDlpInfoChanged);
     connect(&m_piped, &PipedClient::listReady, this, [this](const QVector<VideoItem> &items, const QString &err) { onVideoList(items, err, false); });
     connect(&m_ytdlp, &YtDlp::listReady, this, [this](const QVector<VideoItem> &items, const QString &err) { onVideoList(items, err, true); });
     connect(&m_ytdlp, &YtDlp::streamReady, this, [this](const VideoStream &st, const QString &err) { onVideoStream(st, err, true); });
@@ -1962,6 +1965,7 @@ void Controller::sendToPureMaps(const QString &text)
 
 void Controller::showItems(const QVector<BrowseItem> &items, bool push)
 {
+    m_rootShown = false; // showBrowseRoot() sets it again
     if (push && !m_items.isEmpty()) m_itemStack.append(m_items);
     m_items = items;
     QVector<CarScreen::ListItem> list;
@@ -2165,7 +2169,7 @@ void Controller::tuneBridgeFetch(const QString &svc, const QString &kind, const 
     m_tbListPoll->start();
 }
 
-void Controller::showBrowseRoot()
+void Controller::showBrowseRoot(bool askPlayer)
 {
     m_itemStack.clear();
     m_items.clear();
@@ -2193,9 +2197,19 @@ void Controller::showBrowseRoot()
         (cur.contains(app, Qt::CaseInsensitive) ? mine : others).append(b);
     };
     if (m_mpris.hasPlayer() && !m_mpris.playerName().contains(QStringLiteral("SailAuto"))) {
-        QString info;
-        m_browse = m_mpris.browse(&info);
-        appendLog(QStringLiteral("Musik: Liste – ") + info);
+        // The page opens at once with the lists known so far; the player's answer completes it
+        if (m_browseOf != m_mpris.playerName()) m_browse.clear();
+        m_browseOf = m_mpris.playerName();
+        if (askPlayer) {
+            const QString of = m_browseOf;
+            m_mpris.browse([this, of](const QVector<MprisClient::Entry> &lists, const QString &info) {
+                appendLog(QStringLiteral("Musik: Liste – ") + info);
+                if (of != m_browseOf) return;
+                const bool news = lists.size() != m_browse.size();
+                m_browse = lists;
+                if (news && m_rootShown && m_screen.musicListOpen()) showBrowseRoot(false);
+            });
+        }
         if (!m_browse.isEmpty())
             mine.append({QStringLiteral("mprislists"), QString(), QStringLiteral("Listen von ") + m_mpris.playerName(),
                          QStringLiteral("%1 Einträge").arg(m_browse.size())});
@@ -2244,6 +2258,7 @@ void Controller::showBrowseRoot()
     root.append({QStringLiteral("rsearch"), QString(), QStringLiteral("Radio suchen"),
                  m_drivingStatus == 0 || m_gear == 101 ? QStringLiteral("Tastatur") : QStringLiteral("nur im Stand")});
     showItems(root, false);
+    m_rootShown = true;
 }
 
 void Controller::openFolder(const QString &dir)
@@ -2323,9 +2338,12 @@ void Controller::onBrowsePick(int i)
         }
         m_screen.closeMusicList();
     } else if (b.kind == QLatin1String("quitapp")) {
-        const QString n = m_mpris.playerName().contains(QStringLiteral("SailAuto")) ? (m_own.stop(), m_mpris.playerName())
-                                                                                   : m_mpris.quitCurrent();
-        appendLog(n.isEmpty() ? QStringLiteral("Musik: App ließ sich nicht beenden") : QStringLiteral("Musik: %1 beendet").arg(n));
+        if (m_mpris.playerName().contains(QStringLiteral("SailAuto"))) {
+            m_own.stop();
+            appendLog(QStringLiteral("Musik: eigene Wiedergabe beendet"));
+        } else {
+            m_mpris.quitCurrent(); // reports the result itself
+        }
         m_screen.closeMusicList();
     } else if (b.kind == QLatin1String("switchapp")) {
         if (m_mpris.playing()) m_mpris.pause();
@@ -2638,76 +2656,65 @@ void Controller::tryOpenUsb()
     if (m_session) m_usbKick.start();
 }
 
+// Asks BlueZ for the phone's address. The answer waits in m_btAddress for the next connection and
+// still reaches a session that has just begun (the car asks for it a moment later).
+void Controller::fetchBluetoothAddress()
+{
+    const QDBusConnection bus = QDBusConnection::systemBus();
+    // every adapter: hci0 is not always the name
+    const QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.bluez"), QStringLiteral("/"),
+                                                          QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
+    DBusAsync::call(bus, m, 5000, this, [this](const QDBusMessage &r) {
+        m_btAddress.clear();
+        m_btWhy.clear();
+        if (!DBusAsync::ok(r)) {
+            m_btWhy = QStringLiteral("BlueZ antwortet nicht (%1)").arg(r.errorMessage());
+            return;
+        }
+        const QDBusArgument arg = DBusAsync::first(r).value<QDBusArgument>();
+        arg.beginMap();
+        while (!arg.atEnd()) {
+            QDBusObjectPath path;
+            arg.beginMapEntry();
+            arg >> path;
+            arg.beginMap();
+            while (!arg.atEnd()) {
+                QString iface;
+                QVariantMap props;
+                arg.beginMapEntry();
+                arg >> iface >> props;
+                arg.endMapEntry();
+                if (iface == QLatin1String("org.bluez.Adapter1") && m_btAddress.isEmpty())
+                    m_btAddress = props.value(QStringLiteral("Address")).toString();
+            }
+            arg.endMap();
+            arg.endMapEntry();
+        }
+        arg.endMap();
+        if (m_btAddress.isEmpty()) {
+            m_btWhy = QStringLiteral("BlueZ hat keinen Adapter (Bluetooth aus?)");
+            return;
+        }
+        QFile c(m_certDir + QStringLiteral("/bt-address"));
+        if (c.open(QIODevice::WriteOnly)) c.write(m_btAddress.toLatin1());
+        if (m_session && qgetenv("SAILAUTO_BT_ADDRESS").isEmpty()) m_session->setPhoneBluetoothAddress(m_btAddress);
+    });
+}
+
 QString Controller::phoneBluetoothAddress(QString *why) const
 {
     const QByteArray forced = qgetenv("SAILAUTO_BT_ADDRESS");
     if (!forced.isEmpty()) return QString::fromLatin1(forced);
+    if (!m_btAddress.isEmpty()) return m_btAddress;
     QStringList reasons;
-    const QString cacheFile = m_certDir + QStringLiteral("/bt-address");
-
-    // BlueZ 5: ask the object manager for every adapter (hci0 is not always the name).
-    QDBusConnection bus = QDBusConnection::systemBus();
-    if (!bus.isConnected()) {
-        reasons << QStringLiteral("kein System-D-Bus: ") + bus.lastError().message();
-    } else {
-        QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.bluez"), QStringLiteral("/"),
-                                                           QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                                                           QStringLiteral("GetManagedObjects"));
-        const Watchdog::Task watch("Bluetooth-Adresse lesen");
-        QDBusMessage reply = bus.call(call, QDBus::Block, 3000);
-        if (reply.type() == QDBusMessage::ErrorMessage) {
-            reasons << QStringLiteral("BlueZ antwortet nicht (%1)").arg(reply.errorMessage());
-        } else {
-            QStringList paths;
-            const QDBusArgument arg = reply.arguments().value(0).value<QDBusArgument>();
-            arg.beginMap();
-            while (!arg.atEnd()) {
-                QDBusObjectPath path;
-                QVariantMap dummy;
-                arg.beginMapEntry();
-                arg >> path;
-                // interfaces -> properties; only the keys matter here
-                arg.beginMap();
-                bool isAdapter = false;
-                while (!arg.atEnd()) {
-                    QString iface;
-                    QVariantMap props;
-                    arg.beginMapEntry();
-                    arg >> iface >> props;
-                    arg.endMapEntry();
-                    if (iface == QLatin1String("org.bluez.Adapter1")) isAdapter = true;
-                }
-                arg.endMap();
-                arg.endMapEntry();
-                if (isAdapter) paths << path.path();
-            }
-            arg.endMap();
-            if (paths.isEmpty()) reasons << QStringLiteral("BlueZ hat keinen Adapter (Bluetooth aus?)");
-            for (const QString &p : paths) {
-                QDBusMessage get = QDBusMessage::createMethodCall(QStringLiteral("org.bluez"), p,
-                                                                  QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                                  QStringLiteral("Get"));
-                get << QStringLiteral("org.bluez.Adapter1") << QStringLiteral("Address");
-                const Watchdog::Task watch("Bluetooth-Adresse lesen");
-                QDBusMessage r = bus.call(get, QDBus::Block, 3000);
-                const QString addr = r.type() == QDBusMessage::ReplyMessage
-                                         ? r.arguments().value(0).value<QDBusVariant>().variant().toString() : QString();
-                if (!addr.isEmpty()) {
-                    QFile c(cacheFile);
-                    if (c.open(QIODevice::WriteOnly)) c.write(addr.toLatin1());
-                    return addr;
-                }
-                reasons << QStringLiteral("%1: %2").arg(p, r.errorMessage());
-            }
-        }
-    }
+    if (!m_btWhy.isEmpty()) reasons << m_btWhy;
     QFile f(QStringLiteral("/sys/class/bluetooth/hci0/address"));
     if (f.open(QIODevice::ReadOnly)) {
         const QString a = QString::fromLatin1(f.readAll()).trimmed().toUpper();
         if (!a.isEmpty()) return a;
     }
     // Bluetooth off: use the address seen last time.
-    QFile c(cacheFile);
+    QFile c(m_certDir + QStringLiteral("/bt-address"));
     if (c.open(QIODevice::ReadOnly)) {
         const QString a = QString::fromLatin1(c.readAll()).trimmed();
         if (!a.isEmpty()) {
@@ -2860,6 +2867,7 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
         }
     });
     m_session->setTrace(m_trace);
+    fetchBluetoothAddress(); // may have been switched on or off since the last drive
     QString btWhy;
     const QString bt = phoneBluetoothAddress(&btWhy);
     m_session->setPhoneBluetoothAddress(bt);
@@ -3253,13 +3261,26 @@ void Controller::carNightSignal(bool n, bool fromExlap)
 void Controller::readAmbience()
 {
     QString v = QString::fromLocal8Bit(qgetenv("SAILAUTO_AMBIENCE"));
-    if (v.isEmpty()) {
-        QProcess pr;
-        pr.start(QStringLiteral("dconf"), {QStringLiteral("read"), QStringLiteral("/desktop/jolla/theme/color/highlight")});
-        const Watchdog::Task watch("Ambience-Farbe lesen");
-        if (pr.waitForFinished(1500)) v = QString::fromUtf8(pr.readAllStandardOutput());
-        else { pr.kill(); pr.waitForFinished(300); }
+    if (!v.isEmpty()) {
+        setAmbienceText(v);
+        return;
     }
+    QProcess *pr = new QProcess(this);
+    connect(pr, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, pr](int, QProcess::ExitStatus) {
+        pr->deleteLater();
+        setAmbienceText(QString::fromUtf8(pr->readAllStandardOutput()));
+    });
+    connect(pr, static_cast<void (QProcess::*)(QProcess::ProcessError)>(&QProcess::error), this, [this, pr](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return; // else finished() follows
+        pr->deleteLater();
+        setAmbienceText(QString());
+    });
+    QTimer::singleShot(3000, pr, [pr]() { pr->kill(); });
+    pr->start(QStringLiteral("dconf"), {QStringLiteral("read"), QStringLiteral("/desktop/jolla/theme/color/highlight")});
+}
+
+void Controller::setAmbienceText(QString v)
+{
     v = v.trimmed();
     if (v.startsWith(QLatin1Char('\'')) && v.endsWith(QLatin1Char('\''))) v = v.mid(1, v.size() - 2);
     QColor c(v);

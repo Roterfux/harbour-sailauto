@@ -1,5 +1,4 @@
 #include "ytdlp.h"
-#include "../diag/watchdog.h"
 
 #include "../net/services.h"
 
@@ -66,13 +65,16 @@ QProcess *YtDlp::start(const QStringList &args, int timeoutMs)
 
 QString YtDlp::version()
 {
-    if (m_versionRead) return m_version;
+    if (m_versionRead || !available()) return m_version;
     m_versionRead = true;
-    if (!available()) return QString();
-    QProcess p;
-    p.start(program(), {QStringLiteral("--version")});
-    const Watchdog::Task watch("yt-dlp: Version lesen");
-    if (p.waitForFinished(8000)) m_version = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    QProcess *p = new QProcess(this);
+    connect(p, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, [this, p](int, QProcess::ExitStatus) {
+        p->deleteLater();
+        m_version = QString::fromUtf8(p->readAllStandardOutput()).trimmed();
+        if (!m_version.isEmpty()) emit versionKnown();
+    });
+    QTimer::singleShot(15000, p, [p]() { p->kill(); });
+    p->start(program(), {QStringLiteral("--version")});
     return m_version;
 }
 

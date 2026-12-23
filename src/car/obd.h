@@ -70,7 +70,11 @@ private:
     bool writeRaw(const QByteArray &b);
     void readFd();
     // BLE (BlueZ D-Bus)
+    typedef QMap<QString, QMap<QString, QVariantMap>> BleObjects; // path -> interface -> properties
     void bleStep();
+    void bleStepWith(const BleObjects &o);
+    bool m_bleAsking = false;
+    QStringList m_bleAdapters;   // the phone's adapters that are searching
     void bleStartInit();
     // D-Bus call whose error goes to the log (first ones), then() on success
     void bleChecked(const QString &path, const QString &iface, const QString &method, const QVariantList &args,

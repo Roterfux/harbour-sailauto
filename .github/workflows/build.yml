@@ -24,7 +24,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends qtbase5-dev qt5-qmake libqt5svg5-dev qtpositioning5-dev libssl-dev g++ make pkg-config \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev libdbus-1-dev zlib1g-dev
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev libdbus-1-dev dbus-daemon zlib1g-dev
           mkdir selftest-build && cd selftest-build
           qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=selftest
           make -j"$(nproc)"
