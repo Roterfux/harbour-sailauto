@@ -10,7 +10,7 @@ oder Adapter tun. Und wenn doch etwas ausfällt, steht der Grund im Protokoll.
 | Ein Absturz hinterlässt keine Spur | Kein Signal-Handler im Code |
 | Ein Hänger der App fällt nicht auf | Der Wächter in `session.cpp` erkennt nur, dass das **Auto** schweigt |
 | Andere Apps können SailAuto anhalten | 23 Stellen mit `QDBus::Block`, Wartezeit bis 5 s, teils jede Sekunde abgefragt. Sitzung, Bild und Antworten ans Auto laufen im selben Thread |
-| `ping timeout` im Simulator, 2-mal gesehen (108 s und 118 s) | Zwei Pings blieben offen, also etwa 4 s keine Antwort. Beide Male lief der Test mit dem stummen BLE-Adapter. Ursache nicht bewiesen; Verdacht: blockierender Aufruf in `obd.cpp` (bis 3 s) |
+| `ping timeout` im Simulator, mehrmals gesehen (108 bis 122 s) | War ein Fehler im Simulator, siehe Schritt 2 |
 | Die CI prüft nur die Dienste | Verbindung, Bild, Touch, OBD und Fahrzeugdaten testet nur der Simulator von Hand |
 
 ## Schritte
@@ -30,7 +30,7 @@ Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 - Wer nicht antwortet, behält seine letzten Werte. Ein stummer Player wird 10 s in Ruhe gelassen.
 - Fertig, wenn: eine Gegenstelle, die nie antwortet, im Test keinen Hänger über 500 ms auslöst. **Erfüllt**, prüft die CI vor jedem RPM: längste Pause 10 ms, vorher bis 2 s.
 - Bleibt blockierend: die Version von droidmedia (`rpm -q`), einmal pro App-Start vor dem ersten Bild. Dazu PulseAudio beim Umleiten des Tons (`audiorouter.cpp`). Beides meldet der Hänger-Melder, wenn es lange dauert.
-- `ping timeout`: Der Verdacht „blockierender Aufruf in `obd.cpp`“ hat sich **nicht** bestätigt. Eine Fahrt mit 2 offenen Pings hatte keinen Hänger ab 500 ms. Der Simulator misst jetzt mit, wie lange eine Antwort dauert und wie lange er selbst nicht liest.
+- `ping timeout`: **geklärt, kein Fehler von SailAuto.** Der Simulator las und schrieb sein TLS-Objekt gleichzeitig aus zwei Threads. Ab und zu starb dabei sein Empfangs-Thread, danach zählte er keine Antworten mehr. Einzeln nachgestellt: ohne Sperre 2 von 2 Läufen mit genau diesem Fehler, mit Sperre keiner in 312.000 Lesevorgängen. In `tools/hu_sim.py` behoben.
 - Neu aufgefallen: Der Speicher wächst in einer 200-s-Fahrt im Simulator von 40 auf 235 MB. Ob er danach stehen bleibt, klärt der Dauerlauf in Schritt 3.
 
 ### 3. Automatisch prüfen, vor jedem RPM (0.90)

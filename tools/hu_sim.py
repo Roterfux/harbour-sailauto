@@ -195,13 +195,16 @@ class HeadUnit:
                 payload = self.rx[hl:hl + size]
                 self.rx = self.rx[hl + size:]
                 if flags & F_ENC:
-                    self.inc.write(payload)
-                    payload = b""
-                    while True:
-                        try:
-                            payload += self.tls.read(65536)
-                        except ssl.SSLWantReadError:
-                            break
+                    # not while another thread sends: OpenSSL objects are not made for that, now and
+                    # then read() reported an end of file and this thread died ("ping timeout")
+                    with self.lock:
+                        self.inc.write(payload)
+                        payload = b""
+                        while True:
+                            try:
+                                payload += self.tls.read(65536)
+                            except ssl.SSLWantReadError:
+                                break
                 ft = flags & 3
                 if ft == F_BULK:
                     self.handle(ch, flags, payload)
