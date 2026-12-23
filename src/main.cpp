@@ -1,4 +1,5 @@
 #include "controller.h"
+#include "diag/watchdog.h"
 
 #include <QCoreApplication>
 #include <csignal>
@@ -31,6 +32,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("harbour-sailauto"));
     std::signal(SIGTERM, quitOnSignal);
     std::signal(SIGINT, quitOnSignal);
+    Watchdog watchdog(Watchdog::defaultFile()); // outlives the controller: a crash while quitting counts too
     Controller c;
     if (qEnvironmentVariableIsSet("SAILAUTO_USB_DEVICE")) c.startUsb();
     else if (!c.startListening()) return 1;
@@ -99,6 +101,7 @@ int main(int argc, char *argv[])
 
     std::signal(SIGTERM, quitOnSignal);
     std::signal(SIGINT, quitOnSignal);
+    Watchdog watchdog(Watchdog::defaultFile()); // outlives the controller: a crash while quitting counts too
     Controller controller;
     QScopedPointer<QQuickView> view(SailfishApp::createView());
     view->rootContext()->setContextProperty(QStringLiteral("controller"), &controller);

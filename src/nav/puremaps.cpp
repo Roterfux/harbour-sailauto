@@ -1,4 +1,5 @@
 #include "puremaps.h"
+#include "../diag/watchdog.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -51,6 +52,7 @@ void PureMapsClient::poll()
                                                         QStringLiteral("org.freedesktop.DBus.Properties"),
                                                         QStringLiteral("GetAll"));
         m << QLatin1String(kIface);
+        const Watchdog::Task watch("Pure Maps abfragen");
         const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 500);
         if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
             QVariantMap p;
@@ -107,6 +109,7 @@ void PureMapsClient::stopNavigation()
 {
     QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), QLatin1String(kPath),
                                                     QLatin1String(kIface), QStringLiteral("Stop"));
+    const Watchdog::Task watch("Pure Maps steuern");
     QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
     emit log(QStringLiteral("Navigation: vom Auto aus gestoppt"));
 }
@@ -116,6 +119,7 @@ bool PureMapsClient::search(const QString &text)
     QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), QStringLiteral("/io/github/rinigus/PureMaps"),
                                                     QStringLiteral("io.github.rinigus.PureMaps"), QStringLiteral("Search"));
     m << text;
+    const Watchdog::Task watch("Pure Maps steuern");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
     if (r.type() == QDBusMessage::ErrorMessage) {
         emit log(QStringLiteral("Navigation: Suche an Pure Maps fehlgeschlagen (%1)").arg(r.errorName()));
@@ -129,6 +133,7 @@ bool PureMapsClient::startNavigation()
 {
     QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), QLatin1String(kPath),
                                                     QLatin1String(kIface), QStringLiteral("Start"));
+    const Watchdog::Task watch("Pure Maps steuern");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
     const bool ok = r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty() && r.arguments().first().toBool();
     emit log(ok ? QStringLiteral("Navigation: vom Auto aus gestartet")
@@ -142,6 +147,7 @@ bool PureMapsClient::showPoi(const QString &title, double lat, double lon)
     QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), QStringLiteral("/io/github/rinigus/PureMaps"),
                                                     QStringLiteral("io.github.rinigus.PureMaps"), QStringLiteral("ShowPoi"));
     m << title << lat << lon;
+    const Watchdog::Task watch("Pure Maps steuern");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
     if (r.type() == QDBusMessage::ErrorMessage) {
         emit log(QStringLiteral("Navigation: Ziel an Pure Maps fehlgeschlagen (%1)").arg(r.errorName()));

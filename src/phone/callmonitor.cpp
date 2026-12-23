@@ -1,4 +1,5 @@
 #include "callmonitor.h"
+#include "../diag/watchdog.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -30,6 +31,7 @@ QVariantMap getAll(const QString &path, const char *iface, QString *error = null
                                                     QStringLiteral("org.freedesktop.DBus.Properties"),
                                                     QStringLiteral("GetAll"));
     m << QLatin1String(iface);
+    const Watchdog::Task watch("Anrufe abfragen");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 400);
     QVariantMap out;
     if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty())
@@ -43,6 +45,7 @@ bool callMethod(const QString &path, const char *iface, const char *method, QStr
 {
     QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), path, QLatin1String(iface),
                                                     QLatin1String(method));
+    const Watchdog::Task watch("Anruf steuern");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 2000);
     if (r.type() == QDBusMessage::ErrorMessage) {
         *error = r.errorMessage();
@@ -177,6 +180,7 @@ bool CallMonitor::dial(const QString &number, const QString &name, const QImage 
     QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kService), QStringLiteral("/"),
                                                     QLatin1String(kManagerIface), QStringLiteral("dial"));
     m << provider << number;
+    const Watchdog::Task watch("Anruf steuern");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 5000);
     const bool ok = r.type() == QDBusMessage::ReplyMessage && (r.arguments().isEmpty() || r.arguments().first().toBool());
     emit log(ok ? QStringLiteral("Anruf: wähle (über %1)").arg(provider)

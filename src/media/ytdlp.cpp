@@ -1,4 +1,5 @@
 #include "ytdlp.h"
+#include "../diag/watchdog.h"
 
 #include "../net/services.h"
 
@@ -70,6 +71,7 @@ QString YtDlp::version()
     if (!available()) return QString();
     QProcess p;
     p.start(program(), {QStringLiteral("--version")});
+    const Watchdog::Task watch("yt-dlp: Version lesen");
     if (p.waitForFinished(8000)) m_version = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
     return m_version;
 }

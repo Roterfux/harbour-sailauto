@@ -57,6 +57,8 @@ QString errorText(QNetworkReply *r);
 // data in the car), its kept-open connections are thrown away. Without that,
 // every request in the car hung on the dead WLAN connection until the time-out.
 QNetworkAccessManager *newNet(QObject *parent);
+// Requests since the last call and how many of them failed, per service (no addresses)
+QString takeStats();
 // Throw away the kept-open connections of all managers (network changed)
 void networkChanged();
 // After a time-out: what the network does right now (online state, name lookup, TCP connect to port 443

@@ -1,4 +1,5 @@
 #include "controller.h"
+#include "diag/watchdog.h"
 
 #include "net/services.h"
 #include "ui/mdi.h"
@@ -56,6 +57,11 @@ Controller::Controller(QObject *parent) : QObject(parent)
     if (m_traceBase.isEmpty())
         m_traceBase = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/SailAuto");
 
+    if (Watchdog *w = Watchdog::instance()) {
+        connect(w, &Watchdog::log, this, &Controller::appendLog);
+        if (!w->lastRun().isEmpty()) appendLog(QStringLiteral("Letzter Lauf nicht sauber beendet:"));
+        for (const QString &l : w->lastRun()) appendLog(QStringLiteral("  ") + l);
+    }
     connect(&m_server, &QTcpServer::newConnection, this, &Controller::onNewConnection);
     connect(&m_frameTimer, &QTimer::timeout, this, &Controller::tick);
     connect(&m_encoder, &H264Encoder::encoded, this, &Controller::onEncoded);
@@ -966,7 +972,7 @@ Controller::~Controller()
 {
     // the socket outlives most members: its "disconnected" must not reach onSessionClosed now
     if (m_socket) m_socket->disconnect(this);
-    if (m_session) { m_session->disconnect(this); m_session->setTrace(nullptr); }
+    if (m_session) { logBalance(); m_session->disconnect(this); m_session->setTrace(nullptr); }
     m_router.stop();
     delete m_trace;
     if (m_usbWanted && m_aoaRequested) requestAoa(QStringLiteral("off"));
@@ -2647,6 +2653,7 @@ QString Controller::phoneBluetoothAddress(QString *why) const
         QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.bluez"), QStringLiteral("/"),
                                                            QStringLiteral("org.freedesktop.DBus.ObjectManager"),
                                                            QStringLiteral("GetManagedObjects"));
+        const Watchdog::Task watch("Bluetooth-Adresse lesen");
         QDBusMessage reply = bus.call(call, QDBus::Block, 3000);
         if (reply.type() == QDBusMessage::ErrorMessage) {
             reasons << QStringLiteral("BlueZ antwortet nicht (%1)").arg(reply.errorMessage());
@@ -2681,6 +2688,7 @@ QString Controller::phoneBluetoothAddress(QString *why) const
                                                                   QStringLiteral("org.freedesktop.DBus.Properties"),
                                                                   QStringLiteral("Get"));
                 get << QStringLiteral("org.bluez.Adapter1") << QStringLiteral("Address");
+                const Watchdog::Task watch("Bluetooth-Adresse lesen");
                 QDBusMessage r = bus.call(get, QDBus::Block, 3000);
                 const QString addr = r.type() == QDBusMessage::ReplyMessage
                                          ? r.arguments().value(0).value<QDBusVariant>().variant().toString() : QString();
@@ -2729,6 +2737,8 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     else appendLog(QStringLiteral("Diagnose-Aufzeichnung nicht möglich in ") + m_traceBase);
 
     const QString certFrom = certSourceDir();
+    Services::takeStats(); // count from here
+    if (Watchdog *w = Watchdog::instance()) w->start();
     m_session = new aap::Session(io, certFrom + QStringLiteral("/cert.pem"),
                                  certFrom + QStringLiteral("/key.pem"), this);
     connect(m_session, &aap::Session::log, this, &Controller::appendLog);
@@ -3058,6 +3068,7 @@ void Controller::onSessionClosed(const QString &reason)
     m_gear = -1;
     m_screen.setParked(false);
     appendLog(QStringLiteral("Sitzung beendet: ") + reason);
+    ++m_endings[reason];
     // Car gone: end what we started for it (music apps, Pure Maps).
     if (m_closeIdle) {
         for (const QString &id : m_apps.startedByUs())
@@ -3074,6 +3085,7 @@ void Controller::onSessionClosed(const QString &reason)
     if (m_session->receivedBytes() > 0) m_autoReplugs = 0;
     m_usbKick.stop();
     if (m_session->state() != aap::Session::Closed) appendLog(m_session->summary());
+    logBalance();
     onVideoStop();
     m_session->disconnect(this);
     m_session->deleteLater();
@@ -3103,6 +3115,23 @@ void Controller::onSessionClosed(const QString &reason)
             requestAoa(QStringLiteral("replug"));
         }
     }
+}
+
+// How stable was this drive? One look at the log instead of reading all of it.
+void Controller::logBalance()
+{
+    if (Watchdog *w = Watchdog::instance()) {
+        w->stop();
+        appendLog(QStringLiteral("Bilanz: ") + w->summary());
+    }
+    appendLog(QStringLiteral("Bilanz: Netz ") + Services::takeStats());
+    QStringList ends;
+    int n = 0;
+    for (auto it = m_endings.constBegin(); it != m_endings.constEnd(); ++it) {
+        ends << QStringLiteral("%1x %2").arg(it.value()).arg(it.key());
+        n += it.value();
+    }
+    if (n > 1) appendLog(QStringLiteral("Bilanz: %1 Sitzungen seit App-Start beendet: %2").arg(n).arg(ends.join(QStringLiteral(", "))));
 }
 
 static QString logDir()
@@ -3227,6 +3256,7 @@ void Controller::readAmbience()
     if (v.isEmpty()) {
         QProcess pr;
         pr.start(QStringLiteral("dconf"), {QStringLiteral("read"), QStringLiteral("/desktop/jolla/theme/color/highlight")});
+        const Watchdog::Task watch("Ambience-Farbe lesen");
         if (pr.waitForFinished(1500)) v = QString::fromUtf8(pr.readAllStandardOutput());
         else { pr.kill(); pr.waitForFinished(300); }
     }

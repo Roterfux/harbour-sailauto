@@ -59,13 +59,18 @@ jobs:
               sdk-assistant list || true
               mb2 -t SailfishOS-'"${SFOS_RELEASE}"'-${{ matrix.arch }} build
               cp RPMS/*.rpm /out/
+              cp harbour-sailauto /out/ # unstripped: names for the addresses of a crash (tools/absturz.sh)
             '
-          ls -la out
+          cd out
+          xz -T0 -c harbour-sailauto > "$(basename *.rpm .rpm).debug.xz"
+          ls -la
 
       - uses: actions/upload-artifact@v4
         with:
           name: rpm-${{ matrix.arch }}
-          path: out/*.rpm
+          path: |
+            out/*.rpm
+            out/*.debug.xz
 
   release:
     needs: build
@@ -80,7 +85,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${GITHUB_SHA::7}"
-          gh release create "$TAG" rpms/*.rpm \
+          gh release create "$TAG" rpms/*.rpm rpms/*.debug.xz \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --prerelease --title "Test build ${GITHUB_SHA::7} (SFOS ${SFOS_RELEASE})" \
-            --notes "Automatic test build from ${GITHUB_REF_NAME}. Install the aarch64 RPM on the phone."
+            --notes "Automatic test build from ${GITHUB_REF_NAME}. Install the aarch64 RPM on the phone. The .debug.xz is only for reading crash reports."

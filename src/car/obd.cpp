@@ -1,4 +1,5 @@
 #include "obd.h"
+#include "../diag/watchdog.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -100,6 +101,7 @@ Objects managedObjects(QString *error)
 {
     QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(kBluez), QStringLiteral("/"),
                                                     QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
+    const Watchdog::Task watch("OBD: Bluetooth-Geräte lesen");
     const QDBusMessage r = bleBus().call(m, QDBus::Block, 3000);
     Objects out;
     if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) {

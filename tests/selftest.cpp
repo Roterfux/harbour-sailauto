@@ -10,6 +10,7 @@
 #include "car/carwatch.h"
 #include "nav/mapview.h"
 #undef private
+#include "diag/watchdog.h"
 #include "media/ownplayer.h"
 #include "media/piped.h"
 #include "media/radioart.h"
@@ -37,12 +38,14 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
+#include <QProcess>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrlQuery>
+#include <csignal>
 #include <cstdio>
 #include <functional>
 
@@ -345,6 +348,83 @@ void run()
     }
 }
 
+// Runs this program again as a child that ends in the given way, then reads what it left behind
+QStringList afterRun(const QString &dir, const QString &how)
+{
+    const QString file = dir + "/" + how + "/letzter-lauf.txt";
+    QProcess p;
+    p.start(QCoreApplication::applicationFilePath(), {"--end", how, file});
+    p.waitForFinished(20000);
+    return Watchdog(file).lastRun();
+}
+
+void watchdog()
+{
+    QTemporaryDir dir;
+    {
+        Watchdog w(dir.path() + "/run.txt");
+        QStringList lines;
+        QObject::connect(&w, &Watchdog::log, [&](const QString &l) { lines << l; });
+        const auto stand = [&](int ms, const char *task) { // like a call that does not come back
+            wait([] { return false; }, 250);
+            lines.clear();
+            {
+                QScopedPointer<Watchdog::Task> t(task ? new Watchdog::Task(task) : nullptr);
+                QThread::msleep(ulong(ms));
+            }
+            wait([] { return false; }, 250);
+        };
+        w.start();
+        stand(200, "kurz");
+        check("Hänger: 200 ms zählen nicht", lines.isEmpty(), lines.value(0));
+        stand(900, "Player abfragen");
+        check("Hänger: mit Aufgabe", lines.size() == 1 && lines[0].contains("ms bei: Player abfragen"), lines.value(0));
+        stand(700, nullptr);
+        check("Hänger: unbekannt mit Kette", lines.size() == 2 && lines[0].contains("unbekannt") && lines[1].contains("selftest+0x"),
+              lines.value(0));
+        w.stop();
+        check("Hänger: Bilanz", w.summary().contains("Hänger 2, längster") && w.summary().contains("(Player abfragen)"), w.summary());
+        stand(700, nullptr);
+        check("Hänger: ohne Auto still", lines.isEmpty());
+    }
+    const QStringList crash = afterRun(dir.path(), "crash"), kill = afterRun(dir.path(), "kill"), hung = afterRun(dir.path(), "hung");
+    check("Absturz: Spur", crash.value(1).contains("Signal 11") && crash.value(1).contains("bei: Testaufgabe")
+                               && crash.value(2).contains("selftest+0x") && crash.size() > 4, crash.value(1));
+    check("Absturz: in einem Nebenthread", afterRun(dir.path(), "thread").value(1).contains("Nebenthread"));
+    check("Absturz: Stapel voll", afterRun(dir.path(), "overflow").value(1).contains("Signal 11"));
+    check("Abgeschossen", kill.size() == 2 && kill[1].contains("vom System beendet"), kill.value(1));
+    check("Abgeschossen beim Hängen", hung.value(1).contains("Hing seit") && hung.value(1).contains("Testaufgabe"), hung.value(1));
+    check("Sauber beendet", afterRun(dir.path(), "clean").isEmpty());
+}
+
+int __attribute__((noinline)) overflow(int n) // endless recursion
+{
+    volatile char big[4096];
+    big[n % 4096] = char(n);
+    return n < 0 ? 0 : overflow(n + 1) + big[(n + 1) % 4096];
+}
+
+int endLike(const QString &how, const QString &file)
+{
+    Watchdog w(file);
+    const Watchdog::Task t("Testaufgabe");
+    volatile int *nowhere = nullptr;
+    if (how == "crash") *nowhere = 1;
+    if (how == "thread") {
+        struct T : QThread { void run() override { volatile int *p = nullptr; *p = 1; } } t2;
+        t2.start();
+        t2.wait();
+    }
+    if (how == "overflow") return overflow(1);
+    if (how == "kill") ::raise(SIGKILL);
+    if (how == "hung") {
+        w.start();
+        QTimer::singleShot(200, [] { QThread::msleep(5600); ::raise(SIGKILL); });
+        return QCoreApplication::exec();
+    }
+    return 0;
+}
+
 // Overpass: the second server takes over when the first is gone, too busy or sends rubbish
 void overpassFallback()
 {
@@ -460,6 +540,7 @@ int main(int argc, char **argv)
     app.setOrganizationName("selftest");
     app.setApplicationName("selftest");
     if (argc > 1 && QString(argv[1]) == "--live") return live() ? 1 : 0;
+    if (argc > 3 && QString(argv[1]) == "--end") return endLike(argv[2], argv[3]);
 
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost, 0)) return 2;
@@ -476,8 +557,11 @@ int main(int argc, char **argv)
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
+    watchdog();
     run();
     overpassFallback();
+    const QString stats = Services::takeStats();
+    check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);
     appSelfTest();
     std::printf("Selbsttest: %d OK, %d FEHLER\n", passed, failed);
     return failed ? 1 : 0;

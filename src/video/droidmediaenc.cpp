@@ -1,4 +1,5 @@
 #include "droidmediaenc.h"
+#include "../diag/watchdog.h"
 
 #include <QDir>
 #include <QFile>
@@ -77,6 +78,7 @@ Api &api()
     QProcess rpm;
     rpm.start(QStringLiteral("rpm"), QStringList() << QStringLiteral("-q") << QStringLiteral("--qf") << QStringLiteral("%{VERSION}")
                                                    << QStringLiteral("droidmedia"));
+    const Watchdog::Task watch("Encoder: Version lesen");
     if (rpm.waitForFinished(3000)) a.version = QString::fromLatin1(rpm.readAllStandardOutput()).trimmed();
     const qint64 date = a.version.section(QLatin1Char('.'), 1, 1).toLongLong();
     a.newLayout = date >= 20260902;

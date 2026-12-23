@@ -1,4 +1,5 @@
 #include "phonestatus.h"
+#include "../diag/watchdog.h"
 
 #include "../net/services.h"
 
@@ -22,6 +23,7 @@ QString readFile(const QString &path)
 
 QDBusMessage call(const QString &service, const QString &path, const QString &iface, const QString &method)
 {
+    const Watchdog::Task watch("Telefonstatus abfragen");
     return QDBusConnection::systemBus().call(QDBusMessage::createMethodCall(service, path, iface, method),
                                              QDBus::Block, kTimeout);
 }

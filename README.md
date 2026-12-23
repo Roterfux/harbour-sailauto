@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.87.0 – Hänger und Abstürze stehen im Protokoll** (Schritt 1 aus `docs/STABILITAET.md`):
+- **Hänger**: Steht SailAuto im Auto länger als eine halbe Sekunde, kommt „Hänger: 1200 ms bei: Musik: Player abfragen“ ins Protokoll. Ist die Aufgabe unbekannt, steht die Aufrufkette dabei.
+- **Absturz**: Der nächste Start meldet „Letzter Lauf nicht sauber beendet“ mit Signal und Aufrufkette. Auch wenn das System die App beendet hat oder der Akku leer war.
+- **Bilanz** am Ende jeder Fahrt: Hänger, Speicher, gescheiterte Anfragen je Dienst, Gründe für Verbindungsenden.
+- Neben dem RPM liegt eine Datei `.debug.xz`. Sie macht Absturz-Adressen lesbar und gehört nicht aufs Handy.
+
 **0.86.1 – Ersatz-Server für Blitzer, Rastplätze, Ortsschilder**:
 - **Ersatz-Server**: overpass-api.de besteht aus zwei Rechnern, und oft ist nur einer überlastet. Kommt ein Fehler oder 20 s nichts, fragt SailAuto beide einzeln (z. und lz4.overpass-api.de). Wer geholfen hat, wird eine halbe Stunde lang zuerst gefragt. Mit eigener Adresse wird nur diese gefragt.
   - Antwortet keiner, werden die Pausen länger: 1, 2, 4, 8, 16 Minuten.

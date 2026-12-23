@@ -2,6 +2,7 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QMap>
 #include <QTcpSocket>
 #include <QHostAddress>
 #include <QJsonDocument>
@@ -314,6 +315,57 @@ void diagnose(const QString &host, QObject *context, std::function<void(const QS
     sock->connectToHost(host, 443);
 }
 
+namespace {
+const char *const kUrlEnv[] = {"SAILAUTO_ROUTE_ONLINE_URL", "SAILAUTO_PHOTON_URL", "SAILAUTO_REVERSE_URL", "SAILAUTO_TILEJSON_URL",
+                               nullptr, "SAILAUTO_WEATHER_URL", "SAILAUTO_RADIO_URL", "SAILAUTO_TRAFFIC_URL",
+                               "SAILAUTO_FUEL_URL", "SAILAUTO_TERRAIN_URL", "SAILAUTO_WARN_URL", "SAILAUTO_PIPED_URL",
+                               nullptr, nullptr, "SAILAUTO_COVER_URL", "SAILAUTO_RADIO_URL"};
+struct Stat { int all = 0, failed = 0, cancelled = 0; };
+QMap<QString, Stat> stats;
+QHash<QString, QString> statNames; // host -> service, looked up once per drive
+
+QString statName(const QString &host)
+{
+    const auto it = statNames.constFind(host);
+    if (it != statNames.constEnd()) return it.value();
+    QString name = QStringLiteral("Sonstige");
+    if (host == QLatin1String("localhost") || host == QLatin1String("127.0.0.1")) name = QStringLiteral("OSM Scout");
+    for (int k = Count - 1; k >= 0; --k) {
+        if (isOverpass(Kind(k))) {
+            for (const QString &s : overpassServers(Kind(k)))
+                if (QUrl(s).host() == host) name = QStringLiteral("Overpass");
+        } else if (QUrl(onlineUrl(Kind(k), kUrlEnv[k])).host() == host) {
+            name = title(Kind(k));
+        }
+    }
+    statNames.insert(host, name);
+    return name;
+}
+
+void count(QNetworkReply *r)
+{
+    Stat &s = stats[statName(r->request().url().host())];
+    ++s.all;
+    // our own time limit, or an answer nobody needs any more
+    if (r->error() == QNetworkReply::OperationCanceledError) ++s.cancelled;
+    else if (r->error() != QNetworkReply::NoError) ++s.failed;
+}
+} // namespace
+
+QString takeStats()
+{
+    int all = 0;
+    QStringList bad;
+    for (auto it = stats.constBegin(); it != stats.constEnd(); ++it) {
+        all += it->all;
+        if (it->failed || it->cancelled)
+            bad << QStringLiteral("%1 %2 Fehler + %3 abgebrochen von %4").arg(it.key()).arg(it->failed).arg(it->cancelled).arg(it->all);
+    }
+    stats.clear();
+    statNames.clear();
+    return QStringLiteral("%1 Anfragen; ").arg(all) + (bad.isEmpty() ? QStringLiteral("alle gut") : bad.join(QStringLiteral(", ")));
+}
+
 QNetworkAccessManager *newNet(QObject *parent)
 {
     // one watcher for the whole app: connman tells when the network changes
@@ -330,6 +382,7 @@ QNetworkAccessManager *newNet(QObject *parent)
     QNetworkAccessManager *n = new QNetworkAccessManager(parent);
     allNets().append(n);
     QObject::connect(n, &QNetworkAccessManager::finished, n, [n](QNetworkReply *r) {
+        count(r);
         // next request: a fresh connection
         if (deadConnection(r->error()) || n->property("stale").toBool()) flush(n);
     });

@@ -1,9 +1,9 @@
 # Plan: SailAuto stabiler machen
 
-Stand 0.86.1. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
+Stand 0.87.0, Schritt 1 ist gebaut. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
 oder Adapter tun. Und wenn doch etwas ausfällt, steht der Grund im Protokoll.
 
-## Was heute fehlt
+## Was vor Schritt 1 fehlte
 
 | Befund | Beleg |
 |---|---|
@@ -17,15 +17,17 @@ oder Adapter tun. Und wenn doch etwas ausfällt, steht der Grund im Protokoll.
 
 Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 
-### 1. Sehen, was passiert (0.87)
+### 1. Sehen, was passiert (0.87) – gebaut, Testfahrt steht aus
 - **Hänger-Melder**: Steht die Hauptschleife länger als 500 ms, kommt eine Zeile ins Protokoll, mit Dauer und letzter Aufgabe.
 - **Absturz-Spur**: Bei einem Absturz Signal, Version und Rücksprungadressen in eine Datei schreiben. Beim nächsten Start ins Protokoll übernehmen.
 - **Sitzungs-Bilanz** am Ende jeder Fahrt: längster Hänger, Verbindungsabbrüche mit Grund, gescheiterte Anfragen je Dienst.
-- Fertig, wenn: ein absichtlicher Hänger und ein absichtlicher Absturz im Test richtig im Protokoll stehen.
+- Fertig, wenn: ein absichtlicher Hänger und ein absichtlicher Absturz im Test richtig im Protokoll stehen. **Erfüllt**, prüft die CI vor jedem RPM.
+- Erste Messung im Simulator: Friert der Player ein, steht SailAuto mehrfach hintereinander bis zu 2 s („Musik: Player abfragen“).
+- Adressen aus einem Absturz lesbar machen: `tools/absturz.sh <Datei .debug.xz vom selben Release> < Protokoll`.
 
 ### 2. Nichts darf die Hauptschleife anhalten (0.88 bis 0.89)
-- Zuerst `obd.cpp`, dann prüfen, ob der `ping timeout` verschwindet.
-- Danach die regelmäßigen Abfragen: Player (1 s), Anrufe (0,5 s), Pure Maps (1 s), Telefonstatus (10 s).
+- Zuerst die Player-Abfrage (gemessen: bis 2 s) und `obd.cpp`, dann prüfen, ob der `ping timeout` verschwindet.
+- Danach die übrigen regelmäßigen Abfragen: Anrufe (0,5 s), Pure Maps (1 s), Telefonstatus (10 s).
 - Zuletzt die seltenen: SMS senden, Anruf annehmen, Programmstarts mit `waitForFinished`.
 - Fertig, wenn: eine Gegenstelle, die nie antwortet, im Test keinen Hänger über 500 ms auslöst.
 

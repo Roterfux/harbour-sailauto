@@ -229,6 +229,8 @@ private:
     void onVideoStop();
     void onEncoded(const QByteArray &data, quint64 ts, bool config);
     void onSessionClosed(const QString &reason);
+    void logBalance();
+    QMap<QString, int> m_endings; // reason -> times since the app started
     void tick();
     void flush();
     void appendLog(const QString &line);

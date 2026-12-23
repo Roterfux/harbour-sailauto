@@ -1,4 +1,5 @@
 #include "mprisclient.h"
+#include "../diag/watchdog.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -28,6 +29,7 @@ QVariant getProperty(const QString &service, const char *iface, const char *name
                                                     QStringLiteral("org.freedesktop.DBus.Properties"),
                                                     QStringLiteral("Get"));
     m << QLatin1String(iface) << QLatin1String(name);
+    const Watchdog::Task watch("Musik: Player abfragen");
     QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 500);
     if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return QVariant();
     return r.arguments().first().value<QDBusVariant>().variant();
@@ -247,6 +249,7 @@ void MprisClient::call(const QString &method)
     }
     QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
                                                     QLatin1String(kPlayerIface), method);
+    const Watchdog::Task watch("Musik: Player steuern");
     QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
     emit log(QStringLiteral("Musik: %1 -> %2%3").arg(method, playerName())
                  .arg(r.type() == QDBusMessage::ErrorMessage ? QStringLiteral(" (Fehler: %1)").arg(r.errorMessage()) : QString()));
@@ -268,6 +271,7 @@ void MprisClient::seek(qint64 offsetMs)
     QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
                                                     QLatin1String(kPlayerIface), QStringLiteral("Seek"));
     m << static_cast<qlonglong>(offsetMs * 1000);
+    const Watchdog::Task watch("Musik: Player steuern");
     QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
     if (r.type() == QDBusMessage::ErrorMessage)
         emit log(QStringLiteral("Musik: Spulen %1 s -> %2 (Fehler: %3)")
@@ -289,6 +293,7 @@ void MprisClient::seekToFraction(double fraction)
         QDBusMessage m = QDBusMessage::createMethodCall(m_service, QLatin1String(kPath),
                                                         QLatin1String(kPlayerIface), QStringLiteral("SetPosition"));
         m << QVariant::fromValue(QDBusObjectPath(m_trackId)) << static_cast<qlonglong>(target * 1000);
+        const Watchdog::Task watch("Musik: Player steuern");
         QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
         if (r.type() != QDBusMessage::ErrorMessage) {
             m_positionMs = target;
@@ -327,6 +332,7 @@ QVector<MprisClient::Entry> MprisClient::browse(QString *info)
                                                         QStringLiteral("org.mpris.MediaPlayer2.Playlists"),
                                                         QStringLiteral("GetPlaylists"));
         m << 0u << 200u << QStringLiteral("Alphabetical") << false;
+        const Watchdog::Task watch("Musik: Listen laden");
         const QDBusMessage r = bus.call(m, QDBus::Block, 1500);
         if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
             const QDBusArgument arg = r.arguments().first().value<QDBusArgument>();
@@ -353,6 +359,7 @@ QVector<MprisClient::Entry> MprisClient::browse(QString *info)
                                                             QStringLiteral("org.mpris.MediaPlayer2.TrackList"),
                                                             QStringLiteral("GetTracksMetadata"));
             m << QVariant::fromValue(ids.mid(0, 200));
+            const Watchdog::Task watch("Musik: Listen laden");
             const QDBusMessage r = bus.call(m, QDBus::Block, 2000);
             if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
                 const QDBusArgument arg = r.arguments().first().value<QDBusArgument>();
@@ -383,6 +390,7 @@ void MprisClient::activate(const Entry &e)
         : QDBusMessage::createMethodCall(m_service, QLatin1String(kPath), QStringLiteral("org.mpris.MediaPlayer2.TrackList"),
                                          QStringLiteral("GoTo"));
     m << QVariant::fromValue(QDBusObjectPath(e.id));
+    const Watchdog::Task watch("Musik: Eintrag wählen");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 2000);
     emit log(r.type() == QDBusMessage::ErrorMessage
                  ? QStringLiteral("Musik: Auswahl fehlgeschlagen (%1)").arg(r.errorMessage())
@@ -413,6 +421,7 @@ bool MprisClient::openUri(const QString &service, const QString &uri)
 {
     QDBusMessage m = QDBusMessage::createMethodCall(service, QLatin1String(kPath), QLatin1String(kPlayerIface), QStringLiteral("OpenUri"));
     m << uri;
+    const Watchdog::Task watch("Musik: Titel an Player schicken");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
     const bool ok = r.type() != QDBusMessage::ErrorMessage;
     emit log(ok ? QStringLiteral("Musik: an %1 geschickt: %2").arg(service.section(QLatin1Char('.'), 3, 3), uri.section(QLatin1Char('?'), 0, 0))
@@ -433,6 +442,7 @@ QStringList MprisClient::quitIdle(qint64 idleMs)
         QString how;
         if (getProperty(svc, kRootIface, "CanQuit").toBool()) {
             QDBusMessage m = QDBusMessage::createMethodCall(svc, QLatin1String(kPath), QLatin1String(kRootIface), QStringLiteral("Quit"));
+            const Watchdog::Task watch("Musik: Player beenden");
             if (QDBusConnection::sessionBus().call(m, QDBus::Block, 2000).type() != QDBusMessage::ErrorMessage)
                 how = QStringLiteral("beendet");
         }

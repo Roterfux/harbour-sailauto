@@ -1,4 +1,5 @@
 #include "smssender.h"
+#include "../diag/watchdog.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -21,6 +22,7 @@ QVariant dbusProperty(const QString &service, const QString &path, const QString
 {
     QDBusMessage m = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
     m << iface << name;
+    const Watchdog::Task watch("SMS: Dienst abfragen");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 5000);
     if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return QVariant();
     return r.arguments().first().value<QDBusVariant>().variant();

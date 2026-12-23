@@ -55,6 +55,7 @@ desktop {
 }
 
 HEADERS += \
+    src/diag/watchdog.h \
     src/media/radioart.h \
     src/media/radionow.h \
     src/games/minigames.h \
@@ -108,6 +109,7 @@ HEADERS += \
     src/controller.h
 
 SOURCES += \
+    src/diag/watchdog.cpp \
     src/media/radioart.cpp \
     src/media/radionow.cpp \
     src/games/minigames.cpp \
