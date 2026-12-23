@@ -410,12 +410,17 @@ private:
     RadioNow m_radioNow; // song from the station's internet stream when the radio text has none
     int videoWay() const;
     bool ytDlpFirst() const;
+    void updateVideoHold();
+    bool m_videoHeld = false, m_videoTraffic = false, m_videoCarBreak = false;
+    QString m_videoHoldWhy;          // why the video has to wait right now ("" = it may play)
     bool m_videoTriedSingle = false; // this video: after a playback error once more as one 360p stream
     bool m_videoTriedOther = false, m_videoListTriedPiped = false; // this video/list: the other way (Piped / yt-dlp) was tried
     QString m_videoLastSearch, m_videoLastPlaylist; // repeated with yt-dlp if Piped fails
     void onVideoList(const QVector<VideoItem> &items, const QString &err, bool viaYtDlp);
     void onVideoStream(const VideoStream &st, const QString &err, bool viaYtDlp);
-    bool standing() const { return m_drivingStatus == 0 || m_gear == 101; }
+    // The speed has the last word: status and gear come late or not at all in some cars
+    bool standing() const { return !(m_lastKmh >= 6 && (m_exlap.speedKmh() < 0 || m_exlap.speedKmh() >= 6)) && (m_drivingStatus == 0 || m_gear == 101); }
+    bool m_wasStanding = false;
     QString smsNumberFor(const QString &app, const QString &title, const QString &category) const;
     QStringList quickReplies() const;
     void pushNotes();

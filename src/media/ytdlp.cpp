@@ -101,11 +101,12 @@ void YtDlp::stream(const VideoItem &v, bool single)
     emit log(QStringLiteral("Video: frage yt-dlp%1 …").arg(deno().isEmpty() ? QString() : QStringLiteral(" (mit Deno)")));
     // As FinTube: picture and sound as separate streams (YouTube hardly offers
     // both in one file any more), the player runs both. The car screen is
-    // 800x480, so up to 480p, H.264 first (hardware decoder), then VP9; the old
-    // combined formats only as the last way.
-    const QString fmt = single ? QStringLiteral("18/b[height<=480][vcodec!=none][acodec!=none]/b")
+    // mostly 800x480, so up to 480p, H.264 first (hardware decoder), then VP9; the old
+    // combined formats only as the last way. A sharper car screen gets more lines.
+    QString fmt = single ? QStringLiteral("18/b[height<=480][vcodec!=none][acodec!=none]/b")
                                : QStringLiteral("bv*[height<=480][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=480][vcodec^=avc1]+ba"
                                                 "/bv*[height<=480][vcodec^=vp9]+ba/b[height<=480][vcodec!=none][acodec!=none]/18/b");
+    fmt.replace(QStringLiteral("<=480"), QStringLiteral("<=%1").arg(m_maxHeight));
     const QStringList args = {QStringLiteral("-J"), QStringLiteral("--no-playlist"), QStringLiteral("--no-warnings"),
                               QStringLiteral("-f"), fmt, QStringLiteral("https://www.youtube.com/watch?v=") + v.id};
     QProcess *p = start(args, 60000);

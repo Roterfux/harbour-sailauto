@@ -194,6 +194,19 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.89.0 – Video: scharf, bildfüllend, im Takt; Sender schneller**:
+- **Bild und Ton laufen nicht mehr auseinander**: Kam das Telefon mit dem Umrechnen nicht nach, wurde trotzdem jedes Bild gezeigt, und das Bild hinkte immer weiter hinterher (im Test 1,2 s nach 3 s Video). Jetzt lässt SailAuto zu späte Bilder aus (im Test unter 0,1 s).
+  - Das Rechnen selbst ist leichter: erst verkleinern, dann Farben umrechnen, auf zwei Kernen.
+  - „Bild +… ms“ wirkt jetzt auch bei Videos, deren Bild und Ton aus einer Adresse kommen.
+  - Das Protokoll nennt am Ende Bildzahl, Größe und größten Versatz.
+- **Schärfer**: Das Bild kommt in der Größe des Auto-Displays an, vorher auf 640x360 verkleinert. YouTube wird bis 480p geladen, bei schärferen Displays bis zu deren Zeilenzahl.
+- **Bildfüllend**: Das Video füllt den Schirm ohne schwarze Balken, die Ränder werden abgeschnitten. „Füllen“ oben im Player schaltet auf „Ganz“ um (ganzes Bild mit Balken).
+- **Vollbild von Anfang an**: Nähert sich eine Hand dem Display (Sensor im Auto), kommen Seitenleiste und Knöpfe. 3 s nachdem sie weg ist, ist das Vollbild wieder da. Autos ohne Sensor: antippen zeigt die Knöpfe.
+- **Pause bei Anruf und Verkehrsfunk**, danach läuft das Video von selbst weiter. ▶ spielt sofort weiter.
+- **Losfahren**: Das Video samt Ton pausiert jetzt auch nach dem Tempo (ab 6 km/h), falls das Auto Fahrstatus oder Gang spät meldet.
+- **Autoradio**: Ein Tipp auf einen Sender schaltet nach etwa 1 s um, vorher bis zu 14 s.
+  - Der Touran sagt zu zwei von vier Arten der Senderwahl „angenommen“, bleibt aber stehen. Jetzt kommt die passende zuerst, und SailAuto merkt sie sich über den Neustart hinaus. Klappt sie nicht, folgt die nächste nach 3 s statt 6 s.
+
 **0.88.1 – YouTube: Bild bricht nicht mehr beim Start ab**:
 - Videos mit getrenntem Bild und Ton (der normale Weg über yt-dlp) endeten sofort mit „Internal data stream error“.
   - Ursache: Der Video-Chip des Telefons gab seine Bilder im Grafikspeicher aus, den SailAuto nicht lesen kann. Jetzt verlangt SailAuto lesbare Bilder.

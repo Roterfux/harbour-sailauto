@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <cmath>
@@ -70,6 +71,8 @@ Exlap::Exlap(QObject *parent) : QObject(parent)
     connect(&m_callTimer, &QTimer::timeout, this, &Exlap::pumpCalls);
     m_subTimer.setInterval(250);
     connect(&m_subTimer, &QTimer::timeout, this, &Exlap::pumpSubs);
+    // What the car obeyed last time goes first. A Touran says "ok" to 1 and 2 and stays where it is.
+    m_tuneGood = QSettings().value(QStringLiteral("carradio/tuneVariant"), 3).toInt();
     m_tuneWaitTimer.setSingleShot(true);
     connect(&m_tuneWaitTimer, &QTimer::timeout, this, &Exlap::tuneWaited);
     m_tuneCheckTimer.setSingleShot(true);
@@ -411,7 +414,7 @@ void Exlap::feed(int idx, const QString &innerRaw)
                 m_tuneCurParams.clear();
                 if (!ok) tuneNext();
                 else if (!m_seenUrls.contains(QStringLiteral("Radio_Tuner")) || qAbs(m_tunerHz - m_tuneTarget) < 60000) tuneDone();
-                else m_tuneCheckTimer.start(6000); // wait for the tuner to show it
+                else m_tuneCheckTimer.start(3000); // wait for the tuner to show it (takes up to 1 s)
             }
             if (inner.contains(QLatin1String("<Dat "))) handleDat(inner);
             return;
@@ -768,6 +771,7 @@ void Exlap::tuneDone()
     m_tuneTarget = 0;
     if (m_tuneGood != m_tuneCur) {
         m_tuneGood = m_tuneCur;
+        QSettings().setValue(QStringLiteral("carradio/tuneVariant"), m_tuneGood);
         emit log(QStringLiteral("ExLAP: Senderwahl klappt mit Variante %1").arg(m_tuneCur));
     }
 }

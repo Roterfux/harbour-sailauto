@@ -413,7 +413,7 @@ class HeadUnit:
                    "RSE_3-DE1400": "KozPo8iE0j72pkbWXKcP0QihpxgML3Opp8fNJZ0wN24==",
                    "ML_74-125000": "Fo7arEpPhAgMMznzxRlV8B7eeZgNDIYQcy0Gr7Ad1Fg=="}
     EXLAP_URLS = {"RSE_3-DE1400": ["tankLevelPrimary", "outsideTemperature", "totalRange", "Radio_Text", "Sound_Volume",
-                                   "Radio_FMStations"],
+                                   "Radio_FMStations", "Radio_TA"],
                   "RSE_L-CA2000": ["vehicleSpeed", "totalRange"], "ML_74-125000": [], "Test_TB-105000": ["yawRate"]}
 
     EXLAP_RADIO_FUNCS = ["Radio_StationNext", "Radio_StationPrevious", "Radio_SeekForward", "Radio_SeekBackward",
@@ -445,6 +445,12 @@ class HeadUnit:
     def exlap_source(self, sid):
         self.exlap_send('<ExlapStatement session_id="%s"><Dat url="System_activeSource"><Enm name="SourceContext" val="%s"/></Dat>'
                         '</ExlapStatement>' % (sid, self.ex_src()))
+
+    def exlap_ta(self, on):  # traffic announcement begins / ends
+        for sid, u in self.ex_subs:
+            if u == "Radio_TA":
+                self.exlap_send('<ExlapStatement session_id="%s"><Dat url="Radio_TA"><Act name="Active" val="%s"/></Dat></ExlapStatement>'
+                                % (sid, "true" if on else "false"))
 
     def exlap_tuner(self, sid):
         f = self.EXLAP_FM[getattr(self, "ex_station", 0) % len(self.EXLAP_FM)][1]
@@ -494,7 +500,7 @@ class HeadUnit:
                     if url in self.ex_set:  # "a||b||c": the next one every 3 s
                         parts = self.ex_set[url].split("||")
                         body = parts[int(el / 3) % len(parts)]
-                    elif url in ("Radio_Text", "Sound_Volume", "Radio_FMStations"):
+                    elif url in ("Radio_Text", "Sound_Volume", "Radio_FMStations", "Radio_TA"):
                         continue  # only on change
                     elif url == "totalRange":
                         body = '<Abs name="range" val="%d"/><Txt name="unit" val="km"/>' % max(0, 95 - int(el * 2))
@@ -679,6 +685,9 @@ class HeadUnit:
                     self.log("exlap tune ignored, source", self.ex_src())
                     self.ex_tune_ignored = getattr(self, "ex_tune_ignored", 0) + 1
                     return
+                if self.args.exlap_tune_only and url != self.args.exlap_tune_only:
+                    self.log("exlap tune ignored, not the way this car obeys")
+                    return
                 self.ex_station = idx[0]
                 self.ex_extra = idx[0] >= len(self.EXLAP_STATIONS)
             else:
@@ -755,6 +764,8 @@ def main():
                     help="System_activeSource at start (e.g. media); tune commands only work once the radio is the source")
     ap.add_argument("--exlap-tune-reject", type=int, default=0,
                     help="refuse the first N Radio_Tune* calls (invalidParameter), to test the other variants")
+    ap.add_argument("--exlap-tune-only", default="",
+                    help="answer ok to every tune command, but only obey this one (a Touran: Radio_TuneFrequency)")
     ap.add_argument("--exlap-drop", type=int, default=0,
                     help="no answer to a subscribe when more than N arrived within 100 ms (the car drops bursts)")
     ap.add_argument("--exlap-touran", action="store_true",
@@ -779,6 +790,10 @@ def main():
     ap.add_argument("--kmh", type=float, default=50, help="with --drive: speed in km/h (default 50)")
     ap.add_argument("--origin", default="52.4229,10.7865", help="with --drive: start position lat,lon")
     ap.add_argument("--tunnel", help="with --drive: no GPS from A to B seconds (e.g. 6-14), wheel speed goes on")
+    ap.add_argument("--status-at", action="append", default=[],
+                    help="driving status at S seconds after focus: S:V (0 = standing, 25 = driving), repeatable")
+    ap.add_argument("--ta-at", action="append", default=[],
+                    help="traffic announcement begins (1) or ends (0) at S seconds after focus: S:V, repeatable")
     ap.add_argument("--focus", action="append", default=[],
                     help="unsolicited audio focus state@seconds, e.g. 5@6 (car interrupts briefly), 1@9 (gives back)")
     ap.add_argument("--key", action="append", default=[],
@@ -834,6 +849,12 @@ def main():
     for na in args.night_at:
         at, _, v = na.partition(":")
         taps.append((float(at), "night", int(v or 1)))
+    for sa in args.status_at:
+        at, _, v = sa.partition(":")
+        taps.append((float(at), "status", int(v or 25)))
+    for ta in args.ta_at:
+        at, _, v = ta.partition(":")
+        taps.append((float(at), "ta", int(v or 1)))
     taps.sort(key=lambda t: t[0])
 
     end = time.time() + args.seconds
@@ -843,6 +864,12 @@ def main():
             if x == "focus":
                 hu.log("car focus ->", y)
                 hu.send(CH_CONTROL, 0x13, f_varint(1, y) + f_varint(2, 1))
+            elif x == "status":
+                hu.log("driving status ->", y)
+                hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(13, f_varint(1, y)))
+            elif x == "ta":
+                hu.log("traffic announcement ->", y)
+                hu.exlap_ta(y)
             elif x == "gear":
                 hu.log("gear ->", y)
                 hu.send(hu.ch_sensor, SENSOR_EVENT, f_bytes(8, f_varint(1, y)))

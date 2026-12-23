@@ -61,6 +61,7 @@
 
 void registerFakeCodec(); // tests/fakecodec.cpp
 bool fakeCodecUsedGraphicsMemory();
+void fakeCodecReadMs(int ms);
 
 struct PlaylistRow { QDBusObjectPath id; QString name, icon; }; // D-Bus (oss)
 Q_DECLARE_METATYPE(PlaylistRow)
@@ -764,6 +765,8 @@ void videoPlayer()
     }
     for (const bool apart : {false, true}) {
         VideoPlayer v;
+        const QSize screen = apart ? QSize(800, 480) : QSize(1280, 720), size = apart ? QSize(852, 480) : screen;
+        v.setScreen(screen);
         QStringList lines;
         QString error;
         bool ended = false;
@@ -772,14 +775,41 @@ void videoPlayer()
         QObject::connect(&v, &VideoPlayer::finished, [&] { ended = true; });
         v.play(QStringLiteral("file://" SAILAUTO_TESTS "/bild.mp4"), "Test", apart ? "file://" + wav.fileName() : QString());
         wait([&] { return v.frameSerial() > 20 || !error.isEmpty(); }, 8000);
+        const int lag = v.lagMs(); // counts from the wanted delay on
         const QImage f = v.frame();
         const quint64 n = v.frameSerial();
-        const bool seen = !f.isNull() && qGreen(f.pixel(320, 180)) > 20;
+        const bool seen = qAbs(f.width() - size.width()) < 4 && f.height() == size.height() && qGreen(f.pixel(320, 180)) > 20;
         wait([&] { return ended || !error.isEmpty(); }, 8000);
-        check(apart ? "Video: Bild und Ton getrennt" : "Video: eine Adresse", seen && n > 20 && ended && error.isEmpty(),
-              QString("%1 Bilder, %2%3").arg(n).arg(fakeCodecUsedGraphicsMemory() ? "Grafikspeicher" : "normaler Speicher", error.isEmpty() ? "" : ", " + error));
+        check(apart ? "Video: Bild und Ton getrennt" : "Video: eine Adresse", seen && n > 20 && ended && error.isEmpty() && (!apart || qAbs(lag) < 100),
+              QString("%1 Bilder %2x%3, %6 ms versetzt, %4%5").arg(n).arg(f.width()).arg(f.height()).arg(fakeCodecUsedGraphicsMemory() ? "Grafikspeicher" : "normaler Speicher", error.isEmpty() ? "" : ", " + error).arg(lag));
         if (!error.isEmpty()) std::printf("      %s\n", qPrintable(lines.join("\n      ")));
     }
+    // A phone too slow for every picture must leave some out, not fall behind the sound
+    fakeCodecReadMs(45); // a new one is due every 33 ms
+    VideoPlayer v;
+    int worst = 0;
+    bool ended = false;
+    QObject::connect(&v, &VideoPlayer::finished, [&] { ended = true; });
+    v.play(QStringLiteral("file://" SAILAUTO_TESTS "/bild.mp4"), "Test", "file://" + wav.fileName());
+    wait([&] { worst = qMax(worst, v.lagMs()); return ended; }, 12000);
+    fakeCodecReadMs(0);
+    // Driving off: picture and sound stop, in the middle and while it is still loading
+    for (const int after : {0, 700}) {
+        VideoPlayer q;
+        q.play(QStringLiteral("file://" SAILAUTO_TESTS "/bild.mp4"), "Test", "file://" + wav.fileName());
+        if (after) wait([] { return false; }, after);
+        q.pause();
+        wait([] { return false; }, 300);
+        const qint64 at = q.positionMs();
+        wait([] { return false; }, 1200);
+        const qint64 later = q.positionMs();
+        q.resume();
+        wait([&] { return q.positionMs() > at + 200; }, 4000);
+        check(after ? "Video: Pause mittendrin" : "Video: Pause beim Laden", later == at && q.positionMs() > at + 200,
+              QString("%1 -> %2 ms, danach %3").arg(at).arg(later).arg(q.positionMs()));
+    }
+    check("Video: Bild bleibt beim Ton", ended && v.frameSerial() > 15 && worst < 200,
+          QString("%1 Bilder, höchstens %2 ms zurück").arg(v.frameSerial()).arg(worst));
 }
 
 int main(int argc, char **argv)

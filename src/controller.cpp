@@ -839,8 +839,13 @@ Controller::Controller(QObject *parent) : QObject(parent)
                 if (m_mpris.playing()) m_mpris.pause();
                 m_video.resume();
             }
+            m_videoHeld = false; // the driver decided
+            m_videoCarBreak = false;
         } else if (cmd == QLatin1String("pause")) {
             m_video.pause();
+            m_videoHeld = false;
+        } else if (cmd == QLatin1String("fill")) {
+            m_video.setFill(!m_video.fill());
         } else if (cmd == QLatin1String("back") || cmd == QLatin1String("fwd")) {
             m_video.seekBy(cmd == QLatin1String("fwd") ? 10 : -10);
         } else if (cmd.startsWith(QStringLiteral("seekto:"))) {
@@ -1477,7 +1482,8 @@ void Controller::setNotifyToCar(bool on)
 void Controller::updateParked()
 {
     // Text of notifications etc. only when standing: no restrictions, or gear P.
-    m_screen.setParked(m_drivingStatus == 0 || m_gear == 101);
+    m_wasStanding = standing();
+    m_screen.setParked(m_wasStanding);
     if (!standing() && m_video.playing()) { // the car moves: the video stops at once
         m_video.pause();
         appendLog(QStringLiteral("Video: pausiert (Fahrt)"));
@@ -1579,6 +1585,7 @@ void Controller::onCallChanged()
     m_lastCall = c;
     m_screen.setCall(c, m_callSilenced);
     syncRouterForCall();
+    updateVideoHold();
 }
 
 void Controller::syncRouterForCall()
@@ -2218,7 +2225,7 @@ void Controller::showBrowseRoot(bool askPlayer)
         add({QStringLiteral("sailwave"), QString(), QStringLiteral("SailWave: Sender"), QStringLiteral("deine Sender aus SailWave")},
             QStringLiteral("sailwave"));
     if (linkOn("tunebridge") && TuneBridgeSource::installed()) {
-        const bool parked = m_drivingStatus == 0 || m_gear == 101;
+        const bool parked = standing();
         const BrowseItem search{QStringLiteral("tbsearch"), QString(), QStringLiteral("TuneBridge: Suchen"),
                                 parked ? QStringLiteral("online über TuneBridge") : QStringLiteral("nur im Stand")};
         if (cur.contains(QLatin1String("tunebridge"), Qt::CaseInsensitive)) {
@@ -2256,7 +2263,7 @@ void Controller::showBrowseRoot(bool askPlayer)
     root.append({QStringLiteral("top"), cc.isEmpty() ? QStringLiteral("DE") : cc, QStringLiteral("Radio: Beliebt"),
                  QStringLiteral("meistgehörte Sender (%1)").arg(cc.isEmpty() ? QStringLiteral("DE") : cc)});
     root.append({QStringLiteral("rsearch"), QString(), QStringLiteral("Radio suchen"),
-                 m_drivingStatus == 0 || m_gear == 101 ? QStringLiteral("Tastatur") : QStringLiteral("nur im Stand")});
+                 standing() ? QStringLiteral("Tastatur") : QStringLiteral("nur im Stand")});
     showItems(root, false);
     m_rootShown = true;
 }
@@ -2310,7 +2317,7 @@ void Controller::onBrowsePick(int i)
         showItems({{QStringLiteral("none"), QString(), QStringLiteral("Lade Sender"), QString()}}, true);
         m_own.topStations(b.value);
     } else if (b.kind == QLatin1String("rsearch")) {
-        if (!(m_drivingStatus == 0 || m_gear == 101)) {
+        if (!standing()) {
             m_screen.showNotification(QStringLiteral("Radio"), QStringLiteral("Suchen nur im Stand"), QStringLiteral("Gang P einlegen"));
             showItems(m_items, false);
             return;
@@ -2479,7 +2486,7 @@ void Controller::onBrowsePick(int i)
         items.append({QStringLiteral("none"), QString(), QStringLiteral("TuneBridge lädt die Liste"), QStringLiteral("Songs erscheinen gleich")});
         showItems(items, false);
     } else if (b.kind == QLatin1String("tbsearch")) {
-        if (!(m_drivingStatus == 0 || m_gear == 101)) {
+        if (!standing()) {
             m_screen.showNotification(QStringLiteral("TuneBridge"), QStringLiteral("Suchen nur im Stand"), QStringLiteral("Gang P einlegen"));
             showItems(m_items, false);
             return;
@@ -2841,6 +2848,9 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
         // Only the car's own decisions (radio, its announcements, ...), not its
         // answers to our requests. 3 LOSS, 5 LOSS_TRANSIENT (comes back),
         // 4 LOSS_TRANSIENT_CAN_DUCK: keep playing quieter.
+        if (st == 1) m_videoCarBreak = false;
+        else if (unsolicited && (st == 3 || st == 5)) m_videoCarBreak = true;
+        updateVideoHold();
         if (!unsolicited) return;
         if ((st == 3 || st == 5) && m_mpris.playing()) {
             m_mpris.pause();
@@ -2914,6 +2924,8 @@ void Controller::onSessionState(aap::Session::State s)
 void Controller::onVideoStart(const aap::VideoConfig &cfg)
 {
     m_screen.setGeometry(cfg.width, cfg.height, cfg.marginWidth, cfg.marginHeight);
+    m_video.setScreen(QSize(cfg.width - cfg.marginWidth, cfg.height - cfg.marginHeight));
+    m_ytdlp.setMaxHeight(cfg.height);
     // A bit more than before: the moving map stays sharp (USB has plenty of room)
     const int kbps = cfg.height >= 1080 ? 9000 : cfg.height >= 720 ? 5000 : 3000;
     QString err;
@@ -2966,6 +2978,7 @@ void Controller::tick()
             const bool fix = lat != 0 || lon != 0;
             checkOverspeed(fix ? sp * 3.6 : -1);
             m_lastKmh = fix ? sp * 3.6 : m_exlap.speedKmh();
+            if (standing() != m_wasStanding) updateParked();
             const double avg = m_tripLog.averageConsumption() > 1 ? m_tripLog.averageConsumption() : m_exlap.consumption();
             m_carWatch.update(m_exlap.values(), m_exlap.outsideTemp(), m_lastKmh, lat, lon, fix ? b : -1, avg);
             const CarWatch::Eco eco = m_carWatch.eco();
@@ -2988,6 +3001,7 @@ void Controller::tick()
             m_videoSerial = m_video.frameSerial();
             m_screen.setVideoFrame(m_video.frame());
         }
+        updateVideoHold();
         pushVideoState();
     }
     // Back-pressure: the HU acks every frame (OpenAuto allows 1 in flight).
@@ -3073,6 +3087,7 @@ void Controller::onSessionClosed(const QString &reason)
     m_routerRetrying = false;
     m_notify.stop();
     m_drivingStatus = -1;
+    m_lastKmh = -1;
     m_gear = -1;
     m_screen.setParked(false);
     appendLog(QStringLiteral("Sitzung beendet: ") + reason);
@@ -4275,6 +4290,39 @@ QString Controller::smsNumberFor(const QString &app, const QString &title, const
     return QString();
 }
 
+// A call or a traffic announcement: the video waits and goes on by itself afterwards.
+// ▶ during the wait plays on at once.
+void Controller::updateVideoHold()
+{
+    const bool traffic = m_exlap.carRadio().traffic;
+    if (m_videoTraffic && !traffic) m_videoCarBreak = false; // the car took the sound just for this
+    m_videoTraffic = traffic;
+    if (!m_video.active()) {
+        m_videoHeld = false;
+        m_videoCarBreak = false;
+        m_videoHoldWhy.clear();
+        return;
+    }
+    const QString why = callBlocksAudio() || m_routerPausedForCall ? QStringLiteral("Anruf")
+                        : traffic ? QStringLiteral("Verkehrsfunk")
+                        : m_videoCarBreak ? QStringLiteral("Auto braucht den Ton") : QString();
+    if (why == m_videoHoldWhy) return;
+    const bool begins = m_videoHoldWhy.isEmpty();
+    m_videoHoldWhy = why;
+    if (begins && m_video.playing()) {
+        m_video.pause();
+        m_videoHeld = true;
+        appendLog(QStringLiteral("Video: pausiert (%1)").arg(why));
+    } else if (why.isEmpty() && m_videoHeld) {
+        m_videoHeld = false;
+        if (standing() && !m_video.playing()) {
+            m_video.resume();
+            appendLog(QStringLiteral("Video: läuft weiter"));
+        }
+    }
+    pushVideoState();
+}
+
 void Controller::pushVideoState()
 {
     CarScreen::VideoState v;
@@ -4285,6 +4333,8 @@ void Controller::pushVideoState()
     v.durMs = m_video.durationMs();
     v.title = m_video.title();
     v.delayMs = m_video.delayMs();
+    v.fill = m_video.fill();
+    if (m_videoHeld) v.hold = m_videoHoldWhy;
     for (const VideoItem &f : m_videoFavs)
         if (f.id == m_videoCurrent.id) v.fav = true;
     for (const auto &l : m_videoLists) {
@@ -4492,6 +4542,10 @@ void Controller::onVideoStream(const VideoStream &st, const QString &err, bool v
     if (m_mpris.playing()) m_mpris.pause(); // the music stops while the video runs
     m_video.play(st.url, st.title.isEmpty() ? m_videoCurrent.title : st.title, st.audioUrl, st.headers);
     if (!standing()) m_video.pause(); // starts when standing (tap ▶)
+    m_videoHeld = false;
+    m_videoCarBreak = false; // chosen by hand after the car took the sound
+    m_videoHoldWhy.clear();  // a call or announcement is on already: wait for its end
+    updateVideoHold();
     pushVideoState();
 }
 
@@ -4555,6 +4609,7 @@ void Controller::pushCarRadio()
         if (!carRadioUrl(QLatin1String(c)).isEmpty()) cmds << QLatin1String(c);
     if (m_exlap.canCall(QStringLiteral("Radio_ActivateBand"))) cmds << QStringLiteral("radioon");
     m_screen.setCarRadioSource(r.source, r.traffic);
+    updateVideoHold();
     m_screen.setCarRadioCmds(cmds);
 }
 

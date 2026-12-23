@@ -4182,7 +4182,7 @@ void CarScreen::openVideo()
 {
     m_page = VideoPage;
     m_videoKb = false;
-    m_videoFull = QSettings().value(QStringLiteral("video/fullscreen"), false).toBool();
+    m_videoFull = QSettings().value(QStringLiteral("video/full"), true).toBool();
     if (m_videoItems.isEmpty() && !m_videoLoading) emit videoCommand(QStringLiteral("trending"));
 }
 
@@ -4246,7 +4246,7 @@ void CarScreen::videoTap()
         if (!(cmd.startsWith(QStringLiteral("addto:")) || cmd == QLatin1String("newlist") || cmd == QLatin1String("pickdone")))
             cmd = QStringLiteral("pickdone");
     } else if (m_videoView == 1) {
-        const bool controlsShown = !m_videoState.playing || !m_parked || (m_videoTouch.isValid() && m_videoTouch.elapsed() < 4000);
+        const bool controlsShown = !m_videoState.playing || !m_parked || handAtVideo() || (m_videoTouch.isValid() && m_videoTouch.elapsed() < 4000);
         if (!controlsShown) cmd.clear(); // first touch only brings the controls
         m_videoTouch.start();
     }
@@ -4287,7 +4287,7 @@ void CarScreen::videoTap()
         emit videoCommand(cmd);
     } else if (cmd == QLatin1String("full")) {
         m_videoFull = !m_videoFull;
-        QSettings().setValue(QStringLiteral("video/fullscreen"), m_videoFull);
+        QSettings().setValue(QStringLiteral("video/full"), m_videoFull);
     } else if (cmd == QLatin1String("pick")) {
         m_videoPick = true;
     } else if (cmd == QLatin1String("pickdone")) {
@@ -4348,21 +4348,28 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
             p.drawText(body, Qt::AlignCenter | Qt::TextWordWrap,
                        QStringLiteral("Video nur im Stand\n(P oder Handbremse)\n\nPausiert – geht im Stand mit ▶ weiter."));
         } else if (!m_videoFrame.isNull()) {
-            const QSize sz = m_videoFrame.size().scaled(body.size(), Qt::KeepAspectRatio);
+            const QSize sz = m_videoFrame.size().scaled(body.size(), m_videoState.fill ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
             const QRect vr(body.center().x() - sz.width() / 2, body.center().y() - sz.height() / 2, sz.width(), sz.height());
             p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            p.save();
+            p.setClipRect(body, Qt::IntersectClip);
             p.drawImage(vr, m_videoFrame);
+            p.restore();
         } else {
             font(bar * 2 / 5, true);
             p.setPen(QColor(200, 200, 200));
             p.drawText(body, Qt::AlignCenter, QStringLiteral("Lädt …"));
         }
-        if (m_videoState.buffering && m_parked) {
+        if (!m_videoState.hold.isEmpty() && m_parked) {
+            font(bar * 2 / 5, true);
+            p.setPen(QColor(255, 255, 255));
+            p.drawText(body.adjusted(0, 0, 0, -bar * 2), Qt::AlignCenter, QStringLiteral("Pause: ") + m_videoState.hold);
+        } else if (m_videoState.buffering && m_parked) {
             font(bar * 2 / 5, true);
             p.setPen(QColor(255, 255, 255));
             p.drawText(body.adjusted(0, 0, 0, -bar * 2), Qt::AlignCenter, QStringLiteral("Puffert …"));
         }
-        const bool controls = m_videoPick || !m_videoState.playing || !m_parked || (m_videoTouch.isValid() && m_videoTouch.elapsed() < 4000);
+        const bool controls = m_videoPick || !m_videoState.playing || !m_parked || handAtVideo() || (m_videoTouch.isValid() && m_videoTouch.elapsed() < 4000);
         if (!controls) return;
         // Top: title, favourite, playlist, full screen, picture delay
         QColor band(0, 0, 0, 170);
@@ -4379,6 +4386,8 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
                    QStringLiteral("Bild +%1 ms").arg(m_videoState.delayMs));
         int ix = dMinus.left() - pad - sh;
         button(QRect(ix, top.top() + 5, sh, sh), QStringLiteral("full"), m_videoFull ? QStringLiteral("fullscreen_exit") : QStringLiteral("fullscreen"), QString(), false);
+        ix -= sh * 5 / 2 + 8;
+        button(QRect(ix, top.top() + 5, sh * 5 / 2, sh), QStringLiteral("fill"), QString(), m_videoState.fill ? QStringLiteral("Füllen") : QStringLiteral("Ganz"), m_videoState.fill);
         ix -= sh + 8;
         button(QRect(ix, top.top() + 5, sh, sh), QStringLiteral("pick"), QStringLiteral("playlist_add"), QString(), !m_videoState.inLists.isEmpty());
         ix -= sh + 8;

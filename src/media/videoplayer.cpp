@@ -5,8 +5,6 @@
 #include <gst/app/gstappsink.h>
 #include <gst/gst.h>
 
-static const int kW = 640, kH = 360;
-
 static GstFlowReturn newSample(GstAppSink *sink, gpointer self)
 {
     static_cast<VideoPlayer *>(self)->onSample(sink);
@@ -27,6 +25,7 @@ static void elementAdded(GstBin *, GstBin *, GstElement *el, gpointer self)
 VideoPlayer::VideoPlayer(QObject *parent) : QObject(parent)
 {
     m_delayMs = QSettings().value(QStringLiteral("video/delayMs"), 250).toInt();
+    m_fill = QSettings().value(QStringLiteral("video/fill"), true).toBool();
     m_busTimer.setInterval(200);
     connect(&m_busTimer, &QTimer::timeout, this, &VideoPlayer::pollBus);
 }
@@ -105,6 +104,53 @@ void VideoPlayer::onPadAdded(GstElement *decoder, GstPad *pad)
     gst_object_unref(fp);
 }
 
+static GstPadProbeReturn pictureCaps(GstPad *, GstPadProbeInfo *info, gpointer self)
+{
+    GstEvent *e = GST_PAD_PROBE_INFO_EVENT(info);
+    if (GST_EVENT_TYPE(e) == GST_EVENT_CAPS) {
+        GstCaps *caps = nullptr;
+        gst_event_parse_caps(e, &caps);
+        static_cast<VideoPlayer *>(self)->onPictureCaps(caps);
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+void VideoPlayer::onPictureCaps(GstCaps *caps)
+{
+    const GstStructure *st = caps && gst_caps_get_size(caps) ? gst_caps_get_structure(caps, 0) : nullptr;
+    int w = 0, h = 0, n = 1, d = 1;
+    if (!st || !gst_structure_get_int(st, "width", &w) || !gst_structure_get_int(st, "height", &h) || w <= 0 || h <= 0) return;
+    if (gst_structure_get_fraction(st, "pixel-aspect-ratio", &n, &d) && n > 0 && d > 0) w = int(qint64(w) * n / d);
+    {
+        QMutexLocker l(&m_lock);
+        m_source = QSize(w, h);
+    }
+    applySize(w, h);
+}
+
+// Scaled once, to exactly the pixels the car screen shows: 854x480 on 800x480 becomes 800x450
+// (all of it) or 854x480 (covers the screen, the edges are cut off when drawing).
+void VideoPlayer::applySize(int w, int h)
+{
+    const QSize s = QSize(w, h).scaled(m_screen, m_fill ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
+    GstCaps *caps = gst_caps_new_simple("video/x-raw", "width", G_TYPE_INT, qBound(16, s.width() & ~1, 4096), "height", G_TYPE_INT,
+                                        qBound(16, s.height() & ~1, 4096), "pixel-aspect-ratio", GST_TYPE_FRACTION, 1, 1, nullptr);
+    g_object_set(m_scaleCaps, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+}
+
+void VideoPlayer::setFill(bool on)
+{
+    m_fill = on;
+    QSettings().setValue(QStringLiteral("video/fill"), on);
+    QSize s;
+    {
+        QMutexLocker l(&m_lock);
+        s = m_source;
+    }
+    if (m_scaleCaps && s.isValid()) applySize(s.width(), s.height());
+}
+
 void VideoPlayer::play(const QString &url, const QString &title, const QString &audioUrl,
                        const QList<QPair<QByteArray, QByteArray>> &headers)
 {
@@ -113,11 +159,22 @@ void VideoPlayer::play(const QString &url, const QString &title, const QString &
     m_title = title;
     m_headers = headers;
     GError *err = nullptr;
-    // Picture: any size in, 640x360 BGRx out (borders keep the shape)
+    // Picture: any size in, car screen size BGRx out (applySize), so it is drawn 1:1.
+    // qos: too slow for every picture -> leave some out. Without it each late one was still
+    // converted and shown, and the picture fell further and further behind the sound.
     GstElement *vbin = gst_parse_bin_from_description(
-        "queue max-size-time=3000000000 max-size-bytes=0 max-size-buffers=0 ! videoconvert ! videoscale add-borders=true "
-        "! video/x-raw,format=BGRx,width=640,height=360,pixel-aspect-ratio=1/1 "
-        "! appsink name=vsink max-buffers=2 drop=true sync=true", TRUE, &err);
+        "queue max-size-time=3000000000 max-size-bytes=0 max-size-buffers=0 ! videoscale name=vscale add-borders=false "
+        "! capsfilter name=vcaps caps=video/x-raw,pixel-aspect-ratio=1/1 ! videoconvert name=vconv ! video/x-raw,format=BGRx "
+        "! appsink name=vsink max-buffers=2 drop=true sync=true qos=true max-lateness=100000000", TRUE, &err);
+    for (const char *n : {"vscale", "vconv"}) {
+        GstElement *e = vbin ? gst_bin_get_by_name(GST_BIN(vbin), n) : nullptr;
+        if (!e) continue;
+        if (g_object_class_find_property(G_OBJECT_GET_CLASS(e), "n-threads")) g_object_set(e, "n-threads", 2u, nullptr);
+        gst_object_unref(e);
+    }
+    m_lagMs = m_worstLagMs = 0;
+    m_firstSerial = m_serial;
+    m_filled.clear();
     if (audioUrl.isEmpty()) { // one address: playbin does it all
         m_pipe = gst_element_factory_make("playbin", "sailauto-video");
         if (m_pipe && vbin) {
@@ -157,17 +214,26 @@ void VideoPlayer::play(const QString &url, const QString &title, const QString &
         return;
     }
     m_sink = gst_bin_get_by_name(GST_BIN(vbin), "vsink");
+    m_scaleCaps = gst_bin_get_by_name(GST_BIN(vbin), "vcaps");
+    if (GstElement *scale = gst_bin_get_by_name(GST_BIN(vbin), "vscale")) {
+        GstPad *in = gst_element_get_static_pad(scale, "sink");
+        gst_pad_add_probe(in, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, pictureCaps, this, nullptr);
+        gst_object_unref(in);
+        gst_object_unref(scale);
+    }
     GstAppSinkCallbacks cb = {};
     cb.new_sample = newSample;
     gst_app_sink_set_callbacks(GST_APP_SINK(m_sink), &cb, this, nullptr);
-    g_object_set(m_sink, "ts-offset", gint64(m_delayMs) * GST_MSECOND, nullptr);
+    applyDelay();
     g_signal_connect(m_pipe, "deep-element-added", G_CALLBACK(elementAdded), this);
     m_decoderLogged = false;
     m_durationMs = 0;
     gst_element_set_state(m_pipe, GST_STATE_PLAYING);
     m_playing = true;
     m_busTimer.start();
-    emit log(QStringLiteral("Video: Start%1 (Bild %2 ms später)").arg(audioUrl.isEmpty() ? QString() : QStringLiteral(", Bild und Ton getrennt")).arg(m_delayMs));
+    emit log(QStringLiteral("Video: Start%1 (Bild %2 ms später)")
+                 .arg(audioUrl.isEmpty() ? QString() : QStringLiteral(", Bild und Ton getrennt"))
+                 .arg(m_delayMs));
     emit stateChanged();
 }
 
@@ -177,9 +243,23 @@ void VideoPlayer::onSample(GstAppSink *sink)
     if (!s) return;
     GstBuffer *b = gst_sample_get_buffer(s);
     GstMapInfo map;
+    if (b && GST_BUFFER_PTS_IS_VALID(b)) {
+        if (GstClock *clock = gst_element_get_clock(GST_ELEMENT(sink))) {
+            const qint64 now = qint64(gst_clock_get_time(clock) - gst_element_get_base_time(GST_ELEMENT(sink)));
+            const qint64 due = qint64(gst_segment_to_running_time(gst_sample_get_segment(s), GST_FORMAT_TIME, GST_BUFFER_PTS(b)));
+            m_lagMs = int((now - due) / GST_MSECOND) - m_delayMs;
+            if (m_lagMs > m_worstLagMs) m_worstLagMs = m_lagMs.load();
+            gst_object_unref(clock);
+        }
+    }
     if (b && gst_buffer_map(b, &map, GST_MAP_READ)) {
-        if (map.size >= size_t(kW * kH * 4)) {
-            QImage img(map.data, kW, kH, kW * 4, QImage::Format_RGB32);
+        int w = 0, h = 0;
+        if (GstCaps *caps = gst_sample_get_caps(s)) {
+            gst_structure_get_int(gst_caps_get_structure(caps, 0), "width", &w);
+            gst_structure_get_int(gst_caps_get_structure(caps, 0), "height", &h);
+        }
+        if (w > 0 && h > 0 && map.size >= size_t(w) * h * 4) {
+            QImage img(map.data, w, h, w * 4, QImage::Format_RGB32);
             QMutexLocker l(&m_lock);
             m_frame = img.copy();
             ++m_serial;
@@ -235,19 +315,32 @@ void VideoPlayer::setDelayMs(int ms)
 {
     m_delayMs = qBound(0, ms, 1500);
     QSettings().setValue(QStringLiteral("video/delayMs"), m_delayMs);
-    if (m_sink) g_object_set(m_sink, "ts-offset", gint64(m_delayMs) * GST_MSECOND, nullptr);
+    applyDelay();
+}
+
+void VideoPlayer::applyDelay()
+{
+    if (!m_pipe || !m_sink) return;
+    const gint64 ns = gint64(m_delayMs) * GST_MSECOND;
+    // playbin sets the offset of its picture sink itself, from this
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(m_pipe), "av-offset")) g_object_set(m_pipe, "av-offset", ns, nullptr);
+    else g_object_set(m_sink, "ts-offset", ns, nullptr);
 }
 
 void VideoPlayer::stop()
 {
     m_busTimer.stop();
     if (m_pipe) {
+        if (m_serial > m_firstSerial) emit log(QStringLiteral("Video: %1 Bilder %2x%3, höchstens %4 ms hinter dem Ton, zuletzt %5 ms")
+                                               .arg(m_serial - m_firstSerial).arg(m_frame.width()).arg(m_frame.height()).arg(m_worstLagMs.load()).arg(m_lagMs.load()));
         gst_element_set_state(m_pipe, GST_STATE_NULL);
         if (m_sink) gst_object_unref(m_sink);
+        if (m_scaleCaps) gst_object_unref(m_scaleCaps);
         gst_object_unref(m_pipe);
     }
     m_pipe = nullptr;
-    m_sink = nullptr;
+    m_sink = m_scaleCaps = nullptr;
+    m_source = QSize();
     m_vbin = m_abin = m_vdec = nullptr; // owned by the pipeline
     const bool was = m_playing;
     m_playing = false;
@@ -301,7 +394,10 @@ void VideoPlayer::pollBus()
         case GST_MESSAGE_BUFFERING: {
             gint pct = 100;
             gst_message_parse_buffering(msg, &pct);
-            const bool b = pct < 100;
+            // picture and sound fill up on their own: go on when both are full, not the first
+            m_filled.insert(GST_MESSAGE_SRC(msg), pct);
+            bool b = false;
+            for (int p : m_filled) b = b || p < 100;
             if (b != m_buffering) {
                 m_buffering = b;
                 // network streams: wait while the buffer fills

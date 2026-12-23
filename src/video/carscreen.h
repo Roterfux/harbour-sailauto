@@ -85,6 +85,8 @@ public:
         qint64 posMs = 0, durMs = 0;
         QString title;
         int delayMs = 0;
+        bool fill = true;                  // covers the screen (else black bars)
+        QString hold;                      // paused by itself: "Anruf", "Verkehrsfunk"
         bool fav = false, hasNext = false; // current video: favourite? next one in the playing list?
         QStringList lists, inLists;        // own playlists; those holding the current video
     };
@@ -95,7 +97,9 @@ public:
     void setVideoState(const VideoState &s);
     void closeVideoPlayer() { m_videoView = 0; m_videoFrame = QImage(); m_videoPick = false; } // ended / failed: back to the list
     bool videoShowing() const { return m_page == VideoPage && m_videoView == 1; }
-    bool videoFullscreen() const { return videoShowing() && m_videoFull && !m_videoKb; }
+    bool videoFullscreen() const { return videoShowing() && m_videoFull && !m_videoKb && !handAtVideo(); }
+    // A hand near the display (car's sensor) leaves full screen: side bar and controls; back 3 s after it is gone
+    bool handAtVideo() const { return m_handKnown && (m_handNear || m_handClock.elapsed() < 3000); }
     void setParked(bool parked) { m_parked = parked; }
     // Car's own radio (ExLAP radio text): shown on the music page while the phone plays nothing
     void setCarRadioLiked(bool on) { m_radioLiked = on; }
