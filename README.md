@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.90.0 – Video: Ladeanzeige, kleinere Auflösung bei schwachem Netz**:
+- **Ladeanzeige**: Ein Punktekreis zeigt, dass etwas passiert, darunter steht was: „Suche Video … 7 s“, „Lädt Video …“, „Puffert …“ mit Prozent. Auch die Videoliste zeigt ihn beim Laden.
+- **Kleinere Auflösung**: Wartet das Video zusammen mehr als 12 s oder stockt es dreimal in einer Minute, holt SailAuto dasselbe Video in 360p, danach 240p und 144p, und macht an derselben Stelle weiter. Bricht ein Stream ab, geht es genauso weiter statt zu enden.
+  - Die kleinere Auflösung gilt 10 Minuten auch für die nächsten Videos, danach wird wieder die volle versucht.
+- Videos aus einer einzigen Adresse puffern jetzt ebenfalls: Bei schwachem Netz blieb das Bild bisher ohne Hinweis stehen.
+- Der Selbsttest hat zwei Punkte mehr (Start mittendrin, kleinere Auflösung).
+
 **0.89.0 – Video: scharf, bildfüllend, im Takt; Sender schneller**:
 - **Bild und Ton laufen nicht mehr auseinander**: Kam das Telefon mit dem Umrechnen nicht nach, wurde trotzdem jedes Bild gezeigt, und das Bild hinkte immer weiter hinterher (im Test 1,2 s nach 3 s Video). Jetzt lässt SailAuto zu späte Bilder aus (im Test unter 0,1 s).
   - Das Rechnen selbst ist leichter: erst verkleinern, dann Farben umrechnen, auf zwei Kernen.

@@ -174,12 +174,16 @@ void VideoPlayer::play(const QString &url, const QString &title, const QString &
     }
     m_lagMs = m_worstLagMs = 0;
     m_firstSerial = m_serial;
+    m_startMs = 0;
     m_filled.clear();
     if (audioUrl.isEmpty()) { // one address: playbin does it all
         m_pipe = gst_element_factory_make("playbin", "sailauto-video");
         if (m_pipe && vbin) {
             g_object_set(m_pipe, "video-sink", vbin, nullptr);
             g_object_set(m_pipe, "uri", url.toUtf8().constData(), nullptr);
+            gint flags = 0;
+            g_object_get(m_pipe, "flags", &flags, nullptr);
+            g_object_set(m_pipe, "flags", flags | 0x100, nullptr); // buffering: without it a slow network just stops the picture
             g_signal_connect(m_pipe, "source-setup", G_CALLBACK(sourceSetup), this);
         }
     } else { // picture and sound from two addresses
@@ -307,6 +311,7 @@ void VideoPlayer::seekTo(qint64 ms)
 qint64 VideoPlayer::positionMs() const
 {
     gint64 pos = 0;
+    if (m_startMs > 0) return m_startMs;
     if (m_pipe && gst_element_query_position(m_pipe, GST_FORMAT_TIME, &pos)) return pos / GST_MSECOND;
     return 0;
 }
@@ -391,6 +396,13 @@ void VideoPlayer::pollBus()
             emit error(text);
             return;
         }
+        case GST_MESSAGE_ASYNC_DONE: // loaded far enough to jump
+            if (m_startMs > 0) {
+                const qint64 to = m_startMs;
+                m_startMs = 0;
+                seekTo(to);
+            }
+            break;
         case GST_MESSAGE_BUFFERING: {
             gint pct = 100;
             gst_message_parse_buffering(msg, &pct);

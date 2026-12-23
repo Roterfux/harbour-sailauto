@@ -86,6 +86,8 @@ public:
         QString title;
         int delayMs = 0;
         bool fill = true;                  // covers the screen (else black bars)
+        QString wait;                      // what it is waiting for; empty: nothing
+        int waitPercent = -1;              // how far that is, -1 = not known
         QString hold;                      // paused by itself: "Anruf", "Verkehrsfunk"
         bool fav = false, hasNext = false; // current video: favourite? next one in the playing list?
         QStringList lists, inLists;        // own playlists; those holding the current video

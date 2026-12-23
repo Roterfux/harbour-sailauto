@@ -750,17 +750,24 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_video, &VideoPlayer::stateChanged, this, &Controller::pushVideoState);
     connect(&m_video, &VideoPlayer::error, this, [this](const QString &e) {
         // split picture/sound addresses from yt-dlp often get 403 later on: once more as one stream
+        if (m_videoSwitching) { // the smaller one is on its way already
+            m_videoAsk.start();
+            return;
+        }
         if (!m_videoTriedSingle && !m_videoCurrent.id.isEmpty() && m_ytdlp.available() && videoWay() != 1) {
             m_videoTriedSingle = true;
             appendLog(QStringLiteral("Video: abgebrochen (%1), versuche ein einfaches Format (360p, ein Stream)").arg(e));
+            m_videoAsk.start();
             m_ytdlp.stream(m_videoCurrent, true);
             return;
         }
+        if (videoSmaller(QStringLiteral("abgebrochen"))) return;
         m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Wiedergabe abgebrochen"), e, QStringLiteral("none"));
         m_screen.closeVideoPlayer();
         pushVideoState();
     });
     connect(&m_video, &VideoPlayer::finished, this, [this]() {
+        m_videoSwitching = false;
         if (m_videoQueuePos >= 0 && m_videoQueuePos + 1 < m_videoQueue.size()) { // next in the list
             ++m_videoQueuePos;
             playVideoItem(m_videoQueue[m_videoQueuePos]);
@@ -855,6 +862,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
             m_video.setDelayMs(m_video.delayMs() + (cmd == QLatin1String("delay+") ? 50 : -50));
         } else if (cmd == QLatin1String("close")) {
             m_video.stop();
+            m_videoAsk.invalidate(); // an address still on its way is not wanted any more
+            m_videoSwitching = false;
         }
         pushVideoState();
     });
@@ -2996,12 +3005,15 @@ void Controller::tick()
             updateFuelMap();
         }
     }
+    if (m_videoAsk.isValid() && !m_video.active()) pushVideoState(); // the seconds go on
     if (m_video.active()) { // newest video picture + time into the car screen
         if (m_video.frameSerial() != m_videoSerial) {
             m_videoSerial = m_video.frameSerial();
+            m_videoMoved.start();
             m_screen.setVideoFrame(m_video.frame());
         }
         updateVideoHold();
+        watchVideoStall();
         pushVideoState();
     }
     // Back-pressure: the HU acks every frame (OpenAuto allows 1 in flight).
@@ -3069,6 +3081,8 @@ void Controller::onSessionClosed(const QString &reason)
     m_audioTest.stop();
     m_beeper.stop();
     m_video.stop();                         // would go on over the phone speaker
+    m_videoAsk.invalidate();
+    m_videoSwitching = false;
     if (m_speaker.busy()) m_speaker.stop();
     m_radioTarget.clear();                  // no "not found" banner in the next session
     m_radioTuneTimer.stop();
@@ -4331,7 +4345,22 @@ void Controller::pushVideoState()
     v.buffering = m_video.buffering();
     v.posMs = m_video.positionMs();
     v.durMs = m_video.durationMs();
-    v.title = m_video.title();
+    v.title = v.active ? m_video.title() : m_videoCurrent.title;
+    // What the picture is waiting for, so that a slow network does not look like a crash
+    if (m_videoAsk.isValid()) {
+        v.wait = m_videoTriedOther || m_videoTriedSingle ? QStringLiteral("Anderer Weg …") : QStringLiteral("Suche Video …");
+        const int s = int(m_videoAsk.elapsed() / 1000);
+        if (s >= 3) v.wait += QStringLiteral(" %1 s").arg(s);
+    } else if (m_videoSwitching && (videoWaits() || m_video.frame().isNull())) {
+        v.wait = QStringLiteral("Zu langsam, hole %1p …").arg(m_videoWant);
+    } else if (v.buffering) {
+        v.wait = QStringLiteral("Puffert …");
+        v.waitPercent = m_video.bufferPercent();
+    } else if (v.active && m_video.frame().isNull()) {
+        v.wait = QStringLiteral("Lädt Video …");
+    } else if (videoWaits()) {
+        v.wait = QStringLiteral("Lädt nach …");
+    }
     v.delayMs = m_video.delayMs();
     v.fill = m_video.fill();
     if (m_videoHeld) v.hold = m_videoHoldWhy;
@@ -4454,9 +4483,74 @@ void Controller::playVideoItem(const VideoItem &v)
     m_videoTriedSingle = false;
     m_video.stop();
     m_screen.setVideoFrame(QImage());
-    if (ytDlpFirst()) m_ytdlp.stream(v);
-    else m_piped.stream(v.id);
+    m_videoSwitching = m_videoSmallest = false;
+    m_videoStall.invalidate();
+    m_videoStalls.clear();
+    m_videoWaited = m_videoStallMs = 0;
+    m_videoPos = 0;
+    m_videoHeight = 0;
+    if (m_videoLimitClock.isValid() && m_videoLimitClock.elapsed() > 600000) m_videoLimit = 0; // try the full size again
+    m_videoAsk.start();
+    askVideoStream();
     pushVideoState();
+}
+
+void Controller::askVideoStream()
+{
+    if (ytDlpFirst()) m_ytdlp.stream(m_videoCurrent, false, m_videoLimit);
+    else m_piped.stream(m_videoCurrent.id, m_videoLimit > 0 ? m_videoLimit : 720);
+}
+
+// Next smaller picture (360, 240, 144 lines); false: there is none
+bool Controller::videoSmaller(const QString &why)
+{
+    if (m_videoSwitching || m_videoSmallest || m_videoCurrent.id.isEmpty()) return false;
+    const int now = m_videoHeight > 0 ? m_videoHeight : 480;
+    m_videoWant = now > 360 ? 360 : now > 240 ? 240 : now > 144 ? 144 : 0;
+    if (m_videoWant == 0) {
+        m_videoSmallest = true;
+        return false;
+    }
+    appendLog(QStringLiteral("Video: %1, versuche %2p").arg(why).arg(m_videoWant));
+    m_videoSwitching = true;
+    m_videoLimit = m_videoWant;
+    m_videoLimitClock.start();
+    if (!m_video.active()) m_videoAsk.start();
+    askVideoStream();
+    return true;
+}
+
+// Should run but does not: the player fills up, or no new picture came for a second
+bool Controller::videoWaits() const
+{
+    return m_video.buffering() || (m_video.playing() && m_videoMoved.isValid() && m_videoMoved.elapsed() > 1000);
+}
+
+// Waiting too long, or again and again: the network is too slow for this size
+void Controller::watchVideoStall()
+{
+    if (m_video.positionMs() > 0) m_videoPos = m_video.positionMs();
+    const bool noPicture = m_video.frame().isNull();
+    if (!m_video.playing() || !m_videoMoved.isValid()) m_videoMoved.start();
+    const qint64 dt = m_videoStall.isValid() ? qMin<qint64>(m_videoStall.elapsed(), 1000) : 0;
+    m_videoStall.start();
+    if (m_videoSwitching || m_videoSmallest || !m_video.playing()) return;
+    if (!noPicture && !videoWaits()) { // runs: waiting is forgiven slowly
+        m_videoWaited = qMax<qint64>(0, m_videoWaited - dt / 4);
+        m_videoStallCounted = false;
+        m_videoStallMs = 0;
+        return;
+    }
+    m_videoWaited += dt;
+    m_videoStallMs += dt;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!noPicture && !m_videoStallCounted && m_videoStallMs > 1500) { // short ones and jumps do not count
+        m_videoStallCounted = true;
+        m_videoStalls.append(now);
+    }
+    while (!m_videoStalls.isEmpty() && now - m_videoStalls.first() > 60000) m_videoStalls.removeFirst();
+    if (m_videoWaited > 12000) videoSmaller(QStringLiteral("lädt zu langsam"));
+    else if (m_videoStalls.size() >= 3) videoSmaller(QStringLiteral("stockt immer wieder"));
 }
 
 int Controller::videoWay() const
@@ -4519,18 +4613,28 @@ void Controller::onVideoList(const QVector<VideoItem> &items, const QString &err
 void Controller::onVideoStream(const VideoStream &st, const QString &err, bool viaYtDlp)
 {
     if (st.id != m_videoCurrent.id) return; // an older request
+    if (!m_videoSwitching && !m_videoAsk.isValid()) return; // closed meanwhile
+    if (m_videoSwitching && m_video.active()
+        && (!err.isEmpty() || st.height <= 0 || (m_videoHeight > 0 && st.height >= m_videoHeight))) {
+        appendLog(QStringLiteral("Video: nichts Kleineres bekommen (%1), bleibt wie es ist").arg(err.isEmpty() ? st.quality : err));
+        m_videoSwitching = false;
+        m_videoSmallest = true;
+        return;
+    }
     if (!err.isEmpty() && !viaYtDlp && videoWay() == 0 && m_ytdlp.available() && !m_videoTriedOther) {
         appendLog(QStringLiteral("Video: Piped ohne Stream (%1), versuche yt-dlp").arg(err));
         m_videoTriedOther = true;
-        m_ytdlp.stream(m_videoCurrent);
+        m_ytdlp.stream(m_videoCurrent, false, m_videoLimit);
         return;
     }
     if (!err.isEmpty() && viaYtDlp && videoWay() == 0 && !m_videoTriedOther) {
         appendLog(QStringLiteral("Video: yt-dlp ohne Stream (%1), versuche Piped").arg(err));
         m_videoTriedOther = true;
-        m_piped.stream(m_videoCurrent.id);
+        m_piped.stream(m_videoCurrent.id, m_videoLimit > 0 ? m_videoLimit : 720);
         return;
     }
+    m_videoAsk.invalidate();
+    m_videoSwitching = false;
     if (!err.isEmpty()) {
         appendLog(QStringLiteral("Video: kein Stream (%1)").arg(err));
         m_screen.showNotification(QStringLiteral("Video"), QStringLiteral("Video lässt sich nicht abspielen"), err, QStringLiteral("none"));
@@ -4540,8 +4644,14 @@ void Controller::onVideoStream(const VideoStream &st, const QString &err, bool v
     }
     appendLog(QStringLiteral("Video: Stream %1%2").arg(st.quality, st.hls ? QStringLiteral(" (HLS)") : QString()));
     if (m_mpris.playing()) m_mpris.pause(); // the music stops while the video runs
+    const bool byHand = m_video.active() && !m_video.playing() && !m_videoHeld; // paused by hand: stays so
+    const qint64 from = m_videoPos;
     m_video.play(st.url, st.title.isEmpty() ? m_videoCurrent.title : st.title, st.audioUrl, st.headers);
-    if (!standing()) m_video.pause(); // starts when standing (tap ▶)
+    if (from > 2000) m_video.startAt(from);
+    m_videoHeight = st.height;
+    m_videoStalls.clear();
+    m_videoWaited = m_videoStallMs = 0;
+    if (byHand || !standing()) m_video.pause(); // starts when standing (tap ▶)
     m_videoHeld = false;
     m_videoCarBreak = false; // chosen by hand after the car took the sound
     m_videoHoldWhy.clear();  // a call or announcement is on already: wait for its end

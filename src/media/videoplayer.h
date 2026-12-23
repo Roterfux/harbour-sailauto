@@ -32,6 +32,7 @@ public:
     // audioUrl: separate sound track (then two sources, as FinTube); headers: for both requests
     void play(const QString &url, const QString &title, const QString &audioUrl = QString(),
               const QList<QPair<QByteArray, QByteArray>> &headers = {});
+    void startAt(qint64 ms) { m_startMs = ms; } // right after play(): begin there
     void setScreen(const QSize &screen) { if (screen.width() >= 320 && screen.height() >= 180) m_screen = screen; }
     // true: the picture covers the whole screen (edges cut off), false: all of it with black bars
     void setFill(bool on);
@@ -52,6 +53,12 @@ public:
     bool active() const { return m_pipe != nullptr; }
     bool playing() const { return m_playing; }
     bool buffering() const { return m_buffering; }
+    int bufferPercent() const // of the emptier one of picture and sound
+    {
+        int least = 100;
+        for (int p : m_filled) least = qMin(least, p);
+        return least;
+    }
     qint64 positionMs() const;
     qint64 durationMs() const { return m_durationMs; }
     QString title() const { return m_title; }
@@ -89,6 +96,7 @@ private:
     mutable QMutex m_lock;
     QImage m_frame;
     std::atomic<quint64> m_serial{0};
+    qint64 m_startMs = 0;      // still to jump to, once the video is loaded
     quint64 m_firstSerial = 0; // counter at the start of this video
     std::atomic<int> m_lagMs{0}, m_worstLagMs{0};
 };

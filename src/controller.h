@@ -414,6 +414,20 @@ private:
     bool m_videoHeld = false, m_videoTraffic = false, m_videoCarBreak = false;
     QString m_videoHoldWhy;          // why the video has to wait right now ("" = it may play)
     bool m_videoTriedSingle = false; // this video: after a playback error once more as one 360p stream
+    QElapsedTimer m_videoAsk; // runs while the address of a video is looked up
+    // Too slow for this size: a smaller one is fetched while the old one still runs
+    void askVideoStream();
+    void watchVideoStall();
+    bool videoWaits() const;
+    bool videoSmaller(const QString &why);
+    bool m_videoSwitching = false, m_videoSmallest = false, m_videoStallCounted = false;
+    int m_videoHeight = 0, m_videoWant = 0; // lines: running now, asked for
+    int m_videoLimit = 0;                   // for the next videos too, for 10 minutes
+    QElapsedTimer m_videoLimitClock, m_videoStall;
+    QElapsedTimer m_videoMoved;             // since the last new picture
+    QVector<qint64> m_videoStalls;          // times of the last interruptions
+    qint64 m_videoWaited = 0, m_videoStallMs = 0; // waiting in all (fades while it runs), this time
+    qint64 m_videoPos = 0;                  // where it was, to go on there
     bool m_videoTriedOther = false, m_videoListTriedPiped = false; // this video/list: the other way (Piped / yt-dlp) was tried
     QString m_videoLastSearch, m_videoLastPlaylist; // repeated with yt-dlp if Piped fails
     void onVideoList(const QVector<VideoItem> &items, const QString &err, bool viaYtDlp);

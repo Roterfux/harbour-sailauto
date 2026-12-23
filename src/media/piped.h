@@ -30,6 +30,7 @@ struct VideoStream {
     QString id, title, uploader, url, quality;
     QString audioUrl;                 // separate sound track (yt-dlp: video-only + audio-only, as FinTube)
     QList<QPair<QByteArray, QByteArray>> headers; // HTTP headers the stream wants (yt-dlp's User-Agent …)
+    int height = 0;                   // lines of the picture, 0 = not known
     bool hls = false;
     int seconds = 0;
 };
@@ -43,7 +44,7 @@ public:
     void search(const QString &text);
     void searchPlaylists(const QString &text);
     void playlist(const QString &playlistId); // -> listReady with its videos
-    void stream(const QString &videoId);
+    void stream(const QString &videoId, int maxHeight = 720); // smaller: for a slow network
     QImage thumbnail(const QString &url); // null until loaded (-> thumbnailReady)
     QString instance() const;
 

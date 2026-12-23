@@ -166,9 +166,9 @@ void PipedClient::playlist(const QString &playlistId)
     });
 }
 
-void PipedClient::stream(const QString &videoId)
+void PipedClient::stream(const QString &videoId, int maxHeight)
 {
-    get(QStringLiteral("/streams/") + videoId, 0, [this, videoId](const QByteArray &b, const QString &err) {
+    get(QStringLiteral("/streams/") + videoId, 0, [this, videoId, maxHeight](const QByteArray &b, const QString &err) {
         VideoStream s;
         s.id = videoId;
         if (!err.isEmpty()) {
@@ -179,7 +179,7 @@ void PipedClient::stream(const QString &videoId)
         s.title = o.value(QStringLiteral("title")).toString();
         s.uploader = o.value(QStringLiteral("uploader")).toString();
         s.seconds = o.value(QStringLiteral("duration")).toInt();
-        // Best: one file with picture and sound (MP4, up to 720p: the car shows 800x480 anyway)
+        // Best: one file with picture and sound (MP4, normally up to 720p: the car shows 800x480 anyway)
         int bestH = -1;
         for (const QJsonValue &v : o.value(QStringLiteral("videoStreams")).toArray()) {
             const QJsonObject st = v.toObject();
@@ -188,9 +188,9 @@ void PipedClient::stream(const QString &videoId)
             const QString fmt = st.value(QStringLiteral("format")).toString();
             if (!mime.contains(QStringLiteral("mp4")) && fmt != QLatin1String("MPEG_4") && fmt != QLatin1String("MP4")) continue;
             const int h = st.value(QStringLiteral("height")).toInt(st.value(QStringLiteral("quality")).toString().toInt());
-            if (h > 720) continue;
+            if (h > maxHeight) continue;
             if (h > bestH) {
-                bestH = h;
+                bestH = s.height = h;
                 s.url = st.value(QStringLiteral("url")).toString();
                 s.quality = st.value(QStringLiteral("quality")).toString();
             }

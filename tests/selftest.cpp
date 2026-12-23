@@ -18,6 +18,7 @@
 #include "media/radioart.h"
 #include "media/radionow.h"
 #include "media/videoplayer.h"
+#include "media/ytdlp.h"
 #include "nav/fuelprices.h"
 #include "nav/geosearch.h"
 #include "nav/navigator.h"
@@ -807,6 +808,40 @@ void videoPlayer()
         wait([&] { return q.positionMs() > at + 200; }, 4000);
         check(after ? "Video: Pause mittendrin" : "Video: Pause beim Laden", later == at && q.positionMs() > at + 200,
               QString("%1 -> %2 ms, danach %3").arg(at).arg(later).arg(q.positionMs()));
+    }
+    { // the smaller picture goes on where the big one was
+        VideoPlayer q;
+        bool over = false;
+        QObject::connect(&q, &VideoPlayer::finished, [&] { over = true; });
+        QElapsedTimer t;
+        t.start();
+        q.play(QStringLiteral("file://" SAILAUTO_TESTS "/bild.mp4"), "Test", "file://" + wav.fileName());
+        q.startAt(2000);
+        const qint64 first = q.positionMs();
+        wait([&] { return over; }, 6000);
+        check("Video: Start mittendrin", first == 2000 && over && t.elapsed() < 2600, QString("fertig nach %1 ms (ganz: 3000)").arg(t.elapsed()));
+    }
+    { // yt-dlp is asked for the size, and says which it found
+        QTemporaryDir dir;
+        QFile f(dir.path() + "/yt-dlp");
+        f.open(QIODevice::WriteOnly);
+        f.write("#!/bin/sh\nh=$(echo \"$*\" | sed 's/.*height<=\\([0-9]*\\).*/\\1/')\n"
+                "echo \"{\\\"url\\\":\\\"http://127.0.0.1/v\\\",\\\"height\\\":$h}\"\n");
+        f.close();
+        f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("SAILAUTO_YTDLP", f.fileName().toLocal8Bit());
+        QStringList got;
+        YtDlp y;
+        QObject::connect(&y, &YtDlp::streamReady, [&](const VideoStream &s, const QString &e) { got << (e.isEmpty() ? QString::number(s.height) : e); });
+        VideoItem item;
+        item.id = "abcdefghijk";
+        for (const int limit : {0, 360, 144}) {
+            const int n = got.size();
+            y.stream(item, false, limit);
+            wait([&] { return got.size() > n; }, 5000);
+        }
+        qunsetenv("SAILAUTO_YTDLP");
+        check("Video: kleinere Auflösung", got == QStringList({"480", "360", "144"}), got.join(", "));
     }
     check("Video: Bild bleibt beim Ton", ended && v.frameSerial() > 15 && worst < 200,
           QString("%1 Bilder, höchstens %2 ms zurück").arg(v.frameSerial()).arg(worst));

@@ -4339,6 +4339,29 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
         return;
     }
 
+    // Turning dots with a line below; ten steps a second, so waiting costs little encoding
+    auto waiting = [&](const QRect &r, const QString &text, int percent, const QColor &fg) {
+        const double rad = bar * 0.55, dot = bar * 0.09;
+        const int textH = bar * 3 / 5;
+        const QPointF mid(r.center().x(), r.center().y() - textH / 2.0);
+        const int step = int(QDateTime::currentMSecsSinceEpoch() / 100 % 12);
+        p.setPen(Qt::NoPen);
+        for (int k = 0; k < 12; ++k) {
+            QColor col = fg;
+            col.setAlpha(255 - ((step - k + 12) % 12) * 19);
+            p.setBrush(col);
+            const double a = k * M_PI / 6;
+            p.drawEllipse(QPointF(mid.x() + rad * std::sin(a), mid.y() - rad * std::cos(a)), dot, dot);
+        }
+        p.setPen(fg);
+        if (percent >= 0) {
+            font(bar * 3 / 10, true);
+            p.drawText(QRectF(mid.x() - rad, mid.y() - rad, rad * 2, rad * 2), Qt::AlignCenter, QStringLiteral("%1%").arg(percent));
+        }
+        font(bar * 2 / 5, true);
+        drawFit(p, QRect(r.left() + pad, int(mid.y() + rad + dot) + 6, r.width() - 2 * pad, textH), Qt::AlignCenter, text);
+    };
+
     if (m_videoView == 1) {
         // Player: the picture as large as possible, controls after a touch / while paused
         p.fillRect(body, Qt::black);
@@ -4355,19 +4378,19 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
             p.setClipRect(body, Qt::IntersectClip);
             p.drawImage(vr, m_videoFrame);
             p.restore();
-        } else {
-            font(bar * 2 / 5, true);
-            p.setPen(QColor(200, 200, 200));
-            p.drawText(body, Qt::AlignCenter, QStringLiteral("Lädt …"));
         }
         if (!m_videoState.hold.isEmpty() && m_parked) {
             font(bar * 2 / 5, true);
             p.setPen(QColor(255, 255, 255));
             p.drawText(body.adjusted(0, 0, 0, -bar * 2), Qt::AlignCenter, QStringLiteral("Pause: ") + m_videoState.hold);
-        } else if (m_videoState.buffering && m_parked) {
-            font(bar * 2 / 5, true);
-            p.setPen(QColor(255, 255, 255));
-            p.drawText(body.adjusted(0, 0, 0, -bar * 2), Qt::AlignCenter, QStringLiteral("Puffert …"));
+        } else if (m_parked && (!m_videoState.wait.isEmpty() || m_videoFrame.isNull())) {
+            const QRect r = body.adjusted(0, bar * 3 / 4, 0, -bar * 3 / 2); // between the two bands
+            if (!m_videoFrame.isNull()) { // readable on any picture
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(0, 0, 0, 150));
+                p.drawRoundedRect(QRect(r.center().x() - bar * 5 / 2, r.center().y() - bar * 5 / 4, bar * 5, bar * 5 / 2), 16, 16);
+            }
+            waiting(r, m_videoState.wait.isEmpty() ? QStringLiteral("Lädt …") : m_videoState.wait, m_videoState.waitPercent, Qt::white);
         }
         const bool controls = m_videoPick || !m_videoState.playing || !m_parked || handAtVideo() || (m_videoTouch.isValid() && m_videoTouch.elapsed() < 4000);
         if (!controls) return;
@@ -4487,11 +4510,15 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
     }
     const int listTop = body.top() + headH + pad / 2 + (m_videoState.active ? bar * 3 / 5 + pad / 2 : 0);
     const QRect area(body.left(), listTop, body.width(), body.bottom() - listTop);
-    if (m_videoLoading || m_videoItems.isEmpty()) {
+    if (m_videoLoading) {
+        waiting(area, QStringLiteral("Lädt …"), -1, c.dim);
+        return;
+    }
+    if (m_videoItems.isEmpty()) {
         font(bar * 2 / 5, true);
         p.setPen(c.dim);
         p.drawText(area.adjusted(pad, 0, -pad, 0), Qt::AlignCenter | Qt::TextWordWrap,
-                   m_videoLoading ? QStringLiteral("Lädt …") : (m_videoNote.isEmpty() ? QStringLiteral("Nichts gefunden") : m_videoNote));
+                   m_videoNote.isEmpty() ? QStringLiteral("Nichts gefunden") : m_videoNote);
         return;
     }
     const int per = 3;

@@ -22,7 +22,7 @@ public:
     bool available() { return !program().isEmpty(); }
     // -> streamReady; single: one file with picture and sound (360p), when the split streams fail
     void setMaxHeight(int h) { m_maxHeight = qMax(480, h); } // lines of the car screen
-    void stream(const VideoItem &v, bool single = false);
+    void stream(const VideoItem &v, bool single = false, int limit = 0); // limit: at most so many lines (slow network)
     void search(const QString &text);    // -> listReady
     void playlist(const QString &id);    // -> listReady
 

@@ -87,7 +87,7 @@ QString YtDlp::lastError(const QByteArray &err)
     return lines.isEmpty() ? QStringLiteral("yt-dlp ohne Antwort") : lines.last().left(140);
 }
 
-void YtDlp::stream(const VideoItem &v, bool single)
+void YtDlp::stream(const VideoItem &v, bool single, int limit)
 {
     VideoStream s;
     s.id = v.id;
@@ -106,7 +106,7 @@ void YtDlp::stream(const VideoItem &v, bool single)
     QString fmt = single ? QStringLiteral("18/b[height<=480][vcodec!=none][acodec!=none]/b")
                                : QStringLiteral("bv*[height<=480][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=480][vcodec^=avc1]+ba"
                                                 "/bv*[height<=480][vcodec^=vp9]+ba/b[height<=480][vcodec!=none][acodec!=none]/18/b");
-    fmt.replace(QStringLiteral("<=480"), QStringLiteral("<=%1").arg(m_maxHeight));
+    fmt.replace(QStringLiteral("<=480"), QStringLiteral("<=%1").arg(limit > 0 ? qMin(limit, m_maxHeight) : m_maxHeight));
     const QStringList args = {QStringLiteral("-J"), QStringLiteral("--no-playlist"), QStringLiteral("--no-warnings"),
                               QStringLiteral("-f"), fmt, QStringLiteral("https://www.youtube.com/watch?v=") + v.id};
     QProcess *p = start(args, 60000);
@@ -141,6 +141,7 @@ void YtDlp::stream(const VideoItem &v, bool single)
                 if (video) {
                     s.url = f.value(QStringLiteral("url")).toString();
                     s.headers = headersOf(f);
+                    s.height = f.value(QStringLiteral("height")).toInt();
                     s.quality = QStringLiteral("yt-dlp, %1 + Ton getrennt").arg(describe(f));
                 } else {
                     s.audioUrl = f.value(QStringLiteral("url")).toString();
@@ -149,6 +150,7 @@ void YtDlp::stream(const VideoItem &v, bool single)
         } else {
             s.url = o.value(QStringLiteral("url")).toString();
             s.headers = headersOf(o);
+            s.height = o.value(QStringLiteral("height")).toInt();
             s.quality = QStringLiteral("yt-dlp, %1").arg(describe(o));
         }
         if (!s.url.startsWith(QStringLiteral("http")) || (parts.size() == 2 && !s.audioUrl.startsWith(QStringLiteral("http")))) {
