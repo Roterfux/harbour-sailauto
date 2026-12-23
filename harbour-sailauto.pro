@@ -189,6 +189,8 @@ DISTFILES += \
 selftest {
     TARGET = sailauto-selftest
     SOURCES -= src/main.cpp
-    SOURCES += tests/selftest.cpp
+    SOURCES += tests/selftest.cpp tests/fakecodec.cpp
+    PKGCONFIG += gstreamer-video-1.0
+    DEFINES += SAILAUTO_TESTS=\\\"$$PWD/tests\\\"
     INCLUDEPATH += $$PWD/src
 }

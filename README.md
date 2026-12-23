@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.88.1 – YouTube: Bild bricht nicht mehr beim Start ab**:
+- Videos mit getrenntem Bild und Ton (der normale Weg über yt-dlp) endeten sofort mit „Internal data stream error“.
+  - Ursache: Der Video-Chip des Telefons gab seine Bilder im Grafikspeicher aus, den SailAuto nicht lesen kann. Jetzt verlangt SailAuto lesbare Bilder.
+- Bricht ein Video ab, steht im Protokoll jetzt der genaue Grund (ohne Adressen).
+- Der Test vor jedem Build spielt ein Video auf beiden Wegen ab, mit einem Nachbau dieses Decoders.
+
 **0.88.0 – Andere Apps halten SailAuto nicht mehr an** (Schritt 2 aus `docs/STABILITAET.md`):
 - Musik-Player, Anrufe, Pure Maps, Telefonstatus, SMS und OBD über Bluetooth werden im Hintergrund gefragt. Friert eine App ein, laufen Bild, Touch und die Verbindung zum Auto weiter. Vorher stand SailAuto dann bis zu 2 s.
 - Antwortet ein Player nicht, zeigt SailAuto weiter das letzte Lied und fragt nach 10 s wieder.

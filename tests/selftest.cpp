@@ -17,6 +17,7 @@
 #include "media/piped.h"
 #include "media/radioart.h"
 #include "media/radionow.h"
+#include "media/videoplayer.h"
 #include "nav/fuelprices.h"
 #include "nav/geosearch.h"
 #include "nav/navigator.h"
@@ -57,6 +58,9 @@
 #include <csignal>
 #include <cstdio>
 #include <functional>
+
+void registerFakeCodec(); // tests/fakecodec.cpp
+bool fakeCodecUsedGraphicsMemory();
 
 struct PlaylistRow { QDBusObjectPath id; QString name, icon; }; // D-Bus (oss)
 Q_DECLARE_METATYPE(PlaylistRow)
@@ -742,6 +746,42 @@ int live()
 
 } // namespace
 
+// Pictures must arrive on both ways: one address (playbin) and picture + sound apart (yt-dlp)
+void videoPlayer()
+{
+    registerFakeCodec();
+    QTemporaryFile wav; // three seconds of silence, 8 kHz
+    wav.open();
+    {
+        QDataStream d(&wav);
+        d.setByteOrder(QDataStream::LittleEndian);
+        const quint32 size = 3 * 8000 * 2;
+        d.writeRawData("RIFF", 4); d << quint32(36 + size); d.writeRawData("WAVEfmt ", 8);
+        d << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16000) << quint16(2) << quint16(16);
+        d.writeRawData("data", 4); d << size;
+        wav.write(QByteArray(int(size), 0));
+        wav.flush();
+    }
+    for (const bool apart : {false, true}) {
+        VideoPlayer v;
+        QStringList lines;
+        QString error;
+        bool ended = false;
+        QObject::connect(&v, &VideoPlayer::log, [&](const QString &l) { lines << l; });
+        QObject::connect(&v, &VideoPlayer::error, [&](const QString &e) { error = e; });
+        QObject::connect(&v, &VideoPlayer::finished, [&] { ended = true; });
+        v.play(QStringLiteral("file://" SAILAUTO_TESTS "/bild.mp4"), "Test", apart ? "file://" + wav.fileName() : QString());
+        wait([&] { return v.frameSerial() > 20 || !error.isEmpty(); }, 8000);
+        const QImage f = v.frame();
+        const quint64 n = v.frameSerial();
+        const bool seen = !f.isNull() && qGreen(f.pixel(320, 180)) > 20;
+        wait([&] { return ended || !error.isEmpty(); }, 8000);
+        check(apart ? "Video: Bild und Ton getrennt" : "Video: eine Adresse", seen && n > 20 && ended && error.isEmpty(),
+              QString("%1 Bilder, %2%3").arg(n).arg(fakeCodecUsedGraphicsMemory() ? "Grafikspeicher" : "normaler Speicher", error.isEmpty() ? "" : ", " + error));
+        if (!error.isEmpty()) std::printf("      %s\n", qPrintable(lines.join("\n      ")));
+    }
+}
+
 int main(int argc, char **argv)
 {
     QTemporaryDir home; // no real settings, caches or trips
@@ -751,6 +791,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setOrganizationName("selftest");
     app.setApplicationName("selftest");
+    if (argc > 1 && QString(argv[1]) == "--video") { videoPlayer(); return failed; } // only this one
     if (argc > 1 && QString(argv[1]) == "--live") return live() ? 1 : 0;
     if (argc > 2 && QString(argv[1]) == "--peers") return playPeers(QString(argv[2]) == "stumm");
     if (argc > 3 && QString(argv[1]) == "--ask") return askPeers(argv[2], argv[3]);
@@ -778,6 +819,7 @@ int main(int argc, char **argv)
     const QString stats = Services::takeStats();
     check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);
     appSelfTest();
+    videoPlayer();
     std::printf("Selbsttest: %d OK, %d FEHLER\n", passed, failed);
     return failed ? 1 : 0;
 }

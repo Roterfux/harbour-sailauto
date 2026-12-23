@@ -43,6 +43,21 @@ static void padAdded(GstElement *decoder, GstPad *pad, gpointer self)
     static_cast<VideoPlayer *>(self)->onPadAdded(decoder, pad);
 }
 
+// The decoder asks what its neighbour can read before anything is connected to it. Without an
+// answer the phone's droidvdec hands out graphics memory, which nobody here can read
+// ("not-negotiated", picture source breaks off at once). So the picture bin answers, as playbin does.
+static gboolean autoplugQuery(GstElement *, GstPad *, GstElement *el, GstQuery *query, gpointer pictureBin)
+{
+    if (GST_QUERY_TYPE(query) != GST_QUERY_CAPS) return FALSE;
+    GstElementFactory *f = gst_element_get_factory(el);
+    if (!f || !gst_element_factory_list_is_type(f, GST_ELEMENT_FACTORY_TYPE_DECODER | GST_ELEMENT_FACTORY_TYPE_MEDIA_VIDEO)) return FALSE;
+    GstPad *sink = gst_element_get_static_pad(static_cast<GstElement *>(pictureBin), "sink");
+    if (!sink) return FALSE;
+    const gboolean answered = gst_pad_query(sink, query);
+    gst_object_unref(sink);
+    return answered;
+}
+
 // The HTTP source gets the headers the stream address was made for
 // (googlevideo answers 403 to another User-Agent).
 void VideoPlayer::onSourceSetup(GstElement *source)
@@ -120,6 +135,7 @@ void VideoPlayer::play(const QString &url, const QString &title, const QString &
         if (m_pipe && vbin && m_abin && m_vdec && adec) {
             m_vbin = vbin;
             gst_bin_add_many(GST_BIN(m_pipe), m_vdec, adec, vbin, m_abin, nullptr);
+            g_signal_connect(m_vdec, "autoplug-query", G_CALLBACK(autoplugQuery), vbin);
             for (GstElement *d : {m_vdec, adec}) {
                 g_object_set(d, "uri", (d == m_vdec ? url : audioUrl).toUtf8().constData(), "use-buffering", TRUE, nullptr);
                 g_signal_connect(d, "pad-added", G_CALLBACK(padAdded), this);
@@ -258,9 +274,15 @@ void VideoPlayer::pollBus()
             return;
         case GST_MESSAGE_ERROR: {
             GError *err = nullptr;
-            gst_message_parse_error(msg, &err, nullptr);
+            gchar *debug = nullptr;
+            gst_message_parse_error(msg, &err, &debug);
             const QString text = err ? QString::fromUtf8(err->message) : QStringLiteral("unbekannt");
             if (err) g_error_free(err);
+            // "reason not-negotiated", "error 0x… from android codec": last line only, never an address
+            QString why = QString::fromUtf8(debug).trimmed().section(QLatin1Char('\n'), -1).left(120);
+            g_free(debug);
+            if (why.contains(QStringLiteral("://")) || why.startsWith(QLatin1Char('/'))) why.clear();
+            const QString who = QString::fromUtf8(GST_MESSAGE_SRC_NAME(msg));
             // which part broke: picture or sound source (the element names, never the address)
             for (GstObject *o = GST_MESSAGE_SRC(msg); o; o = GST_OBJECT_PARENT(o)) {
                 const char *n = GST_OBJECT_NAME(o);
@@ -271,7 +293,7 @@ void VideoPlayer::pollBus()
             }
             gst_message_unref(msg);
             gst_object_unref(bus);
-            emit log(QStringLiteral("Video: Fehler (%1)").arg(text));
+            emit log(QStringLiteral("Video: Fehler (%1) in %2%3").arg(text, who, why.isEmpty() ? QString() : QStringLiteral(": ") + why));
             stop();
             emit error(text);
             return;
