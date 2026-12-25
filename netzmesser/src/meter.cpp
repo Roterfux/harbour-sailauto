@@ -109,6 +109,8 @@ Meter::Meter(const QDBusConnection &bus, QObject *parent) : QObject(parent), m_b
     m_problem = QStringLiteral("Warte auf die ersten Werte …");
     m_timer.setInterval(5000); // oFono asks the modem every 5 s, more often brings nothing
     connect(&m_timer, &QTimer::timeout, this, &Meter::poll);
+    connect(&m_speed, &SpeedTest::progressed, this, &Meter::speedChanged);
+    connect(&m_speed, &SpeedTest::finished, this, &Meter::speedDone);
     m_runs = QJsonDocument::fromJson(QSettings().value(QStringLiteral("runs")).toByteArray()).toVariant().toList();
 }
 
@@ -120,7 +122,7 @@ void Meter::setTiming(int intervalMs, int samplesPerRun)
 
 void Meter::setActive(bool on)
 {
-    if (on == active() || (!on && m_measuring)) return;
+    if (on == active() || (!on && (m_measuring || speedRunning()))) return;
     if (on) {
         m_timer.start();
         poll();
@@ -142,7 +144,7 @@ QStringList Meter::sims() const
 
 void Meter::setSim(int i)
 {
-    if (i == m_sim || i < 0 || i >= m_sims.size() || m_measuring) return;
+    if (i == m_sim || i < 0 || i >= m_sims.size() || m_measuring || speedRunning()) return;
     m_sim = i;
     m_history.clear();
     emit simsChanged();
@@ -328,7 +330,7 @@ QVariantList Meter::neighbours() const
 
 void Meter::startRun(const QString &name)
 {
-    if (m_measuring) return;
+    if (m_measuring || speedRunning()) return; // a download would spoil the answer times
     m_samples.clear();
     m_runName = name.trimmed();
     m_runStart = QDateTime::currentDateTime();
@@ -407,13 +409,68 @@ void Meter::endRun()
 
     putConnection(run);
 
+    m_measuring = false;
+    m_samples.clear();
+    addRun(run);
+    emit measuringChanged();
+}
+
+void Meter::addRun(const QVariantMap &run)
+{
     m_runs.prepend(run);
     while (m_runs.size() > kMaxRuns) m_runs.removeLast();
     saveRuns();
-    m_measuring = false;
-    m_samples.clear();
-    emit measuringChanged();
     emit runsChanged();
+}
+
+void Meter::startSpeed(const QString &name)
+{
+    if (m_measuring || speedRunning()) return;
+    m_speedName = name.trimmed();
+    m_speedVia = m_link.via;
+    m_speedProblem.clear();
+    m_speed.start(qint64(speedLimitMb()) * 1000 * 1000);
+    setActive(true);
+}
+
+void Meter::cancelSpeed()
+{
+    m_speed.cancel();
+    emit speedChanged();
+}
+
+void Meter::speedDone(const QString &problem)
+{
+    m_speedProblem = problem;
+    if (problem.isEmpty()) {
+        const double mbit = m_speed.mbit();
+        const int level = mbit >= 50 ? 4 : mbit >= 16 ? 3 : mbit >= 5 ? 2 : mbit >= 1 ? 1 : 0;
+        static const char *const kTexts[] = {"Sehr langsam: reicht nur für Nachrichten.", "Langsam: reicht für Musik und Karten.",
+                                             "Mittel: reicht für ein HD-Video.", "Schnell: reicht für mehrere HD-Videos.", "Sehr schnell."};
+        QVariantMap run;
+        run.insert(QStringLiteral("name"), m_speedName.isEmpty() ? QStringLiteral("Tempo") : m_speedName);
+        run.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("dd.MM.yyyy HH:mm")));
+        run.insert(QStringLiteral("mbit"), qRound(mbit * 10) / 10.0);
+        run.insert(QStringLiteral("megabytes"), qRound(m_speed.bytes() / 100000.0) / 10.0);
+        run.insert(QStringLiteral("via"), Link::viaText(m_speedVia));
+        if (m_link.via != m_speedVia) run.insert(QStringLiteral("viaChanged"), true);
+        run.insert(QStringLiteral("strength"), level);
+        run.insert(QStringLiteral("verdict"), QString::fromUtf8(kTexts[level]));
+        // The signal it was measured with, of the way it took
+        if (m_speedVia == QLatin1String("wifi")) {
+            if (m_link.wifiDbm != Signal::kNone) {
+                run.insert(QStringLiteral("wifiDbm"), m_link.wifiDbm);
+                run.insert(QStringLiteral("wifiText"), Signal::levelText(Link::wifiLevel(m_link.wifiDbm)));
+                run.insert(QStringLiteral("wifiBand"), Link::wifiBand(m_link.wifiMhz));
+            }
+        } else {
+            const QVariantMap n = now();
+            for (const char *k : {"tech", "band", "dbm"})
+                if (n.contains(QLatin1String(k))) run.insert(QLatin1String(k), n.value(QLatin1String(k)));
+        }
+        addRun(run);
+    }
+    emit speedChanged();
 }
 
 // The way to the internet and how well it worked. Only for the way used most: Wi-Fi and mobile
@@ -491,22 +548,29 @@ QString Meter::report() const
     QStringList out;
     for (const QVariant &v : m_runs) {
         const QVariantMap r = v.toMap();
-        const auto text = [&r](const char *k) { return r.value(QLatin1String(k)).toString(); };
+        const auto text = [&r](const char *k) {
+            const QVariant v = r.value(QLatin1String(k));
+            // Qt 5.6 writes 30.1 as 30.100000000000001
+            return v.type() == QVariant::Double ? QString::number(v.toDouble(), 'g', 6) : v.toString();
+        };
         const auto has = [&r](const char *k) { return r.contains(QLatin1String(k)); };
         QStringList l;
-        l << text("tech") + (text("band").isEmpty() ? QString() : QLatin1Char(' ') + text("band"));
-        if (has("dbm")) l << text("dbm") + QStringLiteral(" dBm (") + text("min") + QStringLiteral(" bis ") + text("max") + QLatin1Char(')');
+        if (has("mbit")) l << QStringLiteral("Download ") + text("mbit") + QStringLiteral(" Mbit/s (") + text("megabytes") + QStringLiteral(" MB)");
+        if (has("tech")) l << text("tech") + (text("band").isEmpty() ? QString() : QLatin1Char(' ') + text("band"));
+        if (has("dbm") && !has("min")) l << text("dbm") + QStringLiteral(" dBm");
+        if (has("min")) l << text("dbm") + QStringLiteral(" dBm (") + text("min") + QStringLiteral(" bis ") + text("max") + QLatin1Char(')');
         if (has("rsrq")) l << QStringLiteral("RSRQ ") + text("rsrq") + QStringLiteral(" dB");
         if (has("snr")) l << QStringLiteral("SNR ") + text("snr") + QStringLiteral(" dB");
         if (has("percent")) l << QStringLiteral("Sailfish-Anzeige ") + text("percent") + QStringLiteral(" %");
         if (has("shares")) l << text("shares");
-        l << QStringLiteral("Zellwechsel ") + text("changes") << QStringLiteral("ohne Netz ") + text("gaps") + QLatin1Char('/') + text("samples");
+        if (has("samples")) l << QStringLiteral("Zellwechsel ") + text("changes") << QStringLiteral("ohne Netz ") + text("gaps") + QLatin1Char('/') + text("samples");
         if (!text("preference").isEmpty()) l << QStringLiteral("Netzmodus ") + text("preference");
         if (has("wifiDbm")) l << QStringLiteral("WLAN ") + text("wifiDbm") + QStringLiteral(" dBm ") + text("wifiBand");
         if (has("via")) {
             QString way = text("via").isEmpty() ? QStringLiteral("kein Internet") : QStringLiteral("Internet über ") + text("via");
             if (has("ping")) way += QStringLiteral(": Antwortzeit ") + text("ping") + QStringLiteral(" ms (max. ") + text("pingMax") + QLatin1Char(')');
-            l << way << QStringLiteral("fehlgeschlagen ") + text("lost") + QLatin1Char('/') + text("tried");
+            l << way;
+            if (has("tried")) l << QStringLiteral("fehlgeschlagen ") + text("lost") + QLatin1Char('/') + text("tried");
             if (has("viaChanged")) l << QStringLiteral("Weg gewechselt");
         }
         out << text("time") + QLatin1Char(' ') + text("name") + QStringLiteral(": ") + l.join(QStringLiteral(", "));

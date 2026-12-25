@@ -4,8 +4,8 @@ QT += dbus network
 QMAKE_CXXFLAGS += -Wno-deprecated-declarations
 CONFIG += c++14
 
-HEADERS += src/signalwerte.h src/verbindung.h src/meter.h
-SOURCES += src/signalwerte.cpp src/verbindung.cpp src/meter.cpp
+HEADERS += src/signalwerte.h src/verbindung.h src/tempo.h src/meter.h
+SOURCES += src/signalwerte.cpp src/verbindung.cpp src/tempo.cpp src/meter.cpp
 
 selftest {
     # Desktop test against a fake oFono: qmake CONFIG+=selftest && make && dbus-run-session ./netzmesser-selftest

@@ -1,5 +1,5 @@
 Name:       harbour-netzmesser
-Version:    0.2.0
+Version:    0.3.0
 Release:    1
 Summary:    Measures mobile and Wi-Fi reception and tests the connection
 License:    GPLv3

@@ -16,7 +16,7 @@ ApplicationWindow {
     function number(v, decimals) { return Number(v).toLocaleString(Qt.locale(), "f", decimals) }
 
     // Asks the modem only while somebody looks (a running measurement goes on)
-    readonly property bool wanted: Qt.application.active || coverVisible || meter.measuring
+    readonly property bool wanted: Qt.application.active || coverVisible || meter.measuring || meter.speedRunning
     onWantedChanged: meter.active = wanted
     Component.onCompleted: meter.active = true
 }

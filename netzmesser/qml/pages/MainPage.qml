@@ -8,10 +8,11 @@ Page {
     allowedOrientations: Orientation.All
     readonly property var now: meter.now
     readonly property var link: meter.link
+    readonly property bool busy: meter.measuring || meter.speedRunning
     readonly property bool online: now.network === true
 
     // The phone would sleep in the middle of a measurement
-    DisplayBlanking { preventBlanking: meter.measuring }
+    DisplayBlanking { preventBlanking: page.busy }
 
     SilicaFlickable {
         anchors.fill: parent
@@ -41,7 +42,7 @@ Page {
 
             ComboBox {
                 visible: meter.sims.length > 1
-                enabled: !meter.measuring
+                enabled: !page.busy
                 label: qsTr("Karte")
                 currentIndex: meter.sim
                 menu: ContextMenu {
@@ -138,7 +139,7 @@ Page {
             TextField {
                 id: nameField
                 width: parent.width
-                enabled: !meter.measuring
+                enabled: !page.busy
                 label: qsTr("Name der Messung")
                 placeholderText: qsTr("z. B. Küche, 4G")
                 EnterKey.iconSource: "image://theme/icon-m-enter-close"
@@ -152,6 +153,7 @@ Page {
             }
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
+                enabled: !meter.speedRunning
                 text: meter.measuring ? qsTr("Abbrechen") : qsTr("Messung starten")
                 onClicked: {
                     nameField.focus = false
@@ -159,11 +161,55 @@ Page {
                 }
             }
 
+            SectionHeader { text: qsTr("Download-Tempo") }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryHighlightColor
+                text: qsTr("Dauert höchstens 10 Sekunden und verbraucht bis zu %1 MB").arg(meter.speedLimitMb)
+                    + (link.via === "wifi" ? qsTr(" über WLAN.")
+                       : link.via === "cellular" ? qsTr(" vom mobilen Datenvolumen.") + (now.roaming ? qsTr(" Achtung: Roaming!") : "")
+                       : ".")
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                visible: meter.speedRunning
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: Theme.fontSizeHuge
+                color: Theme.highlightColor
+                text: app.number(meter.speedMbit, 1) + " Mbit/s"
+            }
+            ProgressBar {
+                width: parent.width
+                visible: meter.speedRunning
+                value: meter.speedProgress
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                visible: meter.speedProblem.length > 0 && !meter.speedRunning
+                wrapMode: Text.Wrap
+                color: app.levelColor(0)
+                text: meter.speedProblem
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                enabled: !meter.measuring
+                text: meter.speedRunning ? qsTr("Abbrechen") : qsTr("Tempo messen")
+                onClicked: {
+                    nameField.focus = false
+                    if (meter.speedRunning) meter.cancelSpeed(); else meter.startSpeed(nameField.text)
+                }
+            }
+
             Column {
                 id: last
                 readonly property var run: meter.runs.length > 0 ? meter.runs[0] : ({})
                 width: parent.width
-                visible: meter.runs.length > 0 && !meter.measuring
+                visible: meter.runs.length > 0 && !page.busy
                 SectionHeader { text: qsTr("Letzte Messung") }
                 RunItem { run: last.run; onClicked: pageStack.push(Qt.resolvedUrl("RunsPage.qml")) }
             }

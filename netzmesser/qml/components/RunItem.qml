@@ -11,7 +11,8 @@ ListItem {
         anchors { right: parent.right; rightMargin: Theme.horizontalPageMargin; top: texts.top }
         font.pixelSize: Theme.fontSizeLarge
         color: app.levelColor(item.run.strength)
-        text: item.run.dbm !== undefined ? app.number(item.run.dbm, 0) + " dBm" : qsTr("kein Netz")
+        text: item.run.mbit !== undefined ? app.number(item.run.mbit, 1) + " Mbit/s"
+            : item.run.dbm !== undefined ? app.number(item.run.dbm, 0) + " dBm" : qsTr("kein Netz")
     }
     Column {
         id: texts
@@ -31,6 +32,8 @@ ListItem {
             text: {
                 var r = item.run, l = [r.time]
                 if (r.tech) l.push(r.tech + (r.band ? " " + r.band : ""))
+                if (r.mbit !== undefined) l.push(qsTr("Download, %1 MB").arg(app.number(r.megabytes, 1)))
+                if (r.mbit !== undefined && r.dbm !== undefined) l.push(r.dbm + " dBm")
                 if (r.min !== undefined) l.push(r.min + qsTr(" bis ") + r.max + " dBm")
                 if (r.snr !== undefined) l.push("SNR " + app.number(r.snr, 1) + " dB")
                 if (r.percent !== undefined) l.push("Sailfish " + app.number(r.percent, 0) + " %")

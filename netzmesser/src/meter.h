@@ -1,6 +1,7 @@
 #pragma once
 
 #include "signalwerte.h"
+#include "tempo.h"
 #include "verbindung.h"
 
 #include <QDBusConnection>
@@ -28,6 +29,11 @@ class Meter : public QObject
     Q_PROPERTY(QVariantMap link READ link NOTIFY changed)        // Wi-Fi and the way to the internet
     Q_PROPERTY(bool measuring READ measuring NOTIFY measuringChanged)
     Q_PROPERTY(double progress READ progress NOTIFY measuringChanged)
+    Q_PROPERTY(bool speedRunning READ speedRunning NOTIFY speedChanged)
+    Q_PROPERTY(double speedMbit READ speedMbit NOTIFY speedChanged)
+    Q_PROPERTY(double speedProgress READ speedProgress NOTIFY speedChanged)
+    Q_PROPERTY(QString speedProblem READ speedProblem NOTIFY speedChanged)
+    Q_PROPERTY(int speedLimitMb READ speedLimitMb NOTIFY changed) // most data one speed test uses
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)   // newest first
 public:
     explicit Meter(const QDBusConnection &bus, QObject *parent = nullptr);
@@ -44,10 +50,18 @@ public:
     QVariantMap link() const { return m_link.toMap(); }
     bool measuring() const { return m_measuring; }
     double progress() const { return m_wanted ? double(m_samples.size()) / m_wanted : 0; }
+    bool speedRunning() const { return m_speed.running(); }
+    double speedMbit() const { return m_speed.mbit(); }
+    double speedProgress() const { return m_speed.progress(); }
+    QString speedProblem() const { return m_speedProblem; }
+    int speedLimitMb() const { return m_link.via == QLatin1String("wifi") ? 100 : 30; }
+    SpeedTest &speed() { return m_speed; } // for the self-test
     QVariantList runs() const { return m_runs; }
 
     Q_INVOKABLE void startRun(const QString &name);
     Q_INVOKABLE void cancelRun();
+    Q_INVOKABLE void startSpeed(const QString &name);
+    Q_INVOKABLE void cancelSpeed();
     Q_INVOKABLE void removeRun(int index);
     Q_INVOKABLE QString report() const; // text to share: no cell numbers, no operator, no Wi-Fi name
 
@@ -59,6 +73,7 @@ signals:
     void changed();
     void simsChanged();
     void measuringChanged();
+    void speedChanged();
     void runsChanged();
 
 private:
@@ -77,6 +92,8 @@ private:
     void addSample(const Sample &s);
     void endRun();
     void putConnection(QVariantMap &run) const;
+    void speedDone(const QString &problem);
+    void addRun(const QVariantMap &run);
     void saveRuns() const;
 
     QDBusConnection m_bus;
@@ -97,5 +114,7 @@ private:
     QString m_runName;
     QDateTime m_runStart;
     QVector<Sample> m_samples;
+    SpeedTest m_speed;
+    QString m_speedName, m_speedVia, m_speedProblem;
     QVariantList m_runs;
 };

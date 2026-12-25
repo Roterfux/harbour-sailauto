@@ -11,6 +11,8 @@
 #include <QElapsedTimer>
 #include <QSettings>
 #include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
 #include <QTemporaryDir>
 #include <climits>
 #include <cstdio>
@@ -88,6 +90,37 @@ QDBusArgument &operator<<(QDBusArgument &a, const FakeOfono::Modem &m)
 { a.beginStructure(); a << m.path << m.props; a.endStructure(); return a; }
 const QDBusArgument &operator>>(const QDBusArgument &a, FakeOfono::Modem &m)
 { a.beginStructure(); a >> m.path >> m.props; a.endStructure(); return a; }
+
+// Sends as much as the address asks for, chunk bytes every 20 ms per connection
+class FakeDownloads : public QTcpServer
+{
+public:
+    QByteArray status = "200 OK";
+    int chunk = 25000;
+    bool stall = false;
+    FakeDownloads()
+    {
+        connect(this, &QTcpServer::newConnection, this, [this]() {
+            while (QTcpSocket *s = nextPendingConnection()) {
+                auto *t = new QTimer(s);
+                connect(s, &QTcpSocket::readyRead, t, [this, s, t]() {
+                    const QByteArray q = s->readAll();
+                    if (stall) return;
+                    qint64 left = q.mid(q.indexOf("bytes=") + 6, 12).split(' ').first().toLongLong();
+                    s->write("HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(left) + "\r\n\r\n");
+                    t->setProperty("left", left);
+                    t->start(20);
+                });
+                connect(t, &QTimer::timeout, s, [this, s, t]() {
+                    const qint64 left = t->property("left").toLongLong(), n = qMin<qint64>(left, chunk);
+                    if (!n) { t->stop(); return; }
+                    s->write(QByteArray(int(n), 'x'));
+                    t->setProperty("left", left - n);
+                });
+            }
+        });
+    }
+};
 
 template <typename F> static bool waitFor(F f, int ms = 3000)
 {
@@ -182,6 +215,53 @@ int main(int argc, char **argv)
     const QVariantMap lost = m.runs().value(0).toMap();
     CHECK(lost.value(QStringLiteral("via")).toString() == QLatin1String("Mobilfunk") && !lost.contains(QStringLiteral("wifiDbm")) && !lost.contains(QStringLiteral("ping")));
     CHECK(lost.value(QStringLiteral("lost")).toInt() == lost.value(QStringLiteral("tried")).toInt() && lost.value(QStringLiteral("internetLevel")).toInt() == 0);
+
+    // Speed: 3 downloads x 25 kB / 20 ms = 30 Mbit/s, ended by time
+    {
+        const int before = m.runs().size();
+        FakeDownloads dl;
+        CHECK(dl.listen(QHostAddress::LocalHost));
+        m.speed().setTarget(QStringLiteral("http://127.0.0.1:%1/down?bytes=%2").arg(dl.serverPort()).arg(QStringLiteral("%1")));
+        m.speed().setTiming(1500, 300);
+        CHECK(m.speedLimitMb() == 30);
+        m.startSpeed(QStringLiteral("Balkon"));
+        m.startRun(QStringLiteral("nicht gleichzeitig"));
+        m.setActive(false);
+        CHECK(m.speedRunning() && !m.measuring() && m.active());
+        CHECK(waitFor([&] { return m.speedMbit() > 5 && m.speedProgress() > 0.3; }));
+        CHECK(waitFor([&] { return !m.speedRunning(); }));
+        const QVariantMap r = m.runs().value(0).toMap();
+        const double mbit = r.value(QStringLiteral("mbit")).toDouble();
+        std::printf("%.1f Mbit/s\n", mbit);
+        CHECK(m.runs().size() == before + 1 && mbit > 18 && mbit < 36 && r.value(QStringLiteral("via")).toString() == QLatin1String("Mobilfunk"));
+        CHECK(r.value(QStringLiteral("name")).toString() == QLatin1String("Balkon") && r.value(QStringLiteral("dbm")).toInt() == -100);
+        CHECK(m.report().contains(QLatin1String("Balkon: Download ")) && m.report().section(QLatin1Char('\n'), 0, 0).endsWith(QLatin1String("Mobilfunk")));
+        CHECK(!m.report().contains(QLatin1String("0000")) && !m.report().contains(QLatin1String("9999")));
+        // Ended by the data limit, never more than that
+        dl.chunk = 400000;
+        m.speed().start(3000000);
+        CHECK(waitFor([&] { return !m.speedRunning(); }));
+        CHECK(m.speed().bytes() == 3000000 && m.speedMbit() > 0 && m.runs().size() == before + 2);
+        // Refused: the error page is no measurement
+        dl.status = "429 Too Many Requests";
+        m.startSpeed(QString());
+        CHECK(waitFor([&] { return !m.speedRunning(); }));
+        CHECK(!m.speedProblem().isEmpty() && m.runs().size() == before + 2);
+        // Nothing arrives; cancelled; server gone
+        dl.stall = true;
+        m.startSpeed(QString());
+        CHECK(waitFor([&] { return !m.speedRunning(); }) && m.speedProblem().contains(QLatin1String("keine Daten")));
+        m.startSpeed(QString());
+        m.cancelSpeed();
+        CHECK(!m.speedRunning() && m.speedProblem().isEmpty());
+        dl.close();
+        m.startSpeed(QString());
+        CHECK(waitFor([&] { return !m.speedRunning(); }) && m.speedProblem().contains(QLatin1String("nicht erreichbar")));
+        CHECK(m.runs().size() == before + 2);
+        m.removeRun(0);
+        m.removeRun(0);
+    }
+
     // The name cannot be looked up, no connection at all
     fake.services.clear();
     m.setTarget(QStringLiteral("gibt-es-nicht.invalid"), 443);
