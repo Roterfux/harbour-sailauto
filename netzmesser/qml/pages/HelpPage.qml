@@ -18,7 +18,10 @@ Page {
                     [qsTr("Anzeige von Sailfish"), qsTr("Sailfish nimmt den schlechtesten von mehreren Werten. Wenige Balken heißen deshalb nicht immer, dass das Signal schwach ist.")],
                     [qsTr("Band"), qsTr("700, 800 und 900 MHz reichen weit und kommen gut durch Wände. 1800 MHz und mehr sind schneller, reichen aber weniger weit.")],
                     [qsTr("Richtig vergleichen"), qsTr("Immer an derselben Stelle und mehrmals messen, das Telefon dabei liegen lassen. Unterschiede unter 5 dB sind normal. 2G und 3G werden anders gemessen als 4G und 5G, ihre dBm-Werte lassen sich nicht direkt vergleichen.")],
-                    [qsTr("4G und 5G vergleichen"), qsTr("Den Netzmodus in den Einstellungen unter „Mobilfunknetz“ umstellen, kurz warten und erneut messen. Diese App ändert keine Einstellung.")]
+                    [qsTr("4G und 5G vergleichen"), qsTr("Den Netzmodus in den Einstellungen unter „Mobilfunknetz“ umstellen, kurz warten und erneut messen. Diese App ändert keine Einstellung.")],
+                    [qsTr("WLAN-Signal"), qsTr("Ab −55 dBm sehr gut, ab −67 gut, ab −75 mittel, ab −82 schwach. 5 GHz ist schneller, 2,4 GHz reicht weiter. Mit den dBm-Werten des Mobilfunks nicht vergleichbar.")],
+                    [qsTr("Internetprüfung"), qsTr("Während einer Messung baut die App alle 5 Sekunden kurz eine Verbindung zu one.one.one.one (Cloudflare) auf und misst die Antwortzeit. Cloudflare sieht dabei wie jede Webseite deine IP-Adresse. Inhalte werden nicht übertragen, das Tempo eines Downloads wird nicht gemessen. Unter 50 ms ist gut, über 150 ms spürbar langsam.")],
+                    [qsTr("WLAN und Mobilfunk vergleichen"), qsTr("Das Telefon nutzt immer nur einen Weg ins Internet, bei verbundenem WLAN das WLAN. Deshalb zweimal messen: einmal mit WLAN, einmal mit ausgeschaltetem WLAN und eingeschalteten mobilen Daten.")]
                 ]
                 Column {
                     width: column.width

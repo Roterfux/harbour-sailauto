@@ -157,8 +157,25 @@ void Meter::poll()
         return;
     }
     m_polling = true;
-    askAll(m_bus, {question(QStringLiteral("/"), "org.ofono.Manager", "GetModems")}, this,
-           [this](const QVector<QDBusMessage> &r) { askSims(r.first()); });
+    m_probe = Probe();
+    if (m_measuring) {
+        m_probing = true;
+        Probe::start(m_host, m_port, kTimeoutMs, this, [this](const Probe &p) {
+            m_probe = p;
+            m_probing = false;
+            const std::function<void()> next = m_waiting;
+            m_waiting = nullptr;
+            if (next) next();
+        });
+    }
+    QDBusMessage services = QDBusMessage::createMethodCall(QStringLiteral("net.connman"), QStringLiteral("/"),
+                                                           QStringLiteral("net.connman.Manager"), QStringLiteral("GetServices"));
+    services.setAutoStartService(false);
+    askAll(m_bus, {question(QStringLiteral("/"), "org.ofono.Manager", "GetModems"), services}, this,
+           [this](const QVector<QDBusMessage> &r) {
+               m_link = Link::fromConnman(r[1]);
+               askSims(r[0]);
+           });
 }
 
 void Meter::askSims(const QDBusMessage &modems)
@@ -225,6 +242,10 @@ void Meter::askSims(const QDBusMessage &modems)
 
 void Meter::finish(const QVector<Sim> &sims, const QString &problem)
 {
+    if (m_probing) {
+        m_waiting = [this, sims, problem]() { finish(sims, problem); };
+        return;
+    }
     m_polling = false;
     const QStringList before = this->sims();
     const QString path = m_sim < m_sims.size() ? m_sims[m_sim].path : QString();
@@ -244,6 +265,8 @@ void Meter::finish(const QVector<Sim> &sims, const QString &problem)
         return;
     }
     Sample s;
+    s.link = m_link;
+    s.probe = m_probe;
     if (m_sim < m_sims.size()) {
         const Sim &sim = m_sims[m_sim];
         s.network = sim.hasNetwork();
@@ -382,6 +405,8 @@ void Meter::endRun()
     run.insert(QStringLiteral("strengthText"), Signal::levelText(Signal::strengthLevel(mean)));
     run.insert(QStringLiteral("verdict"), techs.isEmpty() ? QStringLiteral("Während der ganzen Messung kein Netz.") : Signal::verdict(mean));
 
+    putConnection(run);
+
     m_runs.prepend(run);
     while (m_runs.size() > kMaxRuns) m_runs.removeLast();
     saveRuns();
@@ -389,6 +414,63 @@ void Meter::endRun()
     m_samples.clear();
     emit measuringChanged();
     emit runsChanged();
+}
+
+// The way to the internet and how well it worked. Only for the way used most: Wi-Fi and mobile
+// in one average would say nothing.
+void Meter::putConnection(QVariantMap &run) const
+{
+    QMap<QString, int> ways, wifiBands;
+    Mean wifi;
+    int probes = 0;
+    for (const Sample &s : m_samples) {
+        if (s.link.wifiDbm != Signal::kNone) {
+            wifi.add(s.link.wifiDbm);
+            ++wifiBands[Link::wifiBand(s.link.wifiMhz)];
+        }
+        if (s.probe.result != Probe::NotDone) { ++ways[s.link.via]; ++probes; }
+    }
+    if (wifi.n) {
+        wifi.put(run, "wifiDbm");
+        run.insert(QStringLiteral("wifiBand"), mostOften(wifiBands));
+        run.insert(QStringLiteral("wifiText"), Signal::levelText(Link::wifiLevel(qRound(wifi.sum / wifi.n))));
+    }
+    if (!probes) return;
+    const QString via = mostOften(ways);
+    QVector<int> times;
+    int tried = 0, noName = 0;
+    for (const Sample &s : m_samples) {
+        if (s.probe.result == Probe::NotDone || s.link.via != via) continue;
+        ++tried;
+        if (s.probe.result == Probe::Ok) times << s.probe.ms;
+        if (s.probe.result == Probe::NoName) ++noName;
+    }
+    std::sort(times.begin(), times.end());
+    const int lost = tried - times.size();
+    run.insert(QStringLiteral("via"), Link::viaText(via)); // empty: offline
+    run.insert(QStringLiteral("tried"), tried);
+    run.insert(QStringLiteral("lost"), lost);
+    if (ways.size() > 1) run.insert(QStringLiteral("viaChanged"), true);
+    if (!times.isEmpty()) {
+        run.insert(QStringLiteral("ping"), times[times.size() / 2]); // median: one late answer must not count
+        run.insert(QStringLiteral("pingMax"), times.last());
+    }
+    int level = 3;
+    QString text = QStringLiteral("Internet: gute Verbindung.");
+    if (times.isEmpty()) {
+        level = 0;
+        text = via.isEmpty() ? QStringLiteral("Internet: nicht verbunden (mobile Daten und WLAN aus?).")
+             : noName == tried ? QStringLiteral("Internet: verbunden, aber die Namensauflösung (DNS) scheitert.")
+                               : QStringLiteral("Internet: verbunden, aber der Testserver antwortet nicht.");
+    } else if (lost > 1 && lost * 10 >= tried) {
+        level = 1;
+        text = QStringLiteral("Internet: Verbindung mit Aussetzern.");
+    } else if (times[times.size() / 2] > 150) {
+        level = 2;
+        text = QStringLiteral("Internet: Verbindung reagiert langsam.");
+    }
+    run.insert(QStringLiteral("internetLevel"), level);
+    run.insert(QStringLiteral("internetText"), text);
 }
 
 void Meter::removeRun(int index)
@@ -420,6 +502,13 @@ QString Meter::report() const
         if (has("shares")) l << text("shares");
         l << QStringLiteral("Zellwechsel ") + text("changes") << QStringLiteral("ohne Netz ") + text("gaps") + QLatin1Char('/') + text("samples");
         if (!text("preference").isEmpty()) l << QStringLiteral("Netzmodus ") + text("preference");
+        if (has("wifiDbm")) l << QStringLiteral("WLAN ") + text("wifiDbm") + QStringLiteral(" dBm ") + text("wifiBand");
+        if (has("via")) {
+            QString way = text("via").isEmpty() ? QStringLiteral("kein Internet") : QStringLiteral("Internet über ") + text("via");
+            if (has("ping")) way += QStringLiteral(": Antwortzeit ") + text("ping") + QStringLiteral(" ms (max. ") + text("pingMax") + QLatin1Char(')');
+            l << way << QStringLiteral("fehlgeschlagen ") + text("lost") + QLatin1Char('/') + text("tried");
+            if (has("viaChanged")) l << QStringLiteral("Weg gewechselt");
+        }
         out << text("time") + QLatin1Char(' ') + text("name") + QStringLiteral(": ") + l.join(QStringLiteral(", "));
     }
     return out.join(QLatin1Char('\n'));

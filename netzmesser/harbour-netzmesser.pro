@@ -1,9 +1,11 @@
 TARGET = harbour-netzmesser
-QT += dbus
+QT += dbus network
+# The phone has Qt 5.6: keep the old API, no deprecation noise on newer Qt
+QMAKE_CXXFLAGS += -Wno-deprecated-declarations
 CONFIG += c++14
 
-HEADERS += src/signalwerte.h src/meter.h
-SOURCES += src/signalwerte.cpp src/meter.cpp
+HEADERS += src/signalwerte.h src/verbindung.h src/meter.h
+SOURCES += src/signalwerte.cpp src/verbindung.cpp src/meter.cpp
 
 selftest {
     # Desktop test against a fake oFono: qmake CONFIG+=selftest && make && dbus-run-session ./netzmesser-selftest

@@ -7,6 +7,7 @@ Page {
     id: page
     allowedOrientations: Orientation.All
     readonly property var now: meter.now
+    readonly property var link: meter.link
     readonly property bool online: now.network === true
 
     // The phone would sleep in the middle of a measurement
@@ -102,7 +103,37 @@ Page {
                 DetailItem { label: qsTr("Netzmodus"); visible: !!now.preference; value: now.preference || "" }
             }
 
+            SectionHeader { text: qsTr("WLAN und Internet") }
+            Column {
+                width: parent.width
+                DetailItem {
+                    label: qsTr("WLAN")
+                    value: !link.wifi ? qsTr("nicht verbunden")
+                         : link.wifiName + (link.wifiBand ? " · " + link.wifiBand : "")
+                }
+                DetailItem {
+                    label: qsTr("WLAN-Signal")
+                    visible: link.wifiDbm !== undefined
+                    value: link.wifiDbm + " dBm · " + link.wifiText
+                }
+                DetailItem {
+                    label: qsTr("Internet läuft über")
+                    value: !link.via ? qsTr("keine Verbindung")
+                         : link.viaText + (link.online ? "" : qsTr(" (Internet nicht bestätigt)"))
+                }
+            }
+
             SectionHeader { text: qsTr("Messung (1 Minute)") }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryHighlightColor
+                text: link.via === "wifi" ? qsTr("Misst den Empfang und prüft das Internet über WLAN. Für den Mobilfunk vorher das WLAN ausschalten.")
+                    : link.via === "cellular" ? qsTr("Misst den Empfang und prüft das Internet über Mobilfunk. Für das WLAN vorher damit verbinden.")
+                    : qsTr("Misst den Empfang und prüft die Internetverbindung.")
+            }
 
             TextField {
                 id: nameField

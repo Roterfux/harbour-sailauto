@@ -10,6 +10,7 @@
 #include <QDBusVirtualObject>
 #include <QElapsedTimer>
 #include <QSettings>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <climits>
 #include <cstdio>
@@ -35,6 +36,14 @@ public:
         const QString key = m.interface().section(QLatin1Char('.'), -1) + QLatin1Char('.') + m.member();
         if (key == QLatin1String("Manager.GetModems")) {
             return bus.send(m.createReply(QVariant::fromValue(modems())));
+        }
+        if (key == QLatin1String("Manager.GetServices")) {
+            QList<Modem> l;
+            for (const Service &s : services)
+                l << Modem{QDBusObjectPath(QStringLiteral("/net/connman/service/x%1").arg(l.size())),
+                           {{QStringLiteral("Type"), s.type}, {QStringLiteral("State"), s.state}, {QStringLiteral("Name"), QStringLiteral("Heimnetz")},
+                            {QStringLiteral("Strength"), QVariant::fromValue(uchar(s.strength))}, {QStringLiteral("Frequency"), QVariant::fromValue(ushort(s.mhz))}}};
+            return bus.send(m.createReply(QVariant::fromValue(l)));
         }
         const bool second = m.path() == QLatin1String("/ril_1");
         if (key == QLatin1String("NetworkRegistration.GetProperties")) {
@@ -63,6 +72,9 @@ public:
         forbidden << key;
         return false;
     }
+    // {type, state, strength, MHz}; order as in ConnMan: the default route first
+    struct Service { QString type, state; int strength, mhz; };
+    QList<Service> services;
     struct Modem { QDBusObjectPath path; QVariantMap props; };
     QList<Modem> modems() const
     {
@@ -124,11 +136,16 @@ int main(int argc, char **argv)
     QDBusConnection client = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("client"));
     Meter m(client);
     m.setTiming(40, 6);
+    QTcpServer internet;
+    CHECK(internet.listen(QHostAddress::LocalHost));
+    m.setTarget(QStringLiteral("127.0.0.1"), internet.serverPort());
+    fake.services = {{QStringLiteral("wifi"), QStringLiteral("idle"), 90, 2412}, {QStringLiteral("wifi"), QStringLiteral("online"), 60, 5180},
+                     {QStringLiteral("cellular"), QStringLiteral("ready"), 40, 0}};
     m.setActive(true);
     CHECK(waitFor([&] { return m.problem().contains(QLatin1String("oFono")); }));
 
     fake.cells = {{QStringLiteral("lte"), false, lte(90, 12, 100, 1300, 8)}, {QStringLiteral("lte"), true, lte(110, 13, 60, 6300, 7)}};
-    CHECK(server.registerVirtualObject(QStringLiteral("/"), &fake, QDBusConnection::SubPath) && server.registerService(QStringLiteral("org.ofono")));
+    CHECK(server.registerVirtualObject(QStringLiteral("/"), &fake, QDBusConnection::SubPath) && server.registerService(QStringLiteral("org.ofono")) && server.registerService(QStringLiteral("net.connman")));
     CHECK(waitFor([&] { return m.now().value(QStringLiteral("dbm")).toInt() == -110; }));
     CHECK(m.problem().isEmpty() && m.sims() == QStringList{QStringLiteral("SIM 1: Testnetz")});
     CHECK(m.now().value(QStringLiteral("percent")).toInt() == 17 && m.now().value(QStringLiteral("tech")).toString() == QLatin1String("4G"));
@@ -148,6 +165,36 @@ int main(int argc, char **argv)
     CHECK(run.value(QStringLiteral("changes")).toInt() == 1 && run.value(QStringLiteral("gaps")).toInt() == 0);
     std::printf("%s\n", qPrintable(m.report()));
     CHECK(!m.report().contains(QLatin1String("Testnetz")) && m.report().contains(QLatin1String("Fenster 100% %1: 4G")));
+
+    // Wi-Fi: the connected one counts, and the test went over it
+    CHECK(m.link().value(QStringLiteral("via")).toString() == QLatin1String("wifi") && m.link().value(QStringLiteral("mobile")).toBool());
+    CHECK(m.link().value(QStringLiteral("wifiDbm")).toInt() == -60 && m.link().value(QStringLiteral("wifiBand")).toString() == QLatin1String("5 GHz"));
+    CHECK(run.value(QStringLiteral("via")).toString() == QLatin1String("WLAN") && run.value(QStringLiteral("wifiDbm")).toInt() == -60);
+    CHECK(run.value(QStringLiteral("tried")).toInt() >= 5 && run.value(QStringLiteral("lost")).toInt() == 0 && run.contains(QStringLiteral("ping")));
+    CHECK(run.value(QStringLiteral("internetLevel")).toInt() == 3 && !m.report().contains(QLatin1String("Heimnetz")));
+
+    // Mobile only, and nothing answers
+    fake.services = {{QStringLiteral("cellular"), QStringLiteral("ready"), 40, 0}};
+    CHECK(waitFor([&] { return m.link().value(QStringLiteral("via")).toString() == QLatin1String("cellular"); }));
+    internet.close();
+    m.startRun(QStringLiteral("mobil"));
+    CHECK(waitFor([&] { return !m.measuring(); }));
+    const QVariantMap lost = m.runs().value(0).toMap();
+    CHECK(lost.value(QStringLiteral("via")).toString() == QLatin1String("Mobilfunk") && !lost.contains(QStringLiteral("wifiDbm")) && !lost.contains(QStringLiteral("ping")));
+    CHECK(lost.value(QStringLiteral("lost")).toInt() == lost.value(QStringLiteral("tried")).toInt() && lost.value(QStringLiteral("internetLevel")).toInt() == 0);
+    // The name cannot be looked up, no connection at all
+    fake.services.clear();
+    m.setTarget(QStringLiteral("gibt-es-nicht.invalid"), 443);
+    m.setTiming(40, 2);
+    CHECK(waitFor([&] { return m.link().value(QStringLiteral("via")).toString().isEmpty(); }));
+    m.startRun(QStringLiteral("offline"));
+    CHECK(waitFor([&] { return !m.measuring(); }, 12000));
+    CHECK(m.runs().value(0).toMap().value(QStringLiteral("internetText")).toString().contains(QLatin1String("nicht verbunden")));
+    std::printf("%s\n", qPrintable(m.report()));
+    m.removeRun(0);
+    m.removeRun(0);
+    m.setTarget(QStringLiteral("127.0.0.1"), 1);
+    m.setTiming(40, 6);
 
     // 5G NSA: the phone says 5G, both cells are in use
     fake.tech = QStringLiteral("nr");

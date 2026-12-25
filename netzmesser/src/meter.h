@@ -1,6 +1,7 @@
 #pragma once
 
 #include "signalwerte.h"
+#include "verbindung.h"
 
 #include <QDBusConnection>
 #include <QDateTime>
@@ -8,11 +9,12 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
+#include <functional>
 
 class QDBusMessage;
 
-// Asks oFono for the cells in reach and records measurements. Reads only:
-// no network setting is changed.
+// Asks oFono for the cells in reach and ConnMan for the Wi-Fi, and records measurements.
+// While a measurement runs it also tries to reach a server. No network setting is changed.
 class Meter : public QObject
 {
     Q_OBJECT
@@ -23,6 +25,7 @@ class Meter : public QObject
     Q_PROPERTY(QVariantMap now READ now NOTIFY changed)          // the cell in use
     Q_PROPERTY(QVariantList neighbours READ neighbours NOTIFY changed)
     Q_PROPERTY(QVariantList history READ history NOTIFY changed) // {dbm, tech}; dbm missing: no network
+    Q_PROPERTY(QVariantMap link READ link NOTIFY changed)        // Wi-Fi and the way to the internet
     Q_PROPERTY(bool measuring READ measuring NOTIFY measuringChanged)
     Q_PROPERTY(double progress READ progress NOTIFY measuringChanged)
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)   // newest first
@@ -38,6 +41,7 @@ public:
     QVariantMap now() const;
     QVariantList neighbours() const;
     QVariantList history() const { return m_history; }
+    QVariantMap link() const { return m_link.toMap(); }
     bool measuring() const { return m_measuring; }
     double progress() const { return m_wanted ? double(m_samples.size()) / m_wanted : 0; }
     QVariantList runs() const { return m_runs; }
@@ -45,9 +49,10 @@ public:
     Q_INVOKABLE void startRun(const QString &name);
     Q_INVOKABLE void cancelRun();
     Q_INVOKABLE void removeRun(int index);
-    Q_INVOKABLE QString report() const; // text to share: no cell numbers, no operator
+    Q_INVOKABLE QString report() const; // text to share: no cell numbers, no operator, no Wi-Fi name
 
     void setTiming(int intervalMs, int samplesPerRun); // for the self-test
+    void setTarget(const QString &host, quint16 port) { m_host = host; m_port = port; }
 
 signals:
     void activeChanged();
@@ -64,13 +69,14 @@ private:
         bool hasNetwork() const { return status == QLatin1String("registered") || status == QLatin1String("roaming"); }
         const Signal::Cell *main() const;
     };
-    struct Sample { Signal::Cell cell; bool network = false; int percent = -1; QString preference; };
+    struct Sample { Signal::Cell cell; bool network = false; int percent = -1; QString preference; Link link; Probe probe; };
 
     void poll();
     void askSims(const QDBusMessage &modems);
     void finish(const QVector<Sim> &sims, const QString &problem);
     void addSample(const Sample &s);
     void endRun();
+    void putConnection(QVariantMap &run) const;
     void saveRuns() const;
 
     QDBusConnection m_bus;
@@ -78,6 +84,12 @@ private:
     bool m_polling = false;
     QString m_problem;
     QVector<Sim> m_sims;
+    Link m_link;
+    QString m_host = QStringLiteral("one.one.one.one"); // Cloudflare: close by nearly everywhere
+    quint16 m_port = 443;
+    bool m_probing = false;
+    Probe m_probe;                   // of the round under way
+    std::function<void()> m_waiting; // the round is complete except for the probe
     int m_sim = 0;
     QVariantList m_history;
     bool m_measuring = false;

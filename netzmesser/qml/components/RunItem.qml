@@ -48,5 +48,29 @@ ListItem {
             color: Theme.highlightColor
             text: item.run.verdict || ""
         }
+        Label {
+            width: parent.width
+            visible: text.length > 0
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.fontSizeExtraSmall
+            color: Theme.secondaryColor
+            text: {
+                var r = item.run, l = []
+                if (r.wifiDbm !== undefined) l.push("WLAN " + app.number(r.wifiDbm, 0) + " dBm (" + r.wifiText + ")" + (r.wifiBand ? " " + r.wifiBand : ""))
+                if (r.via) l.push(qsTr("Internet über ") + r.via)
+                if (r.ping !== undefined) l.push(qsTr("Antwortzeit %1 ms, höchstens %2 ms").arg(r.ping).arg(r.pingMax))
+                if (r.lost > 0) l.push(qsTr("%1 von %2 Versuchen fehlgeschlagen").arg(r.lost).arg(r.tried))
+                if (r.viaChanged) l.push(qsTr("Weg während der Messung gewechselt"))
+                return l.join(" · ")
+            }
+        }
+        Label {
+            width: parent.width
+            visible: text.length > 0
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.fontSizeExtraSmall
+            color: app.levelColor(item.run.internetLevel)
+            text: item.run.internetText || ""
+        }
     }
 }

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Netzmesser
-Comment=Misst den Mobilfunkempfang in dBm
+Comment=Misst Mobilfunk und WLAN und prüft die Verbindung
 Icon=harbour-netzmesser
 Exec=harbour-netzmesser
 X-Nemo-Application-Type=silica-qt5
