@@ -161,14 +161,14 @@ Page {
                 }
             }
 
-            SectionHeader { text: qsTr("Download-Tempo") }
+            SectionHeader { text: qsTr("Tempo") }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
-                text: qsTr("Dauert höchstens 10 Sekunden und verbraucht bis zu %1 MB").arg(meter.speedLimitMb)
+                text: qsTr("Dauert höchstens 10 Sekunden. Verbraucht beim Download bis zu %1 MB, beim Upload bis zu %2 MB").arg(meter.downloadLimitMb).arg(meter.uploadLimitMb)
                     + (link.via === "wifi" ? qsTr(" über WLAN.")
                        : link.via === "cellular" ? qsTr(" vom mobilen Datenvolumen.") + (now.roaming ? qsTr(" Achtung: Roaming!") : "")
                        : ".")
@@ -180,7 +180,7 @@ Page {
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: Theme.fontSizeHuge
                 color: Theme.highlightColor
-                text: app.number(meter.speedMbit, 1) + " Mbit/s"
+                text: (meter.speedUpload ? "↑ " : "↓ ") + app.number(meter.speedMbit, 1) + " Mbit/s"
             }
             ProgressBar {
                 width: parent.width
@@ -197,12 +197,23 @@ Page {
             }
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
+                visible: meter.speedRunning
+                text: qsTr("Abbrechen")
+                onClicked: meter.cancelSpeed()
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !meter.speedRunning
                 enabled: !meter.measuring
-                text: meter.speedRunning ? qsTr("Abbrechen") : qsTr("Tempo messen")
-                onClicked: {
-                    nameField.focus = false
-                    if (meter.speedRunning) meter.cancelSpeed(); else meter.startSpeed(nameField.text)
-                }
+                text: qsTr("Download messen")
+                onClicked: { nameField.focus = false; meter.startSpeed(nameField.text, false) }
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !meter.speedRunning
+                enabled: !meter.measuring
+                text: qsTr("Upload messen")
+                onClicked: { nameField.focus = false; meter.startSpeed(nameField.text, true) }
             }
 
             Column {

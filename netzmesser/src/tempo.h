@@ -10,6 +10,8 @@ class QNetworkAccessManager;
 class QNetworkReply;
 
 // Measures the download speed: several downloads at once, the content is thrown away.
+// Upload: several rows of small uploads. Only what the server has confirmed counts: data the
+// phone has merely put into its send buffers would make a weak network look fast.
 // Ends after a fixed time or a fixed amount of data, whichever comes first.
 class SpeedTest : public QObject
 {
@@ -19,6 +21,7 @@ public:
 
     // "%1" in the address: number of bytes per download
     void setTarget(const QString &url) { m_url = url; }
+    void setUploadTarget(const QString &url) { m_uploadUrl = url; }
     void setTiming(int maxMs, int warmUpMs) { m_maxMs = maxMs; m_warmUpMs = warmUpMs; }
 
     bool running() const { return m_net; }
@@ -26,6 +29,8 @@ public:
     qint64 bytes() const { return m_bytes; }
     double progress() const;                // 0..1, time or data
     void start(qint64 maxBytes);
+    void startUpload(qint64 maxBytes);
+    bool upload() const { return m_upload; }
     void cancel() { stop(); }
 
 signals:
@@ -33,6 +38,11 @@ signals:
     void finished(const QString &problem); // empty: mbit() is the result
 
 private:
+    void begin(qint64 maxBytes, bool upload);
+    void sendNext(int stream, qint64 size);
+    void sent(QNetworkReply *r, int stream, qint64 size, qint64 since);
+    void calculateUpload();
+    void noteProblem(QNetworkReply *r);
     void read(QNetworkReply *r);
     void replyDone(QNetworkReply *r);
     void tick();
@@ -41,6 +51,11 @@ private:
     void calculate();
 
     QString m_url = QStringLiteral("https://speed.cloudflare.com/__down?bytes=%1");
+    QString m_uploadUrl = QStringLiteral("https://speed.cloudflare.com/__up");
+    bool m_upload = false;
+    qint64 m_given = 0; // upload: bytes handed out, confirmed or not
+    struct Piece { int stream; qint64 from, to, bytes; };
+    QVector<Piece> m_pieces;
     int m_maxMs = 10000, m_warmUpMs = 1000;
     QNetworkAccessManager *m_net = nullptr;
     QList<QNetworkReply *> m_open;

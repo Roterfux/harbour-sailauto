@@ -33,7 +33,9 @@ class Meter : public QObject
     Q_PROPERTY(double speedMbit READ speedMbit NOTIFY speedChanged)
     Q_PROPERTY(double speedProgress READ speedProgress NOTIFY speedChanged)
     Q_PROPERTY(QString speedProblem READ speedProblem NOTIFY speedChanged)
-    Q_PROPERTY(int speedLimitMb READ speedLimitMb NOTIFY changed) // most data one speed test uses
+    Q_PROPERTY(bool speedUpload READ speedUpload NOTIFY speedChanged)      // direction of the running test
+    Q_PROPERTY(int downloadLimitMb READ downloadLimitMb NOTIFY changed)    // most data one speed test uses
+    Q_PROPERTY(int uploadLimitMb READ uploadLimitMb NOTIFY changed)
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)   // newest first
 public:
     explicit Meter(const QDBusConnection &bus, QObject *parent = nullptr);
@@ -54,13 +56,15 @@ public:
     double speedMbit() const { return m_speed.mbit(); }
     double speedProgress() const { return m_speed.progress(); }
     QString speedProblem() const { return m_speedProblem; }
-    int speedLimitMb() const { return m_link.via == QLatin1String("wifi") ? 100 : 30; }
+    bool speedUpload() const { return m_speed.upload(); }
+    int downloadLimitMb() const { return m_link.via == QLatin1String("wifi") ? 100 : 30; }
+    int uploadLimitMb() const { return m_link.via == QLatin1String("wifi") ? 50 : 15; }
     SpeedTest &speed() { return m_speed; } // for the self-test
     QVariantList runs() const { return m_runs; }
 
     Q_INVOKABLE void startRun(const QString &name);
     Q_INVOKABLE void cancelRun();
-    Q_INVOKABLE void startSpeed(const QString &name);
+    Q_INVOKABLE void startSpeed(const QString &name, bool upload);
     Q_INVOKABLE void cancelSpeed();
     Q_INVOKABLE void removeRun(int index);
     Q_INVOKABLE QString report() const; // text to share: no cell numbers, no operator, no Wi-Fi name

@@ -28,7 +28,7 @@ CoverBackground {
             font.pixelSize: Theme.fontSizeSmall
             color: Theme.secondaryColor
             text: meter.measuring ? qsTr("Messung läuft: %1 %").arg(Math.round(meter.progress * 100))
-                : meter.speedRunning ? app.number(meter.speedMbit, 1) + " Mbit/s"
+                : meter.speedRunning ? (meter.speedUpload ? "↑ " : "↓ ") + app.number(meter.speedMbit, 1) + " Mbit/s"
                 : meter.now.network ? meter.now.tech + " " + (meter.now.band || "") : qsTr("Kein Netz")
         }
     }

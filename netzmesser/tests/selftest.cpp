@@ -122,6 +122,43 @@ public:
     }
 };
 
+// Takes chunk bytes every 20 ms per connection and confirms an upload when all of it is in
+class FakeUploads : public QTcpServer
+{
+public:
+    QByteArray status = "200 OK";
+    int chunk = 25000;
+    qint64 taken = 0;
+    bool stall = false;
+    FakeUploads()
+    {
+        connect(this, &QTcpServer::newConnection, this, [this]() {
+            while (QTcpSocket *s = nextPendingConnection()) {
+                s->setReadBufferSize(65536);
+                auto *t = new QTimer(s);
+                t->start(20);
+                connect(t, &QTimer::timeout, s, [this, s]() {
+                    if (stall) return;
+                    qint64 left = s->property("left").toLongLong();
+                    if (!left) {
+                        QByteArray head = s->peek(4096);
+                        const int end = head.indexOf("\r\n\r\n");
+                        if (end < 0) return;
+                        s->read(end + 4);
+                        head = head.left(end).toLower();
+                        left = head.mid(head.indexOf("content-length:") + 15).split('\r').first().trimmed().toLongLong();
+                    }
+                    const qint64 n = s->read(qMin<qint64>(left, chunk)).size();
+                    taken += n;
+                    left -= n;
+                    s->setProperty("left", left);
+                    if (!left) s->write("HTTP/1.1 " + status + "\r\nContent-Length: 2\r\n\r\nok");
+                });
+            }
+        });
+    }
+};
+
 template <typename F> static bool waitFor(F f, int ms = 3000)
 {
     QElapsedTimer t;
@@ -223,8 +260,8 @@ int main(int argc, char **argv)
         CHECK(dl.listen(QHostAddress::LocalHost));
         m.speed().setTarget(QStringLiteral("http://127.0.0.1:%1/down?bytes=%2").arg(dl.serverPort()).arg(QStringLiteral("%1")));
         m.speed().setTiming(1500, 300);
-        CHECK(m.speedLimitMb() == 30);
-        m.startSpeed(QStringLiteral("Balkon"));
+        CHECK(m.downloadLimitMb() == 30 && m.uploadLimitMb() == 15);
+        m.startSpeed(QStringLiteral("Balkon"), false);
         m.startRun(QStringLiteral("nicht gleichzeitig"));
         m.setActive(false);
         CHECK(m.speedRunning() && !m.measuring() && m.active());
@@ -244,22 +281,67 @@ int main(int argc, char **argv)
         CHECK(m.speed().bytes() == 3000000 && m.speedMbit() > 0 && m.runs().size() == before + 2);
         // Refused: the error page is no measurement
         dl.status = "429 Too Many Requests";
-        m.startSpeed(QString());
+        m.startSpeed(QString(), false);
         CHECK(waitFor([&] { return !m.speedRunning(); }));
         CHECK(!m.speedProblem().isEmpty() && m.runs().size() == before + 2);
         // Nothing arrives; cancelled; server gone
         dl.stall = true;
-        m.startSpeed(QString());
+        m.startSpeed(QString(), false);
         CHECK(waitFor([&] { return !m.speedRunning(); }) && m.speedProblem().contains(QLatin1String("keine Daten")));
-        m.startSpeed(QString());
+        m.startSpeed(QString(), false);
         m.cancelSpeed();
         CHECK(!m.speedRunning() && m.speedProblem().isEmpty());
         dl.close();
-        m.startSpeed(QString());
+        m.startSpeed(QString(), false);
         CHECK(waitFor([&] { return !m.speedRunning(); }) && m.speedProblem().contains(QLatin1String("nicht erreichbar")));
         CHECK(m.runs().size() == before + 2);
         m.removeRun(0);
         m.removeRun(0);
+    }
+
+    // Upload: 3 x 25 kB / 20 ms = 30 Mbit/s, ended by time
+    {
+        const int before = m.runs().size();
+        FakeUploads ul;
+        CHECK(ul.listen(QHostAddress::LocalHost));
+        m.speed().setUploadTarget(QStringLiteral("http://127.0.0.1:%1/up").arg(ul.serverPort()));
+        m.speed().setTiming(3000, 500);
+        m.startSpeed(QString(), true);
+        CHECK(m.speedRunning() && m.speedUpload());
+        CHECK(waitFor([&] { return !m.speedRunning(); }, 6000));
+        const QVariantMap r = m.runs().value(0).toMap();
+        const double mbit = r.value(QStringLiteral("mbit")).toDouble();
+        std::printf("up %.1f Mbit/s\n", mbit);
+        CHECK(m.runs().size() == before + 1 && mbit > 18 && mbit < 33 && r.value(QStringLiteral("name")).toString() == QLatin1String("Upload"));
+        CHECK(m.report().contains(QLatin1String("Upload: Upload ")) && !m.report().contains(QLatin1String("Upload: Download")));
+        // A weak network: 3 x 300 B / 20 ms = 0.36 Mbit/s. The send buffers must not count.
+        ul.chunk = 300;
+        m.speed().startUpload(15000000);
+        CHECK(waitFor([&] { return !m.speedRunning(); }, 6000));
+        std::printf("up weak %.2f Mbit/s\n", m.speedMbit());
+        CHECK(m.speedMbit() > 0.2 && m.speedMbit() < 0.5);
+        // Ended by the data limit, never more than that
+        ul.chunk = 400000;
+        waitFor([] { return false; }, 200); // what is left of the cancelled uploads
+        ul.taken = 0;
+        m.speed().startUpload(1000000);
+        CHECK(waitFor([&] { return !m.speedRunning(); }, 6000));
+        CHECK(m.speed().bytes() == 1000000 && m.speedMbit() > 0);
+        std::printf("limit %lld %lld %.1f\n", (long long)m.speed().bytes(), (long long)ul.taken, m.speedMbit());
+        CHECK(ul.taken == 1000000);
+        // Refused, stalled, cancelled
+        const int saved = m.runs().size();
+        ul.status = "429 Too Many Requests";
+        m.startSpeed(QString(), true);
+        CHECK(waitFor([&] { return !m.speedRunning(); }) && m.speedProblem().contains(QLatin1String("keine weitere Messung")));
+        ul.stall = true;
+        m.speed().setTiming(500, 100);
+        m.startSpeed(QString(), true);
+        CHECK(waitFor([&] { return !m.speedRunning(); }) && m.speedProblem().contains(QStringLiteral("keine Daten bestätigt")));
+        m.startSpeed(QString(), true);
+        m.cancelSpeed();
+        CHECK(!m.speedRunning() && m.speedProblem().isEmpty() && m.runs().size() == saved);
+        while (m.runs().size() > before) m.removeRun(0);
     }
 
     // The name cannot be looked up, no connection at all

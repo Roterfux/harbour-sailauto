@@ -423,13 +423,14 @@ void Meter::addRun(const QVariantMap &run)
     emit runsChanged();
 }
 
-void Meter::startSpeed(const QString &name)
+void Meter::startSpeed(const QString &name, bool upload)
 {
     if (m_measuring || speedRunning()) return;
     m_speedName = name.trimmed();
     m_speedVia = m_link.via;
     m_speedProblem.clear();
-    m_speed.start(qint64(speedLimitMb()) * 1000 * 1000);
+    if (upload) m_speed.startUpload(qint64(uploadLimitMb()) * 1000 * 1000);
+    else m_speed.start(qint64(downloadLimitMb()) * 1000 * 1000);
     setActive(true);
 }
 
@@ -444,18 +445,23 @@ void Meter::speedDone(const QString &problem)
     m_speedProblem = problem;
     if (problem.isEmpty()) {
         const double mbit = m_speed.mbit();
-        const int level = mbit >= 50 ? 4 : mbit >= 16 ? 3 : mbit >= 5 ? 2 : mbit >= 1 ? 1 : 0;
+        const bool up = m_speed.upload();
+        const int level = up ? (mbit >= 20 ? 4 : mbit >= 8 ? 3 : mbit >= 3 ? 2 : mbit >= 1 ? 1 : 0)
+                             : (mbit >= 50 ? 4 : mbit >= 16 ? 3 : mbit >= 5 ? 2 : mbit >= 1 ? 1 : 0);
         static const char *const kTexts[] = {"Sehr langsam: reicht nur für Nachrichten.", "Langsam: reicht für Musik und Karten.",
                                              "Mittel: reicht für ein HD-Video.", "Schnell: reicht für mehrere HD-Videos.", "Sehr schnell."};
+        static const char *const kUpTexts[] = {"Sehr langsam: reicht nur für Nachrichten.", "Langsam: reicht für Sprachanrufe, Fotos dauern.",
+                                               "Mittel: reicht für einen Videoanruf.", "Schnell: reicht für Videoanrufe und große Dateien.", "Sehr schnell."};
         QVariantMap run;
-        run.insert(QStringLiteral("name"), m_speedName.isEmpty() ? QStringLiteral("Tempo") : m_speedName);
+        run.insert(QStringLiteral("name"), m_speedName.isEmpty() ? (up ? QStringLiteral("Upload") : QStringLiteral("Download")) : m_speedName);
         run.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("dd.MM.yyyy HH:mm")));
         run.insert(QStringLiteral("mbit"), qRound(mbit * 10) / 10.0);
+        if (up) run.insert(QStringLiteral("upload"), true);
         run.insert(QStringLiteral("megabytes"), qRound(m_speed.bytes() / 100000.0) / 10.0);
         run.insert(QStringLiteral("via"), Link::viaText(m_speedVia));
         if (m_link.via != m_speedVia) run.insert(QStringLiteral("viaChanged"), true);
         run.insert(QStringLiteral("strength"), level);
-        run.insert(QStringLiteral("verdict"), QString::fromUtf8(kTexts[level]));
+        run.insert(QStringLiteral("verdict"), QString::fromUtf8((up ? kUpTexts : kTexts)[level]));
         // The signal it was measured with, of the way it took
         if (m_speedVia == QLatin1String("wifi")) {
             if (m_link.wifiDbm != Signal::kNone) {
@@ -555,7 +561,7 @@ QString Meter::report() const
         };
         const auto has = [&r](const char *k) { return r.contains(QLatin1String(k)); };
         QStringList l;
-        if (has("mbit")) l << QStringLiteral("Download ") + text("mbit") + QStringLiteral(" Mbit/s (") + text("megabytes") + QStringLiteral(" MB)");
+        if (has("mbit")) l << (has("upload") ? QStringLiteral("Upload ") : QStringLiteral("Download ")) + text("mbit") + QStringLiteral(" Mbit/s (") + text("megabytes") + QStringLiteral(" MB)");
         if (has("tech")) l << text("tech") + (text("band").isEmpty() ? QString() : QLatin1Char(' ') + text("band"));
         if (has("dbm") && !has("min")) l << text("dbm") + QStringLiteral(" dBm");
         if (has("min")) l << text("dbm") + QStringLiteral(" dBm (") + text("min") + QStringLiteral(" bis ") + text("max") + QLatin1Char(')');
