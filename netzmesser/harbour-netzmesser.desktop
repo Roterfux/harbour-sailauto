@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Netzmesser
+Comment=Misst den Mobilfunkempfang in dBm
+Icon=harbour-netzmesser
+Exec=harbour-netzmesser
+X-Nemo-Application-Type=silica-qt5
+X-Nemo-Single-Instance=yes
+
+[X-Sailjail]
+# oFono's cell values are on the system bus, not reachable from inside the sandbox.
+Sandboxing=Disabled
+OrganizationName=org.roterfux
+ApplicationName=harbour-netzmesser

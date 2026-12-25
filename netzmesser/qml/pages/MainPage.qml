@@ -1,0 +1,155 @@
+import QtQuick 2.2
+import Sailfish.Silica 1.0
+import Nemo.KeepAlive 1.2
+import "../components"
+
+Page {
+    id: page
+    allowedOrientations: Orientation.All
+    readonly property var now: meter.now
+    readonly property bool online: now.network === true
+
+    // The phone would sleep in the middle of a measurement
+    DisplayBlanking { preventBlanking: meter.measuring }
+
+    SilicaFlickable {
+        anchors.fill: parent
+        contentHeight: column.height + Theme.paddingLarge
+
+        PullDownMenu {
+            MenuItem {
+                text: qsTr("Was bedeuten die Werte?")
+                onClicked: pageStack.push(Qt.resolvedUrl("HelpPage.qml"))
+            }
+            MenuItem {
+                text: qsTr("Messungen vergleichen")
+                enabled: meter.runs.length > 0
+                onClicked: pageStack.push(Qt.resolvedUrl("RunsPage.qml"))
+            }
+        }
+
+        Column {
+            id: column
+            width: parent.width
+            spacing: Theme.paddingMedium
+
+            PageHeader {
+                title: qsTr("Netzmesser")
+                description: page.online ? (now.operator || "") + (now.roaming ? " · Roaming" : "") : ""
+            }
+
+            ComboBox {
+                visible: meter.sims.length > 1
+                enabled: !meter.measuring
+                label: qsTr("Karte")
+                currentIndex: meter.sim
+                menu: ContextMenu {
+                    Repeater {
+                        model: meter.sims
+                        MenuItem { text: modelData; onClicked: meter.sim = index }
+                    }
+                }
+            }
+
+            Label {
+                visible: meter.problem.length > 0
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                color: Theme.highlightColor
+                text: meter.problem
+            }
+
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: Theme.fontSizeHuge * 1.6
+                color: app.levelColor(page.online ? now.strength : -1)
+                text: page.online && now.dbm !== undefined ? now.dbm + " dBm" : "–"
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                color: Theme.highlightColor
+                text: now.verdict || ""
+            }
+
+            SignalChart {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                values: meter.history
+            }
+
+            Column {
+                width: parent.width
+                visible: page.online
+                DetailItem { label: qsTr("Netz"); value: now.tech + (now.band ? " · " + now.band : "") }
+                DetailItem { label: qsTr("Signalstärke"); value: now.strengthText || "" }
+                DetailItem {
+                    label: qsTr("Signalqualität")
+                    visible: now.quality >= 0
+                    value: {
+                        var v = now.qualityText || ""
+                        if (now.snr !== undefined) v += " · SNR " + app.number(now.snr, 1) + " dB"
+                        if (now.rsrq !== undefined) v += " · RSRQ " + now.rsrq + " dB"
+                        return v
+                    }
+                }
+                DetailItem { label: qsTr("Anzeige von Sailfish"); visible: now.percent !== undefined; value: now.percent + " %" }
+                DetailItem { label: qsTr("Netzmodus"); visible: !!now.preference; value: now.preference || "" }
+            }
+
+            SectionHeader { text: qsTr("Messung (1 Minute)") }
+
+            TextField {
+                id: nameField
+                width: parent.width
+                enabled: !meter.measuring
+                label: qsTr("Name der Messung")
+                placeholderText: qsTr("z. B. Küche, 4G")
+                EnterKey.iconSource: "image://theme/icon-m-enter-close"
+                EnterKey.onClicked: focus = false
+            }
+            ProgressBar {
+                width: parent.width
+                visible: meter.measuring
+                value: meter.progress
+                label: qsTr("Telefon ruhig liegen lassen")
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: meter.measuring ? qsTr("Abbrechen") : qsTr("Messung starten")
+                onClicked: {
+                    nameField.focus = false
+                    if (meter.measuring) meter.cancelRun(); else meter.startRun(nameField.text)
+                }
+            }
+
+            Column {
+                id: last
+                readonly property var run: meter.runs.length > 0 ? meter.runs[0] : ({})
+                width: parent.width
+                visible: meter.runs.length > 0 && !meter.measuring
+                SectionHeader { text: qsTr("Letzte Messung") }
+                RunItem { run: last.run; onClicked: pageStack.push(Qt.resolvedUrl("RunsPage.qml")) }
+            }
+
+            Column {
+                width: parent.width
+                visible: meter.neighbours.length > 0
+                SectionHeader { text: qsTr("Weitere Funkzellen in Reichweite") }
+                Repeater {
+                    model: meter.neighbours
+                    DetailItem {
+                        label: modelData.tech + (modelData.band ? " · " + modelData.band : "")
+                        value: modelData.dbm + " dBm" + (modelData.registered ? qsTr(" (mitbenutzt)") : "")
+                    }
+                }
+            }
+        }
+        VerticalScrollDecorator {}
+    }
+}

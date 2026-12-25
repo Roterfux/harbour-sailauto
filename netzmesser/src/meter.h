@@ -1,0 +1,89 @@
+#pragma once
+
+#include "signalwerte.h"
+
+#include <QDBusConnection>
+#include <QDateTime>
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+#include <QVector>
+
+class QDBusMessage;
+
+// Asks oFono for the cells in reach and records measurements. Reads only:
+// no network setting is changed.
+class Meter : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
+    Q_PROPERTY(QString problem READ problem NOTIFY changed)      // empty: values are there
+    Q_PROPERTY(QStringList sims READ sims NOTIFY simsChanged)    // operator names, in slot order
+    Q_PROPERTY(int sim READ sim WRITE setSim NOTIFY simsChanged)
+    Q_PROPERTY(QVariantMap now READ now NOTIFY changed)          // the cell in use
+    Q_PROPERTY(QVariantList neighbours READ neighbours NOTIFY changed)
+    Q_PROPERTY(QVariantList history READ history NOTIFY changed) // {dbm, tech}; dbm missing: no network
+    Q_PROPERTY(bool measuring READ measuring NOTIFY measuringChanged)
+    Q_PROPERTY(double progress READ progress NOTIFY measuringChanged)
+    Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)   // newest first
+public:
+    explicit Meter(const QDBusConnection &bus, QObject *parent = nullptr);
+
+    bool active() const { return m_timer.isActive(); }
+    void setActive(bool on);
+    QString problem() const { return m_problem; }
+    QStringList sims() const;
+    int sim() const { return m_sim; }
+    void setSim(int i);
+    QVariantMap now() const;
+    QVariantList neighbours() const;
+    QVariantList history() const { return m_history; }
+    bool measuring() const { return m_measuring; }
+    double progress() const { return m_wanted ? double(m_samples.size()) / m_wanted : 0; }
+    QVariantList runs() const { return m_runs; }
+
+    Q_INVOKABLE void startRun(const QString &name);
+    Q_INVOKABLE void cancelRun();
+    Q_INVOKABLE void removeRun(int index);
+    Q_INVOKABLE QString report() const; // text to share: no cell numbers, no operator
+
+    void setTiming(int intervalMs, int samplesPerRun); // for the self-test
+
+signals:
+    void activeChanged();
+    void changed();
+    void simsChanged();
+    void measuringChanged();
+    void runsChanged();
+
+private:
+    struct Sim {
+        QString path, name, status, tech, preference;
+        int percent = -1;
+        QVector<Signal::Cell> cells;
+        bool hasNetwork() const { return status == QLatin1String("registered") || status == QLatin1String("roaming"); }
+        const Signal::Cell *main() const;
+    };
+    struct Sample { Signal::Cell cell; bool network = false; int percent = -1; QString preference; };
+
+    void poll();
+    void askSims(const QDBusMessage &modems);
+    void finish(const QVector<Sim> &sims, const QString &problem);
+    void addSample(const Sample &s);
+    void endRun();
+    void saveRuns() const;
+
+    QDBusConnection m_bus;
+    QTimer m_timer;
+    bool m_polling = false;
+    QString m_problem;
+    QVector<Sim> m_sims;
+    int m_sim = 0;
+    QVariantList m_history;
+    bool m_measuring = false;
+    int m_wanted = 12;
+    QString m_runName;
+    QDateTime m_runStart;
+    QVector<Sample> m_samples;
+    QVariantList m_runs;
+};
