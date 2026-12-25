@@ -1,0 +1,11 @@
+[Unit]
+Description=Netzmesser: log of mobile network outages
+After=user-session.target
+
+[Service]
+ExecStart=/usr/bin/harbour-netzmesser --protokoll
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=post-user-session.target

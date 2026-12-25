@@ -225,6 +225,25 @@ Page {
                 RunItem { run: last.run; onClicked: pageStack.push(Qt.resolvedUrl("RunsPage.qml")) }
             }
 
+            SectionHeader { text: qsTr("Ausfall-Protokoll") }
+            Label {
+                readonly property var newest: outages.items.length > 0 ? outages.items[0] : ({})
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: newest.open ? app.levelColor(0) : Theme.secondaryHighlightColor
+                text: newest.open ? qsTr("Netz weg seit %1").arg(newest.duration)
+                    : newest.title ? qsTr("Letzter Ausfall: %1, %2").arg(newest.title).arg(newest.duration)
+                    : outages.enabled ? qsTr("Läuft. Noch kein Ausfall.")
+                    : qsTr("Hält im Hintergrund fest, wann das Netz verschwindet und was es zurückbringt.")
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("Protokoll öffnen")
+                onClicked: pageStack.push(Qt.resolvedUrl("OutagesPage.qml"))
+            }
+
             Column {
                 width: parent.width
                 visible: meter.neighbours.length > 0

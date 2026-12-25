@@ -1,5 +1,8 @@
 // Meter against a fake oFono on a private bus:  dbus-run-session ./netzmesser-selftest
 #include "meter.h"
+#include "ausfaelle.h"
+#include "modemreset.h"
+#include "waechter.h"
 
 #include <QCoreApplication>
 #include <QDBusArgument>
@@ -14,6 +17,9 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QTemporaryDir>
+#include <QThread>
+#include <QFile>
+#include <QDBusVariant>
 #include <climits>
 #include <cstdio>
 
@@ -29,6 +35,8 @@ public:
     QString status = QStringLiteral("registered"), tech = QStringLiteral("lte");
     QList<FakeCell> cells;
     int unsubscribed = 0;
+    bool flight = false, call = false, denied = false, healedByReset = false;
+    QStringList switched;
     QStringList forbidden; // anything that is not a plain question
 
     QString introspect(const QString &) const override { return QString(); }
@@ -54,6 +62,8 @@ public:
             if (status == QLatin1String("registered")) {
                 p.insert(QStringLiteral("Technology"), tech);
                 p.insert(QStringLiteral("Strength"), QVariant::fromValue(uchar(17)));
+                p.insert(QStringLiteral("CellId"), QVariant::fromValue(uint(4711)));
+                p.insert(QStringLiteral("LocationAreaCode"), QVariant::fromValue(ushort(815)));
             }
             return bus.send(m.createReply(p));
         }
@@ -64,6 +74,18 @@ public:
             if (!second) for (int i = 0; i < cells.size(); ++i) l << QDBusObjectPath(QStringLiteral("/ril_0/cell_%1").arg(i));
             l << QDBusObjectPath(QStringLiteral("/ril_0/cell_99")); // gone meanwhile
             return bus.send(m.createReply(QVariant::fromValue(l)));
+        }
+        if (key == QLatin1String("Manager.GetProperties")) return bus.send(m.createReply(QVariantMap{{QStringLiteral("OfflineMode"), flight}}));
+        if (key == QLatin1String("SimManager.GetProperties"))
+            return bus.send(m.createReply(QVariantMap{{QStringLiteral("Present"), !second}, {QStringLiteral("PinRequired"), QStringLiteral("none")}}));
+        if (key == QLatin1String("VoiceCallManager.GetCalls")) return bus.send(m.createReply(QVariant::fromValue(call ? modems() : QList<Modem>())));
+        if (key == QLatin1String("Modem.SetProperty")) {
+            if (denied) return bus.send(m.createErrorReply(QStringLiteral("org.ofono.Error.AccessDenied"), QString()));
+            const bool on = m.arguments().value(1).value<QDBusVariant>().variant().toBool();
+            switched << (on ? QStringLiteral("an") : QStringLiteral("aus"));
+            online = on;
+            if (on && healedByReset) status = QStringLiteral("registered");
+            return bus.send(m.createReply());
         }
         if (key == QLatin1String("CellInfo.Unsubscribe")) { ++unsubscribed; return bus.send(m.createReply()); }
         if (key == QLatin1String("Cell.GetAll")) {
@@ -171,6 +193,213 @@ static QVariantMap lte(int rsrp, int rsrq, int snr, int earfcn, int ci)
 {
     return {{QStringLiteral("rsrp"), rsrp}, {QStringLiteral("rsrq"), rsrq}, {QStringLiteral("rssnr"), snr},
             {QStringLiteral("earfcn"), earfcn}, {QStringLiteral("ci"), ci}, {QStringLiteral("pci"), 1}};
+}
+
+typedef QMap<QString, OutageLog::Seen> SeenMap;
+static SeenMap seen(const char *state, const char *cell = "")
+{
+    OutageLog::Seen s;
+    s.state = QLatin1String(state);
+    s.cell = QLatin1String(cell);
+    s.tech = QStringLiteral("4G");
+    s.percent = 12;
+    return {{QStringLiteral("/ril_0"), s}};
+}
+
+// The log alone, with a made-up clock
+static void testLog(const QString &file)
+{
+    const QString slot = QStringLiteral("/ril_0");
+    OutageLog l(file);
+    qint64 t = 1000000;
+    l.begin(QStringLiteral("boot1"), t);
+    l.see(seen("suche"), t); // never had network: no outage
+    l.see(seen("suche"), t += 1000);
+    CHECK(l.outages().isEmpty());
+    l.see(seen("netz", "ab12"), t += 10);
+    l.see(seen("suche"), t += 10); // a short gap
+    CHECK(l.nextLook(t) == t + 20 && l.resetDue(slot) == 0);
+    l.see(seen("netz", "ab12"), t += 15);
+    CHECK(l.outages().isEmpty() && l.nextLook(t) == 0);
+    // Back by itself, nothing in reach
+    const qint64 lost = t += 100;
+    l.see(seen("suche"), lost);
+    l.see(seen("suche"), t += 20);
+    CHECK(l.outages().size() == 1 && l.outages()[0].kept && l.resetDue(slot) == lost + 180 && l.outages()[0].last.cell == QLatin1String("ab12"));
+    l.noteCells(slot, 0);
+    l.see(seen("netz"), t += 600);
+    CHECK(l.outages()[0].to == t && l.outages()[0].cause().isEmpty() && l.outages()[0].verdict().contains(QLatin1String("Funkloch")));
+    // Restarts: due at growing distances; the second one helps
+    l.see(seen("suche"), t += 100);
+    l.see(seen("suche"), t += 20);
+    l.noteCells(slot, 3);
+    l.note(slot, QStringLiteral("reset"), t += 160);
+    l.see(seen("modem"), t += 1);
+    l.see(seen("suche"), t += 5);
+    CHECK(l.resetDue(slot) == t - 6 + 720 && !l.outages()[1].has("modem"));
+    l.note(slot, QStringLiteral("reset"), t += 714);
+    CHECK(l.resetDue(slot) == t + 2700);
+    l.see(seen("netz"), t += 15);
+    CHECK(l.outages()[1].cause() == QLatin1String("reset") && l.outages()[1].verdict().contains(QLatin1String("Treiber")));
+    // Flight mode by hand: no outage of its own, but the cure of one
+    l.see(seen("flug"), t += 100);
+    l.see(seen("modem"), t += 5000);
+    l.see(seen("suche"), t += 30);
+    CHECK(l.outages().size() == 2);
+    l.see(seen("netz"), t += 30);
+    l.see(seen("suche"), t += 200);
+    l.see(seen("suche"), t += 300);
+    l.see(seen("flug"), t += 10);
+    CHECK(l.resetDue(slot) == 0);
+    l.see(seen("suche"), t += 30);
+    l.see(seen("netz"), t += 10);
+    CHECK(l.outages().size() == 3 && l.outages()[2].cause() == QLatin1String("flugaus"));
+    // Flight mode long ago is not what helped
+    l.see(seen("suche"), t += 300);
+    l.see(seen("flug"), t += 100);
+    l.see(seen("suche"), t += 10);
+    l.see(seen("netz"), t += 2000);
+    CHECK(l.outages()[3].cause().isEmpty());
+    // Only switching the phone off and on helps; the outage survives it
+    l.see(seen("suche"), t += 300);
+    l.see(seen("suche"), t += 60);
+    {
+        OutageLog again(file);
+        again.begin(QStringLiteral("boot2"), t += 90);
+        CHECK(again.outages().size() == 5 && again.open(slot));
+        again.see(seen("modem"), t += 1);
+        again.see(seen("netz"), t += 40);
+        CHECK(again.outages()[4].cause() == QLatin1String("neustart") && !again.open(slot));
+        // Shutting down looks like a dead service: nothing may be left of it
+        again.see(seen("dienst"), t += 400);
+        CHECK(again.open(slot) && !again.open(slot)->kept);
+    }
+    l.begin(QStringLiteral("boot3"), t += 60);
+    CHECK(l.outages().size() == 5);
+    // No network after a start: an outage, but only after the time registering may take
+    l.see(seen("suche"), t += 1);
+    CHECK(l.outages().size() == 5 && l.nextLook(t) == t + 299);
+    l.see(seen("suche"), t += 300);
+    l.see(seen("suche"), t += 20);
+    CHECK(l.outages().size() == 6);
+    l.see(seen("netz"), t += 10);
+    // The service crashes and is back at once: kept, however short
+    l.see(seen("dienst"), t += 400);
+    l.see(seen("netz"), t += 3);
+    CHECK(l.outages().size() == 7 && l.outages()[6].cause() == QLatin1String("dienstda"));
+    // The log itself was interrupted
+    l.see(seen("suche"), t += 400);
+    l.see(seen("suche"), t += 30);
+    l.begin(QStringLiteral("boot3"), t += 10);
+    l.see(seen("netz"), t += 10);
+    CHECK(l.outages()[7].verdict().contains(QLatin1String("lief zwischendurch nicht")));
+    CHECK(l.tag(QStringLiteral("815/4711")).size() == 4 && l.tag(QString()).isEmpty());
+    for (int i = 0; i < 120; ++i) { l.see(seen("suche"), t += 300); l.see(seen("suche"), t += 30); l.see(seen("netz"), t += 10); }
+    CHECK(l.outages().size() == 100);
+    std::printf("%s\n", qPrintable(l.report(t).section(QLatin1Char('\n'), 0, 0)));
+}
+
+// The service against the bus, and the restart of the modem
+static void testWatcher(FakeOfono &fake, QDBusConnection &server, const QDBusConnection &client, const QString &file)
+{
+    const QString slot = QStringLiteral("/ril_0");
+    const auto tell = [&server, slot](const char *iface, const char *name, const QVariant &v) {
+        QDBusMessage s = QDBusMessage::createSignal(slot, QLatin1String(iface), QStringLiteral("PropertyChanged"));
+        s << QLatin1String(name) << QVariant::fromValue(QDBusVariant(v));
+        server.send(s);
+    };
+    const auto setStatus = [&](const char *s) { fake.status = QLatin1String(s); tell("org.ofono.NetworkRegistration", "Status", fake.status); };
+    const auto restart = [&](int pause) { // in its own thread, as it blocks
+        struct T : QThread {
+            int result = -1, pause;
+            void run() override
+            {
+                QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("helfer"));
+                result = ModemReset::run(bus, QStringLiteral("/ril_0"), pause);
+            }
+        } t;
+        t.pause = pause;
+        t.start();
+        waitFor([&] { return t.isFinished(); }, 5000);
+        t.wait();
+        QDBusConnection::disconnectFromBus(QStringLiteral("helfer"));
+        return t.result;
+    };
+
+    fake.status = QStringLiteral("registered");
+    fake.switched.clear();
+    CHECK(restart(5) == ModemReset::NotNeeded);
+    fake.status = QStringLiteral("searching");
+    fake.call = true;
+    CHECK(restart(5) == ModemReset::Call);
+    fake.call = false;
+    fake.flight = true;
+    CHECK(restart(5) == ModemReset::NotNeeded);
+    fake.flight = false;
+    fake.denied = true;
+    CHECK(restart(5) == ModemReset::Denied && fake.switched.isEmpty() && fake.online);
+    fake.denied = false;
+    CHECK(restart(5) == ModemReset::Done && fake.switched == (QStringList{QStringLiteral("aus"), QStringLiteral("an")}) && fake.online);
+    fake.switched.clear();
+
+    fake.status = QStringLiteral("registered");
+    const int before = fake.unsubscribed;
+    Watcher w(client, file);
+    OutageLog::Times times;
+    times.keepSearching = 1;
+    times.resets = {2, 100};
+    w.log().setTimes(times);
+    w.setCellWait(50);
+    bool allowed = false;
+    int asked = 0, wake = -2;
+    w.setResetAllowed([&] { return allowed; });
+    w.setResetter([&](const QString &path, const std::function<void(int)> &done) {
+        ++asked;
+        CHECK(path == QLatin1String("/ril_0"));
+        const int r = restart(5);
+        QTimer::singleShot(0, &w, [done, r] { done(r); });
+    });
+    QObject::connect(&w, &Watcher::wake, [&](int s) { wake = s; });
+    w.start(QStringLiteral("boot1"));
+    CHECK(waitFor([&] { return fake.unsubscribed > before && wake == -1; })); // the new cell was looked at, then sleep
+    CHECK(w.log().state(slot) == QLatin1String("netz") && w.log().knownSlots() == QStringList{slot});
+
+    // Lost, and back by itself
+    tell("org.ofono.NetworkRegistration", "Strength", QVariant::fromValue(uchar(5)));
+    setStatus("searching");
+    CHECK(waitFor([&] { return w.log().open(slot) && w.log().open(slot)->cells > 0; }, 5000));
+    CHECK(w.log().open(slot)->last.band == QLatin1String("B3 (1800 MHz)") && w.log().open(slot)->last.cell.size() == 4 && w.log().open(slot)->last.percent == 5);
+    CHECK(waitFor([&] { return wake == -1; }) && asked == 0); // restarts are not allowed: nothing to wake up for
+    // Allowed now: the restart brings it back
+    allowed = fake.healedByReset = true;
+    w.look();
+    CHECK(waitFor([&] { return !w.log().open(slot); }, 6000));
+    CHECK(asked == 1 && w.log().outages().size() == 1 && w.log().outages()[0].cause() == QLatin1String("reset"));
+    CHECK(fake.switched == (QStringList{QStringLiteral("aus"), QStringLiteral("an")}) && waitFor([&] { return wake == -1; }));
+
+    // oFono dies and comes back
+    server.unregisterService(QStringLiteral("org.ofono"));
+    CHECK(waitFor([&] { return w.log().state(slot) == QLatin1String("dienst"); }));
+    server.registerService(QStringLiteral("org.ofono"));
+    CHECK(waitFor([&] { return w.log().outages().size() == 2 && !w.log().open(slot); }) && w.log().outages()[1].cause() == QLatin1String("dienstda"));
+
+    // What the app shows
+    Outages o(file);
+    CHECK(o.items().size() == 2 && o.items()[1].toMap().value(QStringLiteral("details")).toString().contains(QLatin1String("automatisch neu gestartet")));
+    std::printf("%s\n", qPrintable(o.report()));
+    CHECK(!o.report().contains(QLatin1String("4711")) && !o.report().contains(QLatin1String("Testnetz")));
+    QFile f(file);
+    CHECK(f.open(QIODevice::ReadOnly) && !f.readAll().contains("4711"));
+    o.setProgram(QStringLiteral("false"));
+    o.setEnabled(true);
+    CHECK(waitFor([&] { return !o.busy(); }) && !o.enabled() && !o.problem().isEmpty());
+    o.setProgram(QStringLiteral("true"));
+    o.setEnabled(true);
+    CHECK(waitFor([&] { return !o.busy(); }) && o.enabled() && o.problem().isEmpty());
+    o.setAutoReset(true);
+    CHECK(o.autoReset());
+    o.clear();
+    CHECK(waitFor([&] { return !o.busy(); }) && o.items().isEmpty() && !QFile::exists(file));
 }
 
 int main(int argc, char **argv)
@@ -381,6 +610,12 @@ int main(int argc, char **argv)
     CHECK(Meter(client).runs().size() == 1);
     m.setActive(false);
     CHECK(waitFor([&] { return fake.unsubscribed > 0; }));
+    CHECK(fake.forbidden.isEmpty() && fake.switched.isEmpty());
+
+    testLog(dir.path() + QStringLiteral("/log/a.json"));
+    fake.tech = QStringLiteral("lte");
+    fake.cells = {{QStringLiteral("lte"), false, lte(90, 12, 100, 6300, 8)}, {QStringLiteral("lte"), true, lte(100, 13, 60, 1300, 9)}};
+    testWatcher(fake, server, client, dir.path() + QStringLiteral("/log/b.json"));
     CHECK(fake.forbidden.isEmpty());
 
     std::printf(failed ? "%d FAILED\n" : "all good\n", failed);

@@ -17,6 +17,6 @@ ApplicationWindow {
 
     // Asks the modem only while somebody looks (a running measurement goes on)
     readonly property bool wanted: Qt.application.active || coverVisible || meter.measuring || meter.speedRunning
-    onWantedChanged: meter.active = wanted
+    onWantedChanged: { meter.active = wanted; if (wanted) outages.refresh() }
     Component.onCompleted: meter.active = true
 }
