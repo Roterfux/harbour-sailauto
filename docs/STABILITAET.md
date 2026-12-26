@@ -1,6 +1,6 @@
 # Plan: SailAuto stabiler machen
 
-Stand 0.88.0, Schritt 1 und 2 sind gebaut. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
+Stand 0.90.2, Schritt 1 bis 3 sind gebaut. Ziel: Die Verbindung zum Auto bleibt stehen, egal was Netz, andere Apps
 oder Adapter tun. Und wenn doch etwas ausfällt, steht der Grund im Protokoll.
 
 ## Was vor Schritt 1 fehlte
@@ -33,14 +33,16 @@ Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 - `ping timeout`: **geklärt, kein Fehler von SailAuto.** Der Simulator las und schrieb sein TLS-Objekt gleichzeitig aus zwei Threads. Ab und zu starb dabei sein Empfangs-Thread, danach zählte er keine Antworten mehr. Einzeln nachgestellt: ohne Sperre 2 von 2 Läufen mit genau diesem Fehler, mit Sperre keiner in 312.000 Lesevorgängen. In `tools/hu_sim.py` behoben.
 - Speicher in einer 8-Minuten-Fahrt im Simulator: steigt von 40 auf 231 MB und bleibt ab Minute 4 genau dort. Kein Leck zu sehen; Stunden prüft erst der Dauerlauf in Schritt 3.
 
-### 3. Automatisch prüfen, vor jedem RPM (0.90)
-- Den Auto-Simulator in die CI: Verbindung, Bild, Touch auf jeder Seite, Trennen und neu Verbinden.
-- Störfälle dazu: Netz weg, Server hängt, BLE-Adapter stumm, TuneBridge antwortet nicht, Kabel mitten im Bild gezogen.
-- Ein Lauf mit Speicher-Prüfung (ASan/UBSan).
-- Dauerlauf, einmal pro Nacht: 2 Stunden Fahrt, der Speicherverbrauch darf nicht wachsen.
-- Fertig, wenn: jeder Störfall ohne `ping timeout` durchläuft.
+### 3. Automatisch prüfen, vor jedem RPM – gebaut
+- `tests/fahrt.py` startet die ganze App gegen den Auto-Simulator, jede Testfahrt mit eigenem Ordner, D-Bus und Port. Ohne grünes Ergebnis gibt es kein RPM.
+- Testfahrten: Rundgang über alle Seiten mit Trennen und neu Verbinden, Netz weg, Server nimmt an und antwortet nie, Apps stumm, BLE-Adapter stumm, 40 s wildes Tippen, Kabel dreimal mitten im Bild gezogen.
+- Geprüft wird: Antwort ans Auto unter 1 s, kein Hänger über 500 ms, Video ohne Fehler, jeder Tipp ändert das Bild, App läuft durch und endet sauber.
+- Dieselben Fahrten laufen zusätzlich mit ASan/UBSan (`CONFIG+=asan`).
+- Dauerlauf jede Nacht, wenn es seit gestern etwas Neues gibt (`.github/workflows/dauerlauf.yml`): 2 Stunden, der Speicher darf im letzten Viertel höchstens 10 % + 15 MB über dem zweiten liegen.
+- Gegenprobe gemacht: ein Absturz, 2,5 s Stillstand und ein absichtlicher Zugriff auf freigegebenen Speicher fallen jeweils auf.
+- Nicht abgedeckt: Antwortet `connman` oder `ofono` nicht, wartet Qt selbst beim Start der App darauf (gesehen im Test, liegt nicht in unserem Code).
 
-### 4. Netz bei schwachem Empfang (0.91)
+### 4. Netz bei schwachem Empfang
 - Die Regeln liegen heute in jeder Klasse einzeln (Zeitgrenze, Pause nach Fehler, neuer Versuch). Eine gemeinsame Stelle dafür.
 - Bei 2G zuerst Route und Suche, dann Wetter und Blitzer, Bilder zuletzt.
 - Letzte gute Daten mit Uhrzeit weiter zeigen, statt leer zu werden.

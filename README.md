@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.90.2 – Automatische Testfahrten vor jedem RPM** (Schritt 3 aus [docs/STABILITAET.md](docs/STABILITAET.md)):
+- Vor jedem RPM fährt die ganze App sieben Testfahrten gegen den Auto-Simulator, einmal normal und einmal mit Speicherprüfung: alle Seiten, Netz weg, Server hängt, Apps stumm, OBD-Adapter stumm, wildes Tippen, Kabel gezogen. Schlägt eine fehl, gibt es kein RPM.
+- Nachts kommt ein Dauerlauf von 2 Stunden dazu, der auf wachsenden Speicher achtet.
+- An der App selbst ändert sich nichts Sichtbares.
+- Selbst ausführen: `tests/fahrt.py --app build/harbour-sailauto --selftest build/sailauto-selftest`
+
 **0.90.1 – USB-Abbrüche: schneller wieder da, Ursache im Protokoll**:
 - **Schneller verbunden**: Schweigt das Auto nach einem Abbruch, meldet sich das Telefon nach 6 s neu an, vorher nach 12 s.
 - **Ursache**: Bei jedem Abbruch steht im Protokoll, ob das Auto noch Strom liefert. „Strom weg“ heißt: Kabel oder Buchse ohne Kontakt, oder das Auto hat die Buchse abgeschaltet. „Strom noch da“ heißt: nur die Daten sind weg.

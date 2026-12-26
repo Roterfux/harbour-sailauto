@@ -1,0 +1,53 @@
+name: Dauerlauf
+
+# Every night a drive of two hours: memory must level off, nothing may break off.
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      sekunden:
+        description: Dauer in Sekunden
+        default: '7200'
+
+permissions:
+  contents: read
+
+jobs:
+  dauerlauf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Anything new since yesterday?
+        id: neu
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -z "$(git log -1 --since='25 hours ago' --format=%h)" ]; then
+            echo "Nichts Neues, kein Dauerlauf"
+          else
+            echo "ja=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        if: steps.neu.outputs.ja
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qtbase5-dev qt5-qmake libqt5svg5-dev qtpositioning5-dev libssl-dev g++ make pkg-config \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev libdbus-1-dev dbus-daemon zlib1g-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good ffmpeg python3-dbus-next
+          mkdir build && cd build
+          qmake ../harbour-sailauto.pro CONFIG+=desktop && make -j"$(nproc)"
+          qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=selftest && make -j"$(nproc)"
+
+      - name: Drive
+        if: steps.neu.outputs.ja
+        env:
+          SEKUNDEN: ${{ inputs.sekunden || '7200' }}
+        run: tests/fahrt.py --dauer "$SEKUNDEN" --app build/harbour-sailauto --selftest build/sailauto-selftest --out fahrten
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.neu.outputs.ja
+        with:
+          name: dauerlauf
+          path: fahrten

@@ -184,6 +184,14 @@ DISTFILES += \
     tools/aoa-gadget.sh \
     tools/aap_trace.py
 
+# Memory and undefined-behaviour checks:  qmake CONFIG+=desktop CONFIG+=asan
+# (shift-base: openh264 shifts negative numbers all over, harmless on every compiler we use)
+asan {
+    QMAKE_CXXFLAGS += -fsanitize=address,undefined -fno-sanitize=shift-base -fno-omit-frame-pointer -g1
+    QMAKE_CFLAGS += -fsanitize=address,undefined -fno-sanitize=shift-base -fno-omit-frame-pointer -g1
+    QMAKE_LFLAGS += -fsanitize=address,undefined
+}
+
 # Self-test of the network services (CI runs it before the RPM build):
 #   qmake CONFIG+=desktop CONFIG+=selftest && make && ./sailauto-selftest
 selftest {

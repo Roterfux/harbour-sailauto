@@ -27,19 +27,57 @@ jobs:
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev libdbus-1-dev dbus-daemon zlib1g-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
           mkdir selftest-build && cd selftest-build
-          qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=selftest
-          make -j"$(nproc)"
+          # the app first, then the self-test: both share almost all objects
+          qmake ../harbour-sailauto.pro CONFIG+=desktop && make -j"$(nproc)"
+          qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=selftest && make -j"$(nproc)"
 
       - name: Self-test of all services
         run: timeout 300 ./selftest-build/sailauto-selftest
+
+      - name: Test drives with the car simulator
+        run: |
+          sudo apt-get install -y -q --no-install-recommends ffmpeg python3-dbus-next
+          timeout 600 tests/fahrt.py --app selftest-build/harbour-sailauto --selftest selftest-build/sailauto-selftest --out fahrten
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: testfahrten
+          path: fahrten
 
       # Report only: a server being down must not hold back a build.
       - name: Are the real servers there?
         continue-on-error: true
         run: timeout 300 ./selftest-build/sailauto-selftest --live
 
+  # The same with checks for memory errors and undefined behaviour
+  speicher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with AddressSanitizer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qtbase5-dev qt5-qmake libqt5svg5-dev qtpositioning5-dev libssl-dev g++ make pkg-config \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev libdbus-1-dev dbus-daemon zlib1g-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good ffmpeg python3-dbus-next
+          mkdir asan-build && cd asan-build
+          qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=asan && make -j"$(nproc)"
+          qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=asan CONFIG+=selftest && make -j"$(nproc)"
+
+      - name: Test drives with memory checks
+        run: timeout 900 tests/fahrt.py --langsam --jobs 2 --app asan-build/harbour-sailauto --selftest asan-build/sailauto-selftest --out fahrten
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: testfahrten-speicher
+          path: fahrten
+
   build:
-    needs: selftest
+    needs: [selftest, speicher]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

@@ -151,7 +151,7 @@ VectorMap::Job VectorMap::prepare(int z, int cx0, int cy0, int grid, QVector<QVe
     job.grid = grid;
     job.night = m_night;
     job.minimal = m_minimal;
-    const int dz = qMin(z, kMaxDataZoom);
+    const int dz = qMin(z, int(kMaxDataZoom)); // int(): qMin would need its address
     const int f = 1 << (z - dz); // display tiles per data tile (per axis)
     const int n = 1 << dz;
     const int dx0 = int(std::floor(double(cx0) / f)), dy0 = int(std::floor(double(cy0) / f));

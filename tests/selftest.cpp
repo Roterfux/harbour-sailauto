@@ -502,8 +502,9 @@ public:
     }
 };
 
-int playPeers(bool silent)
+int playPeers(const QString &how) // gut, stumm; apps: silent as well, but not the network services
 {
+    const bool silent = how != "gut";
     QDBusConnection bus = QDBusConnection::sessionBus();
     qDBusRegisterMetaType<PlaylistRow>();
     qDBusRegisterMetaType<QList<PlaylistRow>>();
@@ -515,7 +516,8 @@ int playPeers(bool silent)
         second.registerVirtualObject("/", &oldPlayer, QDBusConnection::SubPath);
     }
     for (const char *n : kPeers)
-        if (!(QString(n).endsWith(".alt") ? second : bus).registerService(n)) return 1;
+        if (how == "apps" && (QString(n) == "net.connman" || QString(n) == "org.ofono")) continue;
+        else if (!(QString(n).endsWith(".alt") ? second : bus).registerService(n)) return 1;
     std::puts("bereit");
     std::fflush(stdout);
     if (silent) for (;;) QThread::sleep(60); // has the names, never answers: like a frozen app
@@ -883,7 +885,7 @@ int main(int argc, char **argv)
     app.setApplicationName("selftest");
     if (argc > 1 && QString(argv[1]) == "--video") { videoPlayer(); return failed; } // only this one
     if (argc > 1 && QString(argv[1]) == "--live") return live() ? 1 : 0;
-    if (argc > 2 && QString(argv[1]) == "--peers") return playPeers(QString(argv[2]) == "stumm");
+    if (argc > 2 && QString(argv[1]) == "--peers") return playPeers(argv[2]);
     if (argc > 3 && QString(argv[1]) == "--ask") return askPeers(argv[2], argv[3]);
     if (argc > 3 && QString(argv[1]) == "--end") return endLike(argv[2], argv[3]);
 
@@ -891,6 +893,14 @@ int main(int argc, char **argv)
     if (!server.listen(QHostAddress::LocalHost, 0)) return 2;
     port = server.serverPort();
     serve(server);
+    if (argc > 1 && QString(argv[1]) == "--serve") { // for tests/fahrt.py: the fake services alone
+        std::printf("%d\n", port);
+        std::fflush(stdout);
+        QTimer forget; // hours long: the list of requests must not grow
+        QObject::connect(&forget, &QTimer::timeout, [] { hits.clear(); });
+        forget.start(10000);
+        return app.exec();
+    }
     QNetworkProxyFactory::setApplicationProxyFactory(new OnlyLocal);
     const struct { const char *name, *path; } env[] = {
         {"SAILAUTO_WEATHER_URL", "/weather"}, {"SAILAUTO_REVERSE_URL", "/reverse"}, {"SAILAUTO_WARN_URL", "/warn"},
