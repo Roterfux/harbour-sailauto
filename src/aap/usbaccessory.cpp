@@ -1,5 +1,7 @@
 #include "usbaccessory.h"
 
+#include <QDir>
+#include <QFile>
 #include <QMetaObject>
 #include <cerrno>
 #include <cstring>
@@ -98,9 +100,39 @@ void UsbAccessoryDevice::readerLoop()
             continue;
         }
         // 0 / ENODEV / ESHUTDOWN: host went away (cable pulled, car off).
-        if (!m_stop) QMetaObject::invokeMethod(this, "disconnected", Qt::QueuedConnection);
+        const int error = n < 0 ? errno : 0;
+        if (!m_stop) QMetaObject::invokeMethod(this, "disconnected", Qt::QueuedConnection, Q_ARG(int, error));
         break;
     }
+}
+
+UsbAccessoryDevice::Line UsbAccessoryDevice::line(const QString &sys)
+{
+    auto text = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QString::fromLatin1(f.readAll()).trimmed() : QString();
+    };
+    const auto all = QDir::Dirs | QDir::NoDotAndDotDot | QDir::System;
+    Line l;
+    const QDir udc(sys + QStringLiteral("/class/udc"));
+    const QStringList ctrls = udc.entryList(all);
+    if (!ctrls.isEmpty()) l.state = text(udc.filePath(ctrls.first() + QStringLiteral("/state")));
+    const QString usb = sys + QStringLiteral("/class/power_supply/usb");
+    const QString online = text(usb + QStringLiteral("/present")), alt = text(usb + QStringLiteral("/online"));
+    if (!online.isEmpty() || !alt.isEmpty()) l.power = online == QLatin1String("1") || alt == QLatin1String("1") ? 1 : 0;
+    bool ok = false;
+    const double uv = text(usb + QStringLiteral("/voltage_now")).toDouble(&ok);
+    if (ok) l.volt = uv / 1e6;
+    return l;
+}
+
+QString UsbAccessoryDevice::describe(const Line &l)
+{
+    QString s = QStringLiteral("Anschluss %1, Strom vom Auto %2")
+                    .arg(l.state.isEmpty() ? QStringLiteral("unbekannt") : l.state,
+                         l.power < 0 ? QStringLiteral("unbekannt") : l.power ? QStringLiteral("ja") : QStringLiteral("nein"));
+    if (l.volt >= 0) s += QStringLiteral(" (%1 V)").arg(l.volt, 0, 'f', 1);
+    return s;
 }
 
 QString UsbAccessoryDevice::handshakeInfo() const

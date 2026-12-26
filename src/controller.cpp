@@ -967,7 +967,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         if (!m_session || !qobject_cast<UsbAccessoryDevice *>(m_socket.data())) return;
         if (m_session->receivedBytes() > 0) return;
         if (m_lastReplug.isValid() && m_lastReplug.elapsed() < 25000) {
-            m_usbKick.start();
+            m_usbKick.start(qMax(1000, 25000 - int(m_lastReplug.elapsed())));
             return;
         }
         if (m_autoReplugs >= 3) {
@@ -977,7 +977,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
             return;
         }
         ++m_autoReplugs;
-        appendLog(QStringLiteral("USB: Auto sendet seit 12 s nichts -> USB neu verbinden (wie Kabel neu einstecken, %1/3)")
+        appendLog(QStringLiteral("USB: Auto sendet nichts -> USB neu verbinden (wie Kabel neu einstecken, %1/3)")
                       .arg(m_autoReplugs));
         replugUsb();
     });
@@ -2665,11 +2665,30 @@ void Controller::tryOpenUsb()
         return;
     }
     m_usbRetry.stop();
-    connect(dev, &UsbAccessoryDevice::disconnected, this, [this]() {
-        if (m_session) onSessionClosed(QStringLiteral("USB getrennt"));
+    connect(dev, &UsbAccessoryDevice::disconnected, this, [this](int error) {
+        if (!m_session) return;
+        const UsbAccessoryDevice::Line now = UsbAccessoryDevice::line();
+        const bool replugged = m_lastReplug.isValid() && m_lastReplug.elapsed() < 5000; // our own doing
+        onSessionClosed(QStringLiteral("USB getrennt"));
+        appendLog(QStringLiteral("USB: beim Abbruch %1, Lesefehler %2").arg(UsbAccessoryDevice::describe(now)).arg(error));
+        // the root service re-registers USB too, when the car asks for it
+        for (const char *n : {"watch.log", "autostart.log"}) {
+            QFile f(QStringLiteral("/run/harbour-sailauto/") + QLatin1String(n));
+            if (QFileInfo(f).lastModified().secsTo(QDateTime::currentDateTime()) > 15 || !f.open(QIODevice::ReadOnly)) continue;
+            appendLog(QStringLiteral("USB: Root-Dienst kurz davor: ") + QString::fromUtf8(f.readAll()).trimmed().section(QLatin1Char('\n'), -2).right(200));
+        }
+        if (replugged) return;
+        QTimer::singleShot(700, this, [this]() { // the first look can be too early
+            const UsbAccessoryDevice::Line l = UsbAccessoryDevice::line();
+            appendLog(QStringLiteral("USB: 0,7 s danach %1%2").arg(UsbAccessoryDevice::describe(l),
+                l.power == 0 ? QStringLiteral(" -> Strom weg: Kabel oder Buchse ohne Kontakt, oder das Auto hat die Buchse abgeschaltet")
+                : l.power == 1 ? QStringLiteral(" -> Strom noch da: nur die Daten sind weg (Datenadern im Kabel, oder das Auto hat neu gestartet)")
+                               : QString()));
+        });
     });
     attachTransport(dev, QStringLiteral("USB-Accessory geöffnet, warte auf Head Unit"));
-    if (m_session) m_usbKick.start();
+    // Just lost while running: the car normally talks at once, so do not wait as long
+    if (m_session) m_usbKick.start(m_lostClock.isValid() && m_lostClock.elapsed() < 120000 ? 6000 : 12000);
 }
 
 // Asks BlueZ for the phone's address. The answer waits in m_btAddress for the next connection and
@@ -2907,6 +2926,16 @@ void Controller::attachTransport(QIODevice *io, const QString &label)
     emit statusChanged();
 }
 
+// The car talks again: how long was it gone?
+void Controller::logOutage()
+{
+    if (m_lostClock.isValid() && m_lostClock.elapsed() < 600000)
+        appendLog(QStringLiteral("Verbindung: wieder da nach %1 s%2").arg(qRound(m_lostClock.elapsed() / 1000.0))
+                      .arg(m_lostTries > 0 ? QStringLiteral(" (Versuche ohne Antwort: %1)").arg(m_lostTries) : QString()));
+    m_lostClock.invalidate();
+    m_lostTries = 0;
+}
+
 void Controller::onSessionState(aap::Session::State s)
 {
     switch (s) {
@@ -2923,6 +2952,7 @@ void Controller::onSessionState(aap::Session::State s)
     case aap::Session::OpeningChannels: setStatus(QStringLiteral("Kanäle öffnen")); break;
     case aap::Session::Streaming:
         setStatus(QStringLiteral("Verbunden"));
+        logOutage();
         if (m_session && qobject_cast<UsbAccessoryDevice *>(m_socket.data()))
             rememberCar(m_session->carBluetoothAddress());
         break;
@@ -3071,6 +3101,7 @@ void Controller::flush()
 void Controller::onSessionClosed(const QString &reason)
 {
     if (!m_session) return;
+    const bool moving = m_drivingStatus > 0 && !standing();
     m_carNightKnown = m_exlapNightKnown = false; // next drive: the car decides anew
     m_carNightChanges = 0;
     m_carNightTimer.stop();
@@ -3105,7 +3136,14 @@ void Controller::onSessionClosed(const QString &reason)
     m_gear = -1;
     m_screen.setParked(false);
     appendLog(QStringLiteral("Sitzung beendet: ") + reason);
-    ++m_endings[reason];
+    if (m_session->receivedBytes() > 0) {
+        ++m_endings[reason + (moving ? QStringLiteral(" während der Fahrt") : QString())];
+        m_lostClock.start();
+        m_lostTries = 0;
+    } else { // the plug was there, the car never spoke: a failed try, not a lost connection
+        ++m_endings[QStringLiteral("Versuch ohne Antwort vom Auto")];
+        ++m_lostTries;
+    }
     // Car gone: end what we started for it (music apps, Pure Maps).
     if (m_closeIdle) {
         for (const QString &id : m_apps.startedByUs())

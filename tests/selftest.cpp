@@ -7,6 +7,7 @@
 #include <QtCore> // Qt first: the define below is for the two app headers only
 #include <QtGui>
 #define private public // rest areas need hours of driving, place names the raster map
+#include "aap/usbaccessory.h"
 #include "car/carwatch.h"
 #include "car/obd.h"
 #include "nav/mapview.h"
@@ -679,6 +680,30 @@ void overpassFallback()
     // left like this for appSelfTest(): it has to use the second one as well
 }
 
+// A lost cable and a car that only stopped the data must read differently in the log
+void usbLine()
+{
+    QTemporaryDir d;
+    auto put = [&](const char *path, const char *text) {
+        const QString p = d.path() + path;
+        QDir().mkpath(QFileInfo(p).path());
+        QFile f(p);
+        f.open(QIODevice::WriteOnly);
+        f.write(text);
+    };
+    const QString none = UsbAccessoryDevice::describe(UsbAccessoryDevice::line(d.path()));
+    put("/class/udc/a600000.dwc3/state", "configured\n");
+    put("/class/power_supply/usb/online", "1\n");
+    put("/class/power_supply/usb/voltage_now", "5012000\n");
+    const QString on = UsbAccessoryDevice::describe(UsbAccessoryDevice::line(d.path()));
+    put("/class/udc/a600000.dwc3/state", "not attached\n");
+    put("/class/power_supply/usb/online", "0\n");
+    put("/class/power_supply/usb/voltage_now", "0\n");
+    const QString off = UsbAccessoryDevice::describe(UsbAccessoryDevice::line(d.path()));
+    check("USB: Kabel weg erkannt", none == "Anschluss unbekannt, Strom vom Auto unbekannt" && on == "Anschluss configured, Strom vom Auto ja (5.0 V)"
+          && off == "Anschluss not attached, Strom vom Auto nein (0.0 V)", off);
+}
+
 // The self-test of the "Dienste" page itself, against the same server
 void appSelfTest()
 {
@@ -881,6 +906,7 @@ int main(int argc, char **argv)
     otherApps();
     run();
     overpassFallback();
+    usbLine();
     const QString stats = Services::takeStats();
     check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);
     appSelfTest();

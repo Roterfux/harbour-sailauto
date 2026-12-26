@@ -27,9 +27,14 @@ public:
     // What the USB host sent in the AOA handshake (kernel f_accessory ioctls):
     // manufacturer, model, description, version, uri, serial, start requested.
     QString handshakeInfo() const;
+    // Is the plug still seen, does the car still give power? Tells a lost cable from a car
+    // that only stopped the data. Readable without root.
+    struct Line { QString state; int power = -1; double volt = -1; }; // power: 1 yes, 0 no, -1 not known
+    static Line line(const QString &sys = QStringLiteral("/sys"));
+    static QString describe(const Line &l);
 
 signals:
-    void disconnected();
+    void disconnected(int error); // errno of the read, 0 = end of file
 
 protected:
     qint64 readData(char *data, qint64 maxlen) override;

@@ -251,6 +251,9 @@ private:
     QTimer m_usbKick;          // car silent after USB open -> replug
     QElapsedTimer m_lastReplug;
     int m_autoReplugs = 0;
+    void logOutage();
+    QElapsedTimer m_lostClock; // since a running connection broke
+    int m_lostTries = 0;       // tries since then the car did not answer
     bool m_replugOnClose = false; // car went silent: fresh USB enumeration after close
     QString m_lastUdcState;    // /sys/class/udc/*/state seen last
     QDateTime m_usbStartedAt;  // root state older than this is stale

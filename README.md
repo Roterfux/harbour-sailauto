@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.90.1 – USB-Abbrüche: schneller wieder da, Ursache im Protokoll**:
+- **Schneller verbunden**: Schweigt das Auto nach einem Abbruch, meldet sich das Telefon nach 6 s neu an, vorher nach 12 s.
+- **Ursache**: Bei jedem Abbruch steht im Protokoll, ob das Auto noch Strom liefert. „Strom weg“ heißt: Kabel oder Buchse ohne Kontakt, oder das Auto hat die Buchse abgeschaltet. „Strom noch da“ heißt: nur die Daten sind weg.
+  - Dazu, ob der Root-Dienst USB kurz davor neu angemeldet hat, und wie lange die Verbindung weg war.
+- **Bilanz**: Abbrüche während der Fahrt und Versuche ohne Antwort vom Auto werden getrennt gezählt. Bisher galt beides als „USB getrennt“.
+
 **0.90.0 – Video: Ladeanzeige, kleinere Auflösung bei schwachem Netz**:
 - **Ladeanzeige**: Ein Punktekreis zeigt, dass etwas passiert, darunter steht was: „Suche Video … 7 s“, „Lädt Video …“, „Puffert …“ mit Prozent. Auch die Videoliste zeigt ihn beim Laden.
 - **Kleinere Auflösung**: Wartet das Video zusammen mehr als 12 s oder stockt es dreimal in einer Minute, holt SailAuto dasselbe Video in 360p, danach 240p und 144p, und macht an derselben Stelle weiter. Bricht ein Stream ab, geht es genauso weiter statt zu enden.
