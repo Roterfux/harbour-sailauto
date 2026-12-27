@@ -7,7 +7,6 @@
 #include <QSettings>
 #include <QString>
 #include <QStringList>
-#include <QStringLiteral>
 #include <QTimer>
 #include <QUrl>
 #include <QVector>

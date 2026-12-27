@@ -16,7 +16,6 @@
 #include <QSize>
 #include <QSizeF>
 #include <QString>
-#include <QStringLiteral>
 
 Palette CarScreen::radioPal() const
 {

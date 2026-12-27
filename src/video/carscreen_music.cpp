@@ -11,7 +11,6 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QString>
-#include <QStringLiteral>
 #include <QVector>
 
 // Music: what plays, else the car's radio or the apps to start
