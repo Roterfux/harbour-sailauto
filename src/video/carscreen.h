@@ -289,6 +289,12 @@ private:
     int m_unread = 0;
     bool m_reading = false;
     QRect m_bellRect;
+    // the common look of everything on the map
+    QColor mapGlass(QColor c = QColor()) const;
+    void mapCard(QPainter &p, const QRect &r, const QColor &colour = QColor());
+    void styleMap();
+    int mapCardHeight() const { return m_safe.height() / 8 * 13 / 10; }
+    int mapGap() const { return m_safe.height() / 48; }
     void drawBell(QPainter &p);
     bool m_handKnown = false, m_handNear = false, m_hideControls = true, m_hideRail = false;
     double m_railFrac = 1.0;       // side bar shown 0..1 (slides)

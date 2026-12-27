@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.91.0 – Einheitliche Anzeigen auf der Karte**:
+- Alle Anzeigen auf der Karte haben jetzt dieselbe Durchsichtigkeit, dieselben Ecken, keine Rahmen und die Farben des gewählten Themes. Bisher waren Glocke und Stauwarnung ganz deckend, und das Tempofeld hatte eigene Farben.
+- Nur noch zwei Höhen: Abbiegen, Ankunft, Player und Tempo sind gleich hoch, ebenso Spuren, Stauwarnung und die runden Tasten. Die Abstände sind überall gleich.
+- Zweite Zeilen sind überall gleich groß. Bei Stau steht in der Ankunft „14:32 · +7 min Stau“ statt einer verkleinerten Zeile.
+- „Abseits der Route“ hat einen Hintergrund, „GPS schwach“ verdeckt den Verbrauch nicht mehr.
+- Behoben: Die Glocke lag auf der Pause-Taste des kleinen Players.
+
 **0.90.2 – Automatische Testfahrten vor jedem RPM** (Schritt 3 aus [docs/STABILITAET.md](docs/STABILITAET.md)):
 - Vor jedem RPM fährt die ganze App sieben Testfahrten gegen den Auto-Simulator, einmal normal und einmal mit Speicherprüfung: alle Seiten, Netz weg, Server hängt, Apps stumm, OBD-Adapter stumm, wildes Tippen, Kabel gezogen. Schlägt eine fehl, gibt es kein RPM.
 - Nachts kommt ein Dauerlauf von 2 Stunden dazu, der auf wachsenden Speicher achtet.

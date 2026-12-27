@@ -1453,8 +1453,9 @@ void MapView::drawSpeed(QPainter &p, double w, double h)
     if (!m_haveFix) return;
     const int kmh = int(speedNow() * 3.6 + 0.5);
     const bool over = m_speedLimit > 0 && kmh > m_speedLimit + 3; // a little tolerance
-    const double bh = h * 0.16, bw = bh * 1.35;
-    const QRectF box(10, h - bh - 10, bw, bh);
+    const double bh = m_cardH, bw = bh * 1.35;
+    const QRectF box(m_cardPad, h - m_cardPad - m_cardLift - bh, bw, bh);
+    double above = box.top() - 6;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     // Speed limit sign right of the speed: white disc, red ring, number
@@ -1475,15 +1476,16 @@ void MapView::drawSpeed(QPainter &p, double w, double h)
     if (m_ecoValue >= 0 || !m_ecoGear.isEmpty()) {
         const double ph = bh * 0.42;
         const QRectF pill(box.left(), box.top() - ph - 6, bw, ph);
-        p.setPen(QPen(m_night ? QColor(70, 76, 92) : QColor(200, 204, 214), 2));
-        p.setBrush(m_night ? QColor(20, 24, 34, 225) : QColor(255, 255, 255, 230));
-        p.drawRoundedRect(pill, ph / 2, ph / 2);
+        above = pill.top() - 6;
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_card);
+        p.drawRoundedRect(pill, 14, 14);
         // bar: green below the usual consumption, amber a bit above, red well above
         const QColor col = m_ecoPerHour ? QColor(120, 130, 150)
                            : m_ecoRatio <= 0.9 ? QColor(40, 170, 90) : m_ecoRatio <= 1.3 ? QColor(230, 160, 30) : QColor(215, 50, 40);
         if (m_ecoValue >= 0) {
             const double frac = m_ecoPerHour ? 0.15 : qBound(0.05, m_ecoRatio / 2.0, 1.0);
-            const QRectF bar(pill.left() + 6, pill.bottom() - 7, (pill.width() - 12) * frac, 4);
+            const QRectF bar(pill.left() + 12, pill.bottom() - 7, (pill.width() - 24) * frac, 4);
             p.setPen(Qt::NoPen);
             p.setBrush(col);
             p.drawRoundedRect(bar, 2, 2);
@@ -1492,26 +1494,26 @@ void MapView::drawSpeed(QPainter &p, double w, double h)
         ef.setBold(true);
         ef.setPixelSize(int(ph * 0.46));
         p.setFont(ef);
-        p.setPen(m_night ? QColor(230, 234, 242) : QColor(25, 28, 38));
+        p.setPen(m_cardText);
         QString t;
         if (m_ecoValue >= 0)
             t = QLocale(QLocale::German).toString(m_ecoValue, 'f', 1) + (m_ecoPerHour ? QStringLiteral(" l/h") : QStringLiteral(" l"));
         if (!m_ecoGear.isEmpty()) t += (t.isEmpty() ? QString() : QStringLiteral("  ")) + m_ecoGear;
         p.drawText(pill.adjusted(0, 0, 0, -5), Qt::AlignCenter, t);
     }
-    p.setPen(QPen(over ? QColor(215, 40, 35) : m_night ? QColor(70, 76, 92) : QColor(200, 204, 214), over ? 4 : 2));
-    p.setBrush(m_night ? QColor(20, 24, 34, 225) : QColor(255, 255, 255, 230));
-    p.drawRoundedRect(box, 12, 12);
+    p.setPen(over ? QPen(QColor(215, 40, 35), 4) : QPen(Qt::NoPen));
+    p.setBrush(m_card);
+    p.drawRoundedRect(box, 14, 14);
     QFont f = p.font();
     f.setBold(true);
     f.setPixelSize(int(bh * 0.5));
     p.setFont(f);
-    p.setPen(over ? QColor(215, 40, 35) : m_night ? QColor(230, 234, 242) : QColor(25, 28, 38));
+    p.setPen(over ? QColor(215, 40, 35) : m_cardText);
     p.drawText(QRectF(box.left(), box.top() + bh * 0.04, bw, bh * 0.62), Qt::AlignCenter, QString::number(kmh));
     f.setBold(false);
     f.setPixelSize(int(bh * 0.2));
     p.setFont(f);
-    p.setPen(m_night ? QColor(150, 158, 175) : QColor(100, 106, 120));
+    p.setPen(m_cardDim);
     p.drawText(QRectF(box.left(), box.top() + bh * 0.62, bw, bh * 0.3), Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("km/h"));
     // Car GPS weak (few satellites) or estimating (tunnel)
     const bool weak = m_satsAge.isValid() && m_satsAge.elapsed() < 5000 && m_satsInUse >= 0 && m_satsInUse < 4;
@@ -1520,10 +1522,12 @@ void MapView::drawSpeed(QPainter &p, double w, double h)
         f.setBold(true);
         p.setFont(f);
         const QString t = m_dr ? QStringLiteral("ohne GPS") : QStringLiteral("GPS schwach (%1)").arg(m_satsInUse);
-        const QRectF tr(box.left(), box.top() - bh * 0.32, QFontMetricsF(f).width(t) + 14, bh * 0.28);
+        const QRectF tr(box.left(), above - bh * 0.3, QFontMetricsF(f).width(t) + 16, bh * 0.3);
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(235, 140, 20));
-        p.drawRoundedRect(tr, 6, 6);
+        QColor warn(215, 115, 0);
+        warn.setAlpha(m_card.alpha());
+        p.setBrush(warn);
+        p.drawRoundedRect(tr, tr.height() / 2, tr.height() / 2);
         p.setPen(Qt::white);
         p.drawText(tr, Qt::AlignCenter, t);
     }
@@ -1810,10 +1814,10 @@ void MapView::drawMapStatus(QPainter &p, double w, double h)
     f.setBold(true);
     p.setFont(f);
     const double tw = QFontMetricsF(f).width(text) + h / 20;
-    const QRectF r(w / 2 - tw / 2, h * 0.16, tw, h / 14);
+    const QRectF r(w / 2 - tw / 2, h * 0.5, tw, h / 14); // clear of the cards on top
     p.setPen(Qt::NoPen);
-    p.setBrush(m_night ? QColor(40, 44, 56, 220) : QColor(255, 255, 255, 225));
-    p.drawRoundedRect(r, r.height() / 2, r.height() / 2);
+    p.setBrush(m_card);
+    p.drawRoundedRect(r, 14, 14);
     p.setPen(m_night ? QColor(240, 190, 90) : QColor(170, 90, 0));
     p.drawText(r, Qt::AlignCenter, text);
 }

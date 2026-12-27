@@ -33,6 +33,7 @@
 #include "phone/callmonitor.h"
 #include "phone/phonestatus.h"
 #include "phone/smssender.h"
+#include "video/carscreen.h"
 #include "weather/weather.h"
 
 #include <QBuffer>
@@ -682,6 +683,24 @@ void overpassFallback()
     // left like this for appSelfTest(): it has to use the second one as well
 }
 
+// The bell for unread messages once covered the small player's button on the map
+void mapButtons()
+{
+    MapView map;
+    CarScreen s;
+    s.setMap(&map);
+    s.setNowPlaying(true, "Player", "Titel", "", "", QImage(), true, 0, 0);
+    s.setUnread(3, false);
+    QStringList got;
+    QObject::connect(&s, &CarScreen::mediaCommand, [&](const QString &c) { got << c; });
+    QObject::connect(&s, &CarScreen::readRequested, [&] { got << "lesen"; });
+    auto tap = [&](int x, int y) { s.render(); s.touch(0, x, y); s.touch(1, x, y); };
+    tap(50, 160); // Karte
+    tap(745, 408);
+    tap(753, 330);
+    check("Karte: Player und Glocke frei", got == QStringList({"playpause", "lesen"}), got.join(", "));
+}
+
 // A lost cable and a car that only stopped the data must read differently in the log
 void usbLine()
 {
@@ -917,6 +936,7 @@ int main(int argc, char **argv)
     run();
     overpassFallback();
     usbLine();
+    mapButtons();
     const QString stats = Services::takeStats();
     check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);
     appSelfTest();

@@ -53,6 +53,9 @@ public:
     // Traffic on the route: lines (lat, lon) with colour; one point = warning sign
     struct Mark { QVector<QPointF> line; QColor color; };
     void setTraffic(const QVector<Mark> &marks) { m_traffic = marks; }
+    // Look of the speed box: the same as the car screen's cards on the map
+    void setCardStyle(const QColor &card, const QColor &text, const QColor &dim, int pad, int height, int lift)
+    { m_card = card; m_cardText = text; m_cardDim = dim; m_cardPad = pad; m_cardH = height; m_cardLift = lift; }
     void setSpeedLimit(int kmh) { m_speedLimit = kmh; } // 0 = unknown
     // Eco trainer above the speed: consumption now (value < 0 hides it),
     // ratio against the usual one (colour), gear hint like "↑4"
@@ -90,6 +93,8 @@ signals:
     void log(const QString &line);
 
 private:
+    QColor m_card = QColor(8, 10, 16, 215), m_cardText = Qt::white, m_cardDim = Qt::gray;
+    int m_cardPad = 16, m_cardH = 78, m_cardLift = 15; // lift: room for the credits below
     QPointF worldPixel(double lat, double lon, int z) const;
     void request(int z, int x, int y);
     void onReply(QNetworkReply *reply);

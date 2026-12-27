@@ -280,13 +280,18 @@ void CarScreen::drawBell(QPainter &p)
     const Palette c = pal();
     const int d = qMax(48, m_safe.height() / 8);
     const int pad = padding();
-    const QRect r(m_area.right() - pad - d, m_area.bottom() - pad - d - m_safe.height() / 14, d, d);
+    QRect r(m_area.right() - pad - d, m_area.bottom() - pad - d - m_safe.height() / 14, d, d);
+    const bool onMap = m_page == Navigation && m_map && !m_navChoosing;
+    // above the small player, not on its button
+    if (onMap && m_miniPlayerShown) r.moveTop(m_area.bottom() - pad - m_safe.height() / 32 - mapCardHeight() - mapGap() - d);
     m_bellRect = r.adjusted(-6, -6, 6, 6); // easy to hit
     p.save();
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 70));
-    p.drawEllipse(QRectF(r).translated(0, 3));
-    p.setBrush(m_reading ? c.accent : c.panel);
+    if (!onMap) {
+        p.setBrush(QColor(0, 0, 0, 70));
+        p.drawEllipse(QRectF(r).translated(0, 3));
+    }
+    p.setBrush(onMap ? mapGlass(m_reading ? c.accent : QColor()) : m_reading ? c.accent : c.panel);
     p.drawEllipse(r);
     drawMdi(p, QRectF(r).adjusted(d * 0.25, d * 0.25, -d * 0.25, -d * 0.25),
             m_reading ? QStringLiteral("pause") : QStringLiteral("bell"), m_reading ? QColor(255, 255, 255) : c.accent);
@@ -1051,6 +1056,31 @@ void CarScreen::phoneTap(const QPoint &pt)
         }
 }
 
+// Everything lying on the map looks the same: one see-through ground, one corner
+// radius, no frames. Two heights: cards (turn, arrival, player, speed) and rows
+// (lanes, warning, buttons, 1/8 of the screen).
+static const int kMapAlpha = 215;
+
+QColor CarScreen::mapGlass(QColor c) const
+{
+    if (!c.isValid()) c = lightUi() ? pal().panel : pal().bg; // lighter / darker than the map
+    c.setAlpha(kMapAlpha);
+    return c;
+}
+
+void CarScreen::mapCard(QPainter &p, const QRect &r, const QColor &colour)
+{
+    p.setPen(Qt::NoPen);
+    p.setBrush(mapGlass(colour));
+    p.drawRoundedRect(r, 14, 14);
+}
+
+void CarScreen::styleMap()
+{
+    const Palette c = pal();
+    m_map->setCardStyle(mapGlass(), c.text, c.dim, padding(), mapCardHeight(), m_safe.height() / 32);
+}
+
 void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
 {
     const Palette c = pal();
@@ -1059,16 +1089,17 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
     const QRect area = m_area;
     const int pad = padding();
     // Song + buttons bottom right (the speed box is bottom left, the credits below)
-    const int mh = bar * 11 / 10, mw = mh * 2 - 4; // cover + play/pause only: small, clear of the car
+    const int gap = mapGap(), big = mapCardHeight();
+    const int mh = big, mw = mh * 2 - 4; // cover + play/pause only: small, clear of the car
     const QRect miniRect(area.right() - pad - mw + 1, area.bottom() - pad - mh - bar / 4, mw, mh);
     m_miniPlayerShown = miniPlayerWanted();
     {
         // Where the cards/buttons go (map coordinates), names stay clear of them
         QVector<QRectF> covered;
         if (m_nav.running) {
-            covered << QRectF(0, 0, area.width() * 2 / 5 + pad * 2, bar * 13 / 10 + bar * 2 / 3 + pad * 2 + (m_trafficTitle.isEmpty() ? 0 : bar + 10)
-                                                                   + (m_nav.lanes.isEmpty() ? 0 : bar * 4 / 5 + 8))
-                    << QRectF(area.width() - area.width() * 3 / 10 - pad * 2, 0, area.width() * 3 / 10 + pad * 2, bar * 2 + bar * 4 / 5 + pad * 3);
+            covered << QRectF(0, 0, area.width() * 2 / 5 + pad * 2, big + pad * 2 + (m_nav.alongRoute ? 0 : bar * 2 / 3 + gap)
+                                                                   + (m_trafficTitle.isEmpty() ? 0 : bar + gap) + (m_nav.lanes.isEmpty() ? 0 : bar + gap))
+                    << QRectF(area.width() - area.width() * 3 / 10 - pad * 2, 0, area.width() * 3 / 10 + pad * 2, big + (bar + gap) * 2 + pad * 2);
         } else {
             covered << QRectF(0, 0, bar * 3 + pad * 2, bar + pad * 2);
             if (m_nav.app && m_nav.hasRoute) covered << QRectF(bar * 3, 0, bar * 6 + pad * 3, bar + pad * 2);
@@ -1076,15 +1107,12 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
         if (miniPlayerWanted()) covered << QRectF(miniRect.translated(-area.topLeft())).adjusted(-pad, -pad, pad, pad);
         m_map->setCovered(covered);
     }
+    styleMap();
     m_map->paint(p, area);
     if (m_miniPlayerShown) drawMiniPlayer(p, miniRect);
     QFont f = p.font();
-    QColor card = c.bg;
-    card.setAlpha(215);
     auto button = [&](const QRect &r, const QString &kind, const QString &label, const QColor &bg, const QColor &fg) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(bg);
-        p.drawRoundedRect(r, 12, 12);
+        mapCard(p, r, bg);
         f.setPixelSize(bar * 2 / 5);
         f.setBold(true);
         p.setFont(f);
@@ -1099,11 +1127,9 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
     };
     if (m_nav.running) {
         // Turn card top left; arrival + small stop button top right; the rest is map.
-        const QSize cs(area.width() * 2 / 5, bar * 13 / 10);
+        const QSize cs(area.width() * 2 / 5, big);
         const QRect cardR(area.left() + pad, area.top() + pad, cs.width(), cs.height());
-        p.setPen(Qt::NoPen);
-        p.setBrush(card);
-        p.drawRoundedRect(cardR, 14, 14);
+        mapCard(p, cardR);
         const int is = cs.height() - 16;
         drawManeuver(p, QRect(cardR.left() + 8, cardR.top() + 8, is, is), false);
         const QRect tr(cardR.left() + is + 18, cardR.top() + 6, cardR.width() - is - 26, cardR.height() - 12);
@@ -1120,48 +1146,52 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
         drawFit(p, QRect(tr.left(), tr.top() + tr.height() * 11 / 20, tr.width(), tr.height() * 9 / 20),
                 Qt::AlignLeft | Qt::AlignVCenter, street);
         // Arrival: compact card in the upper right corner, stop as a round button below it
-        const int sb = bar * 14 / 15;
-        const QRect strip(area.right() - pad - area.width() * 3 / 10, area.top() + pad, area.width() * 3 / 10, bar * 6 / 5);
-        const QRect stopR(area.right() - pad - sb, strip.bottom() + pad, sb, sb);
-        p.setPen(Qt::NoPen);
-        p.setBrush(card);
-        p.drawRoundedRect(strip, 12, 12);
+        const int sb = bar;
+        const QRect strip(area.right() - pad - area.width() * 3 / 10, area.top() + pad, area.width() * 3 / 10, big);
+        const QRect stopR(area.right() - pad - sb, strip.bottom() + 1 + gap, sb, sb);
+        mapCard(p, strip);
         const QRect sr = strip.adjusted(12, 3, -12, -7);
-        f.setPixelSize(strip.height() * 2 / 5);
+        f.setPixelSize(bar * 2 / 5);
         f.setBold(true);
         p.setFont(f);
         p.setPen(c.text);
         drawFit(p, QRect(sr.left(), sr.top(), sr.width(), sr.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter,
                 QStringLiteral("%1 · %2").arg(m_nav.destDist, m_nav.destTime));
-        f.setPixelSize(strip.height() * 3 / 10);
+        f.setPixelSize(cs.height() / 4);
         f.setBold(false);
         p.setFont(f);
         p.setPen(c.dim);
         if (!m_nav.destDelay.isEmpty()) p.setPen(lightUi() ? QColor(185, 95, 0) : QColor(240, 170, 40));
         drawFit(p, QRect(sr.left(), sr.top() + sr.height() * 11 / 20, sr.width(), sr.height() * 9 / 20),
-                Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Ankunft %1").arg(m_nav.destEta)
-                                                  + (m_nav.destDelay.isEmpty() ? QString() : QStringLiteral(" · ") + m_nav.destDelay));
+                Qt::AlignLeft | Qt::AlignVCenter, m_nav.destDelay.isEmpty() ? QStringLiteral("Ankunft %1").arg(m_nav.destEta)
+                                           : QStringLiteral("%1 · %2").arg(m_nav.destEta, m_nav.destDelay)); // no room for the word: same size as the others
         p.setPen(Qt::NoPen);
         p.setBrush(c.accent);
         p.drawRoundedRect(QRect(strip.left() + 10, strip.bottom() - 5, (strip.width() - 20) * qBound(0, m_nav.progress, 100) / 100, 3), 1, 1);
+        int below = cardR.bottom() + 1 + gap;
+        if (!m_nav.alongRoute) {
+            const QRect off(cardR.left(), below, cardR.width(), bar * 2 / 3);
+            mapCard(p, off);
+            f.setPixelSize(cs.height() / 4);
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(lightUi() ? QColor(185, 95, 0) : QColor(240, 170, 40));
+            drawFit(p, off.adjusted(12, 0, -12, 0), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Abseits der Route"));
+            below = off.bottom() + 1 + gap;
+        }
         // Lanes below the turn card (which lane to take)
-        int below = cardR.bottom() + 8 + (m_nav.alongRoute ? 0 : bar / 2);
         if (!m_nav.lanes.isEmpty()) {
             const int n = m_nav.lanes.count(QLatin1Char(',')) + 1;
-            const int lh = bar * 4 / 5, lw = qMin(lh * 4 / 5, (cardR.width() - 16) / n);
+            const int lh = bar, lw = qMin(lh * 3 / 4, (cardR.width() - 16) / n);
             const QRect lr(cardR.left(), below, n * lw + 16, lh);
-            p.setPen(Qt::NoPen);
-            p.setBrush(card);
-            p.drawRoundedRect(lr, 12, 12);
+            mapCard(p, lr);
             drawLanes(p, lr.adjusted(8, 4, -8, -4), m_nav.lanes);
-            below = lr.bottom() + 8;
+            below = lr.bottom() + 1 + gap;
         }
         // Traffic warning below that
         if (!m_trafficTitle.isEmpty()) {
             const QRect wr(cardR.left(), below, cardR.width(), bar);
-            p.setPen(Qt::NoPen);
-            p.setBrush(m_trafficSevere ? QColor(205, 45, 40) : QColor(235, 140, 20));
-            p.drawRoundedRect(wr, 12, 12);
+            mapCard(p, wr, m_trafficSevere ? QColor(205, 45, 40) : QColor(215, 115, 0));
             const int is = wr.height() * 3 / 5;
             drawMdi(p, QRectF(wr.left() + 10, wr.center().y() - is / 2.0, is, is), QStringLiteral("alert"), Qt::white);
             const QRect tr2 = wr.adjusted(is + 20, 3, -10, -4);
@@ -1170,33 +1200,27 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
             p.setFont(f);
             p.setPen(Qt::white);
             drawFit(p, QRect(tr2.left(), tr2.top(), tr2.width(), tr2.height() * 11 / 20), Qt::AlignLeft | Qt::AlignVCenter, m_trafficTitle);
-            f.setPixelSize(wr.height() * 3 / 10);
+            f.setPixelSize(cs.height() / 4);
             f.setBold(false);
             p.setFont(f);
             drawFit(p, QRect(tr2.left(), tr2.top() + tr2.height() * 11 / 20, tr2.width(), tr2.height() * 9 / 20),
                     Qt::AlignLeft | Qt::AlignVCenter, m_trafficSub);
         }
-        if (!m_nav.alongRoute) {
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(lightUi() ? QColor(185, 95, 0) : QColor(240, 170, 40));
-            p.drawText(QRect(cardR.left(), cardR.bottom() + 4, cardR.width(), bar / 2), Qt::AlignLeft | Qt::AlignVCenter,
-                       QStringLiteral("Abseits der Route"));
-        }
         p.setPen(Qt::NoPen);
-        p.setBrush(card);
+        p.setBrush(mapGlass());
         p.drawEllipse(stopR);
         drawMdi(p, QRectF(stopR).adjusted(sb / 4.0, sb / 4.0, -sb / 4.0, -sb / 4.0), QStringLiteral("close"), QColor(235, 75, 60));
-        m_navButtons.append({stopR.adjusted(-8, -8, 8, 8), QStringLiteral("stopnav"), QString()}); // easier to hit
+        m_navButtons.append({stopR.adjusted(-8, -4, 8, 4), QStringLiteral("stopnav"), QString()}); // easier to hit
         // below it: keep this destination as a favourite (once; renamed on the phone)
         bool destIsFav = m_navDestTitle.isEmpty();
         for (const auto &fv : m_favorites) if (fv.first == m_navDestTitle || fv.second == m_navDestTitle) destIsFav = true;
         if (!destIsFav) {
-            const QRect favR = stopR.translated(0, stopR.height() + sb / 3);
-            p.setBrush(card);
+            const QRect favR = stopR.translated(0, sb + gap);
+            p.setPen(Qt::NoPen);
+            p.setBrush(mapGlass());
             p.drawEllipse(favR);
             drawMdi(p, QRectF(favR).adjusted(sb / 4.0, sb / 4.0, -sb / 4.0, -sb / 4.0), QStringLiteral("star"), c.accent);
-            m_navButtons.append({favR.adjusted(-8, -4, 8, 8), QStringLiteral("savedest"), QString()});
+            m_navButtons.append({favR.adjusted(-8, -4, 8, 4), QStringLiteral("savedest"), QString()});
         }
         return;
     }
@@ -1227,11 +1251,7 @@ bool CarScreen::miniPlayerWanted() const
 void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
 {
     const Palette c = pal();
-    QColor card = c.bg;
-    card.setAlpha(225);
-    p.setPen(Qt::NoPen);
-    p.setBrush(card);
-    p.drawRoundedRect(r, 14, 14);
+    mapCard(p, r);
     const int in = 6;
     const QRect cover(r.left() + in, r.top() + in, r.height() - 2 * in, r.height() - 2 * in);
     if (radioMini()) { // car radio: picture (tap: Autoradio page), next station
@@ -3045,17 +3065,14 @@ void CarScreen::drawHomeSplit(QPainter &p)
     QFont f = p.font();
 
     // Map, with the next turn on it
-    const QRect turnR(mapR.left() + pad, mapR.top() + pad, mapR.width() * 3 / 5, bar * 13 / 10);
+    const QRect turnR(mapR.left() + pad, mapR.top() + pad, mapR.width() * 3 / 5, mapCardHeight());
     m_map->setCovered(m_nav.running ? QVector<QRectF>{QRectF(0, 0, turnR.width() + pad * 2, turnR.height() + pad * 2)}
                                     : QVector<QRectF>());
+    styleMap();
     m_map->paint(p, mapR);
     m_homeButtons.append({mapR, QStringLiteral("map")});
-    QColor card = c.bg;
-    card.setAlpha(215);
     if (m_nav.running) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(card);
-        p.drawRoundedRect(turnR, 14, 14);
+        mapCard(p, turnR);
         const int is = turnR.height() - 16;
         drawManeuver(p, QRect(turnR.left() + 8, turnR.top() + 8, is, is), false);
         const QRect tr(turnR.left() + is + 18, turnR.top() + 6, turnR.width() - is - 26, turnR.height() - 12);
