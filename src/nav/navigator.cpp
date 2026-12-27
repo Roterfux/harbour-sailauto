@@ -147,9 +147,8 @@ void Navigator::requestRoute(bool reroute)
         url.setQuery(q);
         QNetworkRequest r(url);
         r.setRawHeader("User-Agent", "SailAuto (Sailfish OS car navigation)");
-        QNetworkReply *rep = m_net->get(r);
-        // No answer: give up, else m_busy stays set and no route comes any more
-        QTimer::singleShot(online ? 30000 : 20000, rep, [rep]() { if (rep->isRunning()) rep->abort(); });
+        // No answer: given up, else m_busy stays set and no route comes any more
+        QNetworkReply *rep = Services::watch(m_net->get(r), Services::Urgent, online ? 30000 : 20000);
         connect(rep, &QNetworkReply::finished, this, [this, rep, online, reroute, self, json, gen]() {
             rep->deleteLater();
             if (gen != m_routeGen) { // destination or stop changed meanwhile: route for the new one
@@ -167,6 +166,7 @@ void Navigator::requestRoute(bool reroute)
             m_busy = false;
             if (!ok && m_active && useStoredRoute()) return; // no network: the route kept from before
             if (!ok) {
+                m_pause.fail();
                 const QString err = QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString();
                 emit log(QStringLiteral("Navigation (SailAuto): keine Route (%1)").arg(err.isEmpty() ? Services::errorText(rep) : err.left(120)));
                 m_state.narrative = QStringLiteral("Keine Route gefunden");
@@ -262,7 +262,7 @@ void Navigator::updatePosition(double lat, double lon, double bearing, double sp
     m_havePos = true;
     if (!m_active) return;
     if (m_shape.isEmpty()) {
-        if (first || !m_busy) requestRoute(false);
+        if (first || !m_pause.on(10000)) requestRoute(false); // no route: not again with every position
         return;
     }
     // Match to the route: nearest point on segments around the last match.
@@ -307,9 +307,8 @@ void Navigator::requestLanes(const QByteArray &json, bool online)
     url.setQuery(q);
     QNetworkRequest r(url);
     r.setRawHeader("User-Agent", "SailAuto (Sailfish OS car navigation)");
-    QNetworkReply *rep = m_net->get(r);
+    QNetworkReply *rep = Services::watch(m_net->get(r), Services::Normal, 30000);
     const int routeSize = m_shape.size(), gen = m_routeGen;
-    QTimer::singleShot(30000, rep, [rep]() { if (rep->isRunning()) rep->abort(); });
     connect(rep, &QNetworkReply::finished, this, [this, rep, routeSize, gen]() {
         rep->deleteLater();
         if (rep->error() != QNetworkReply::NoError || gen != m_routeGen || routeSize != m_shape.size() || !m_active) return; // no lanes then

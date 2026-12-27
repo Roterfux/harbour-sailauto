@@ -36,10 +36,9 @@ void GeoSearch::search(const QString &text)
     }
     url.setQuery(q);
     emit log(QStringLiteral("Navigation: suche in OSM Scout Server am Telefon …"));
-    QNetworkReply *r = m_net->get(QNetworkRequest(url));
+    QNetworkReply *r = Services::watch(m_net->get(QNetworkRequest(url)), Services::Urgent, 20000);
     // Generous: OSM Scout Server may still be starting (see its API notes). Without any limit a
     // server that accepts the connection and never answers left the search hanging for good.
-    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
     connect(r, &QNetworkReply::finished, this, [this, r, text, gen]() {
         r->deleteLater();
         if (gen != m_gen) return;
@@ -87,8 +86,7 @@ void GeoSearch::searchPhoton(const QString &text, const QString &firstError)
     emit log(firstError.isEmpty() ? QStringLiteral("Navigation: suche online (Photon) …")
                                   : QStringLiteral("Navigation: %1, suche online (Photon) …").arg(firstError));
     const int gen = m_gen;
-    QNetworkReply *r = m_net->get(req);
-    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Urgent, 20000);
     connect(r, &QNetworkReply::finished, this, [this, r, text, firstError, gen]() {
         r->deleteLater();
         if (gen != m_gen) return;

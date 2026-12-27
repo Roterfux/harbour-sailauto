@@ -1962,6 +1962,8 @@ void CarScreen::drawWeatherPage(QPainter &p, const QRect &body)
     QString info;
     if (m_wxTab == 3 && m_routeWx.valid && !m_routeWx.points.isEmpty())
         info = QStringLiteral("Ankunft %1").arg(m_routeWx.points.last().eta.toString(QStringLiteral("HH:mm")));
+    else if (m_wxTab != 0 && m_weather.valid && m_weather.fetched.secsTo(QDateTime::currentDateTime()) > 40 * 60)
+        info = QStringLiteral("Stand ") + m_weather.fetched.toString(QStringLiteral("HH:mm")); // no news for long: say so on every tab
     else if (m_wxTab == 1)
         info = QStringLiteral("━ Temp.  ┅ gefühlt  ▮ Regen");
     else if (m_wxTab == 2 && !m_weather.models.isEmpty())

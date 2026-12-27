@@ -53,6 +53,7 @@ private:
     QNetworkAccessManager *m_net;
     QString m_key;
     QTimer m_timer;
+    bool m_waiting = false;            // others go first on a weak network
     QVector<QPointF> m_route;          // lat, lon
     QVector<double> m_cum;             // metres along the route
     double m_posAlong = 0;             // where we are on the route (m)

@@ -253,8 +253,7 @@ void AppSources::fetchFeed(int i, const QUrl &url, int depth)
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
     req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
-    QNetworkReply *r = m_net->get(req);
-    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Normal, 20000);
     connect(r, &QNetworkReply::finished, this, [this, r, i, depth]() {
         r->deleteLater();
         if (i < m_podcasts.size()) {

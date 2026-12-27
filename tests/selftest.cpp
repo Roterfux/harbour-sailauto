@@ -11,6 +11,7 @@
 #include "car/carwatch.h"
 #include "car/obd.h"
 #include "nav/mapview.h"
+#include "phone/phonestatus.h"
 #undef private
 #include "diag/watchdog.h"
 #include "media/mprisclient.h"
@@ -31,7 +32,6 @@
 #include "net/selftest.h"
 #include "net/services.h"
 #include "phone/callmonitor.h"
-#include "phone/phonestatus.h"
 #include "phone/smssender.h"
 #include "video/carscreen.h"
 #include "weather/weather.h"
@@ -77,6 +77,8 @@ namespace {
 QStringList hits;  // request paths the fake server saw
 quint16 port = 0;
 int failed = 0, passed = 0;
+int throttle = 0;  // bytes per second for all connections together, like one weak mobile link; 0: full speed
+QList<QPair<QPointer<QTcpSocket>, QByteArray>> line; // what still has to go over it
 
 QByteArray json(const QJsonValue &v)
 {
@@ -189,8 +191,28 @@ class OnlyLocal : public QNetworkProxyFactory
     }
 };
 
+// The weak link: every open answer gets the same small share
+void trickle()
+{
+    static double credit = 0;
+    credit = throttle > 0 ? qMin(credit + throttle * 0.025, 1000.0) : 1e9;
+    while (credit >= 1 && !line.isEmpty()) {
+        auto one = line.takeFirst();
+        if (!one.first || one.first->state() != QAbstractSocket::ConnectedState) continue; // given up
+        const int n = throttle > 0 ? 50 : one.second.size();
+        one.first->write(one.second.left(n));
+        credit -= n;
+        one.second.remove(0, n);
+        if (one.second.isEmpty()) one.first->disconnectFromHost();
+        else line.append(one);
+    }
+}
+
 void serve(QTcpServer &server)
 {
+    auto *clock = new QTimer(&server);
+    QObject::connect(clock, &QTimer::timeout, &trickle);
+    clock->start(25);
     QObject::connect(&server, &QTcpServer::newConnection, [&server]() {
         QTcpSocket *s = server.nextPendingConnection();
         QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
@@ -207,6 +229,7 @@ void serve(QTcpServer &server)
             const QString path = QString::fromLatin1(target).section('?', 0, 0);
             const QString query = QUrl::fromPercentEncoding(target.mid(path.size() + 1));
             hits << path;
+            if (path == "/never") return;
             QByteArray body, extra;
             if (path == "/stream") { // internet radio with a title
                 QByteArray meta = "StreamTitle='Band - Testlied';";
@@ -216,8 +239,18 @@ void serve(QTcpServer &server)
             } else {
                 body = answer(path, query);
             }
-            s->write(QByteArray(body.isEmpty() ? "HTTP/1.1 404 Not Found\r\n" : "HTTP/1.1 200 OK\r\n") + extra
-                     + "Connection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            if (throttle > 0) { // as big as in real life
+                if (path == "/photon") body += QByteArray(4000, ' ');
+                else if (path.startsWith("/vt/")) body = QByteArray("\x1a\x00", 2).repeated(15000);
+                else if (!body.isEmpty()) body += QByteArray(15000, ' ');
+            }
+            const QByteArray all = QByteArray(body.isEmpty() ? "HTTP/1.1 404 Not Found\r\n" : "HTTP/1.1 200 OK\r\n") + extra
+                     + "Connection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body;
+            if (throttle > 0) {
+                line.append(qMakePair(QPointer<QTcpSocket>(s), all));
+                return;
+            }
+            s->write(all);
             s->disconnectFromHost();
         });
     });
@@ -368,6 +401,134 @@ void run()
         wait([&] { return !m.m_places.isEmpty(); });
         check("Ortsschilder", m.m_places.size() == 1 && m.m_places[0].name == "Testdorf");
         check("Geländedaten", hit("/terrain/"));
+    }
+}
+
+int count(const QString &prefix)
+{
+    int n = 0;
+    for (const QString &h : hits) n += h.startsWith(prefix);
+    return n;
+}
+
+// Step 4 of docs/STABILITAET.md: on a weak mobile link the search comes first
+void weakNet()
+{
+    const double lat = 47.0, lon = 15.0; // no tiles kept from there
+    QObject owner;
+    { // the phone's word for it
+        PhoneStatus phone;
+        PhoneState s;
+        s.signal = 40;
+        s.tech = "2G";
+        phone.update(s);
+        const bool slow = Services::weak();
+        s.wifi = true; // 2G for calls, but the data go over WLAN
+        phone.update(s);
+        check("Netz: 2G erkannt", slow && !Services::weak());
+    }
+    { // time limit: only without progress
+        QNetworkAccessManager *net = Services::newNet(&owner);
+        auto ask = [&](const QString &path, qint64 *ms) {
+            QElapsedTimer t;
+            t.start();
+            QNetworkReply *r = Services::watch(net->get(QNetworkRequest(QUrl(base() + path))), Services::Normal, 800);
+            wait([&] { return r->isFinished(); });
+            *ms = t.elapsed();
+            r->deleteLater();
+            return r->error();
+        };
+        qint64 slow = 0, never = 0;
+        throttle = 10000;
+        const auto e1 = ask("/warn", &slow);
+        throttle = 0;
+        const auto e2 = ask("/never", &never);
+        check("Netz: langsam ist nicht tot", e1 == QNetworkReply::NoError && slow > 1000, QStringLiteral("%1 ms").arg(slow));
+        check("Netz: ohne Antwort Schluss", e2 == QNetworkReply::OperationCanceledError && never > 700 && never < 2000, QStringLiteral("%1 ms").arg(never));
+    }
+    {
+        throttle = 6000;
+        Services::setSlowMobile(true);
+        hits.clear();
+        MapView m;
+        SpeedCams cams;
+        WeatherClient w;
+        QImage img(800, 480, QImage::Format_RGB32);
+        bool others = false;
+        QTimer tick; // the app's own rhythm: position and picture
+        QObject::connect(&tick, &QTimer::timeout, [&] {
+            m.updateFix(lat, lon, 0, 10);
+            QPainter p(&img);
+            m.paint(p, img.rect());
+            if (!others) return;
+            w.setPosition(lat, lon);
+            cams.update(lat, lon);
+        });
+        tick.start(100);
+        wait([&] { return hit("/vt/"); });
+        wait([] { return false; }, 500);
+        const int tiles = count("/vt/");
+        check("Schwaches Netz: Kacheln", tiles >= 1 && tiles <= 2, QStringLiteral("%1 zugleich").arg(tiles));
+        GeoSearch g;
+        QString got;
+        QObject::connect(&g, &GeoSearch::finished, &owner, [&](const QString &, const QVector<GeoResult> &r, const QString &e) {
+            got = r.isEmpty() ? e : r.first().title;
+        });
+        QElapsedTimer t;
+        t.start();
+        g.search("gasse");
+        others = true;
+        wait([&] { return !got.isEmpty(); }, 25000);
+        const bool before = hit("/weather") || hit("/overpass");
+        check("Schwaches Netz: Suche", got == "Online Gasse" && t.elapsed() < 4000, QStringLiteral("%1 nach %2 ms").arg(got).arg(t.elapsed()));
+        check("Schwaches Netz: Rest wartet", !before);
+        throttle = 60000;
+        wait([&] { return w.data().valid && !cams.cams().isEmpty(); }, 12000);
+        check("Schwaches Netz: Rest kommt nach", w.data().valid && cams.cams().size() == 1);
+        const int then = count("/vt/");
+        Services::setSlowMobile(false);
+        throttle = 0;
+        wait([&] { return count("/vt/") > then; });
+        check("Schwaches Netz: Karte kommt nach", count("/vt/") > then);
+    }
+    line.clear();
+    { // the last good data stay, with their time
+        WeatherClient w;
+        w.setPosition(lat, lon);
+        wait([&] { return w.data().valid && w.data().warnings.size() == 1; });
+        const QByteArray weatherUrl = qgetenv("SAILAUTO_WEATHER_URL"), warnUrl = qgetenv("SAILAUTO_WARN_URL");
+        qputenv("SAILAUTO_WARN_URL", "http://127.0.0.1:9/x");
+        hits.clear();
+        w.setPosition(lat + 0.1, lon);
+        wait([&] { return hit("/weather"); });
+        wait([] { return false; }, 700);
+        check("Ohne Netz: Warnungen bleiben", w.data().warnings.size() == 1);
+        qputenv("SAILAUTO_WEATHER_URL", "http://127.0.0.1:9/x");
+        WeatherClient next; // the app starts again without internet
+        next.setPosition(lat + 0.1, lon);
+        wait([] { return false; }, 300);
+        check("Ohne Netz: letztes Wetter", next.data().valid && qRound(next.data().temp) == 7 && next.data().fetched.isValid());
+        WeatherClient far;
+        far.setPosition(lat + 3, lon);
+        check("Ohne Netz: nur von hier", !far.data().valid);
+        qputenv("SAILAUTO_WEATHER_URL", weatherUrl);
+        qputenv("SAILAUTO_WARN_URL", warnUrl);
+    }
+    { // no route: not again with every position
+        const QByteArray url = qgetenv("SAILAUTO_ROUTE_URL"), online = qgetenv("SAILAUTO_ROUTE_ONLINE_URL");
+        qputenv("SAILAUTO_ROUTE_URL", (base() + "/nichts").toLatin1());
+        qputenv("SAILAUTO_ROUTE_ONLINE_URL", (base() + "/nichts").toLatin1());
+        hits.clear();
+        Navigator n;
+        n.setDestination("Fern", lat, lon);
+        QTimer fix;
+        QObject::connect(&fix, &QTimer::timeout, [&] { n.updatePosition(lat - 0.1, lon, 0, 10); });
+        fix.start(100);
+        wait([] { return false; }, 2000);
+        check("Ohne Netz: Route mit Pause", count("/nichts") >= 1 && count("/nichts") <= 2, QStringLiteral("%1 Anfragen in 2 s").arg(count("/nichts")));
+        n.stop();
+        qputenv("SAILAUTO_ROUTE_URL", url);
+        qputenv("SAILAUTO_ROUTE_ONLINE_URL", online);
     }
 }
 
@@ -913,6 +1074,7 @@ int main(int argc, char **argv)
     port = server.serverPort();
     serve(server);
     if (argc > 1 && QString(argv[1]) == "--serve") { // for tests/fahrt.py: the fake services alone
+        throttle = qEnvironmentVariableIntValue("SAILAUTO_TEST_THROTTLE");
         std::printf("%d\n", port);
         std::fflush(stdout);
         QTimer forget; // hours long: the list of requests must not grow
@@ -931,9 +1093,11 @@ int main(int argc, char **argv)
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
+    if (argc > 1 && QString(argv[1]) == "--weaknet") { qputenv("SAILAUTO_GEOCODER_URL", "http://127.0.0.1:9/scout"); weakNet(); return failed; }
     watchdog();
     otherApps();
     run();
+    weakNet();
     overpassFallback();
     usbLine();
     mapButtons();

@@ -86,8 +86,7 @@ void SpeedLimit::post(const QByteArray &json, bool online, int kind, int windowS
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     m_busy = true;
-    QNetworkReply *r = m_net->post(req, json);
-    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); }); // else m_busy stays set for good
+    QNetworkReply *r = Services::watch(m_net->post(req, json), Services::Normal, 30000);
     const int routeSize = m_route.size();
     connect(r, &QNetworkReply::finished, this, [this, r, json, online, kind, windowStart, routeSize]() {
         r->deleteLater();
@@ -99,7 +98,7 @@ void SpeedLimit::post(const QByteArray &json, bool online, int kind, int windowS
                 m_offlineFailed = true;
                 post(json, true, kind, windowStart);
             } else {
-                m_failClock.start();
+                m_pause.fail();
                 if (kind == Window) m_windowEnd = qMin(m_windowEnd, windowStart); // ask again later
                 if (!m_logged) {
                     m_logged = true;
@@ -128,10 +127,12 @@ void SpeedLimit::post(const QByteArray &json, bool online, int kind, int windowS
     });
 }
 
+bool SpeedLimit::askOnline() const { return m_offlineFailed || !Services::allowOffline(Services::Routing); }
+
 void SpeedLimit::requestWindow()
 {
     if (m_busy || m_windowEnd >= m_route.size() - 1) return;
-    if (m_failClock.isValid() && m_failClock.elapsed() < 60000) return;
+    if (m_pause.on(60000) || (askOnline() && Services::mustWait(Services::Normal))) return;
     // From the window end on, up to kWindowM (one point overlap)
     const int start = m_windowEnd;
     int end = start + 1;
@@ -152,13 +153,13 @@ void SpeedLimit::requestWindow()
     q.insert(QStringLiteral("filters"), filters);
     m_windowEnd = end;
     if (!Services::enabled(Services::Routing)) return;
-    post(QJsonDocument(q).toJson(QJsonDocument::Compact), m_offlineFailed || !Services::allowOffline(Services::Routing), Window, start);
+    post(QJsonDocument(q).toJson(QJsonDocument::Compact), askOnline(), Window, start);
 }
 
 void SpeedLimit::requestSnap()
 {
     if (m_busy || m_trail.size() < 3) return;
-    if (m_failClock.isValid() && m_failClock.elapsed() < 60000) return;
+    if (m_pause.on(60000) || (askOnline() && Services::mustWait(Services::Normal))) return;
     QJsonArray shape;
     for (const QPointF &p : m_trail) shape.append(QJsonObject{{QStringLiteral("lat"), p.x()}, {QStringLiteral("lon"), p.y()}});
     QJsonObject q;
@@ -170,7 +171,7 @@ void SpeedLimit::requestSnap()
     filters.insert(QStringLiteral("action"), QStringLiteral("include"));
     q.insert(QStringLiteral("filters"), filters);
     if (!Services::enabled(Services::Routing)) return;
-    post(QJsonDocument(q).toJson(QJsonDocument::Compact), m_offlineFailed || !Services::allowOffline(Services::Routing), Snap, 0);
+    post(QJsonDocument(q).toJson(QJsonDocument::Compact), askOnline(), Snap, 0);
 }
 
 void SpeedLimit::updatePosition(double lat, double lon, double speedMs)

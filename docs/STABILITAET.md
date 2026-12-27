@@ -42,11 +42,13 @@ Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 - Gegenprobe gemacht: ein Absturz, 2,5 s Stillstand und ein absichtlicher Zugriff auf freigegebenen Speicher fallen jeweils auf.
 - Nicht abgedeckt: Antwortet `connman` oder `ofono` nicht, wartet Qt selbst beim Start der App darauf (gesehen im Test, liegt nicht in unserem Code).
 
-### 4. Netz bei schwachem Empfang
-- Die Regeln liegen heute in jeder Klasse einzeln (Zeitgrenze, Pause nach Fehler, neuer Versuch). Eine gemeinsame Stelle dafür.
-- Bei 2G zuerst Route und Suche, dann Wetter und Blitzer, Bilder zuletzt.
-- Letzte gute Daten mit Uhrzeit weiter zeigen, statt leer zu werden.
-- Fertig, wenn: der Test mit gedrosseltem Netz eine Adresssuche schafft, während Wetter und Blitzer warten.
+### 4. Netz bei schwachem Empfang – erledigt (0.93.0)
+- Zeitgrenze, Rangfolge und Pause nach einem Fehler stehen an einer Stelle: `watch()`, `mustWait()` und `Pause` in `src/net/services.h`. Neue Abrufe gehen immer durch `watch()`.
+- Rang: 1. Route, Suche, Spritpreise, Rastplätze. 2. Wetter, Blitzer, Verkehr, Tempolimit. 3. Kartenbilder. Läuft etwas vom ersten Rang, fängt der Rest nicht an. Bei schwachem Netz werden laufende Kartenbilder dafür abgebrochen und danach neu geholt.
+- Schwach heißt: Das Telefon meldet 2G ohne WLAN, oder eine Kachel brauchte zuletzt über 6 s.
+- Die Zeitgrenze zählt nur ohne Fortschritt, höchstens das Vierfache insgesamt.
+- Das letzte Wetter liegt am Telefon und gilt 3 Stunden im Umkreis von etwa 30 km, mit Uhrzeit. Unwetterwarnungen bleiben bei einem Netzfehler stehen, bis sie ablaufen.
+- Geprüft von `weakNet()` im Selbsttest (`--weaknet` nur dieser Teil) und der Testfahrt `netz_schwach`.
 
 ### 5. Code aufteilen (laufend, nur wo ohnehin geändert wird)
 - `carscreen.cpp` (4900 Zeilen) und `controller.cpp` (4700 Zeilen) nach Seiten und Themen trennen, zuerst Radio und Musik.

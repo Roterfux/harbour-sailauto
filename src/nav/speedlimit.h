@@ -4,6 +4,8 @@
 // position. Without a route: the last positions are map-matched every 15 s.
 #pragma once
 
+#include "../net/services.h"
+
 #include <QElapsedTimer>
 #include <QObject>
 #include <QPointF>
@@ -28,6 +30,7 @@ signals:
     void log(const QString &line);
 
 private:
+    bool askOnline() const;
     void requestWindow();
     void requestSnap();
     void post(const QByteArray &json, bool online, int kind, int windowStart);
@@ -40,6 +43,7 @@ private:
     int m_routeIdx = 0;
     bool m_busy = false, m_offlineFailed = false, m_logged = false;
     QVector<QPointF> m_trail;      // recent positions without a route
-    QElapsedTimer m_snapClock, m_failClock; // no new tries for a minute after a failure
+    QElapsedTimer m_snapClock;
+    Services::Pause m_pause; // no new tries for a minute after a failure
     int m_limit = 0;
 };

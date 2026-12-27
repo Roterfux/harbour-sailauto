@@ -3,6 +3,11 @@
 #include "../net/services.h"
 
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <algorithm>
 #include <QHash>
 #include <QJsonArray>
@@ -29,9 +34,7 @@ QNetworkRequest makeRequest(const QUrl &url)
 // With a time limit: a hanging reply would keep m_busy set and stop the weather for good
 QNetworkReply *getTimed(QNetworkAccessManager *net, const QUrl &url)
 {
-    QNetworkReply *r = net->get(makeRequest(url));
-    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); });
-    return r;
+    return Services::watch(net->get(makeRequest(url)), Services::Normal, 30000);
 }
 
 qint64 nowSecs() { return QDateTime::currentMSecsSinceEpoch() / 1000; }
@@ -107,7 +110,6 @@ WeatherClient::WeatherClient(QObject *parent) : QObject(parent), m_net(Services:
 {
     // one retry timer: each failure restarts it (no new chain per failed attempt)
     m_retry.setSingleShot(true);
-    m_retry.setInterval(60000);
     connect(&m_retry, &QTimer::timeout, this, &WeatherClient::fetch);
 }
 
@@ -116,6 +118,7 @@ void WeatherClient::setPosition(double lat, double lon)
     m_lat = lat;
     m_lon = lon;
     m_havePos = true;
+    if (!m_data.valid) loadLast();
     const double moved = qAbs(lat - m_fetchedLat) + qAbs(lon - m_fetchedLon);
     if (!m_lastFetch.isValid() || m_lastFetch.elapsed() > 15 * 60 * 1000 || moved > 0.08) fetch();
 }
@@ -123,6 +126,10 @@ void WeatherClient::setPosition(double lat, double lon)
 void WeatherClient::fetch()
 {
     if (m_busy || !m_havePos || !Services::enabled(Services::Weather)) return;
+    if (Services::mustWait(Services::Normal)) {
+        if (!m_retry.isActive()) m_retry.start(3000);
+        return;
+    }
     m_busy = true;
     m_lastFetch.start();
     // Round: ~10 km is plenty for weather and keeps the exact position private.
@@ -156,93 +163,16 @@ void WeatherClient::fetch()
                 m_net->deleteLater();
                 m_net = Services::newNet(this);
             }
-            m_retry.start();
+            m_retry.start(60000);
             Services::diagnose(QStringLiteral("api.open-meteo.com"), this, [this](const QString &t) { emit log(t); });
             return;
         }
-        const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
-        const QJsonObject cur = o.value(QStringLiteral("current")).toObject();
-        if (cur.isEmpty()) {
+        const QByteArray body = r->readAll();
+        if (!parse(body, QDateTime::currentDateTime())) {
             emit log(QStringLiteral("Wetter: unerwartete Antwort"));
             return;
         }
-        const int off = o.value(QStringLiteral("utc_offset_seconds")).toInt();
-        WeatherData d;
-        d.valid = true;
-        d.fetched = QDateTime::currentDateTime();
-        const qint64 curT = secsOf(cur.value(QStringLiteral("time")));
-        d.temp = cur.value(QStringLiteral("temperature_2m")).toDouble();
-        d.code = cur.value(QStringLiteral("weather_code")).toInt();
-        d.day = cur.value(QStringLiteral("is_day")).toInt(1) != 0;
-        d.feels = cur.value(QStringLiteral("apparent_temperature")).toDouble(-999);
-        d.humidity = cur.value(QStringLiteral("relative_humidity_2m")).toDouble(-1);
-        d.wind = cur.value(QStringLiteral("wind_speed_10m")).toDouble(-1);
-        d.gusts = cur.value(QStringLiteral("wind_gusts_10m")).toDouble(-1);
-        d.windDir = cur.value(QStringLiteral("wind_direction_10m")).toDouble(-1);
-        d.pressure = cur.value(QStringLiteral("pressure_msl")).toDouble(-1);
-        const double precipNow = cur.value(QStringLiteral("precipitation")).toDouble();
-
-        // Hours: index of the current hour, 3 hours back for the pressure trend
-        const QJsonObject h = o.value(QStringLiteral("hourly")).toObject();
-        const QJsonArray ht = h.value(QStringLiteral("time")).toArray();
-        auto ha = [&h](const char *k) { return h.value(QString::fromLatin1(k)).toArray(); };
-        const QJsonArray htemp = ha("temperature_2m"), hfeel = ha("apparent_temperature"), hcode = ha("weather_code"),
-                         hprob = ha("precipitation_probability"), hrain = ha("precipitation"), hday = ha("is_day"),
-                         hvis = ha("visibility"), hdew = ha("dew_point_2m"), huv = ha("uv_index"), hpres = ha("pressure_msl");
-        int nowIdx = -1;
-        for (int i = 0; i < ht.size(); ++i)
-            if (secsOf(ht[i]) <= curT) nowIdx = i;
-        if (nowIdx >= 0) {
-            d.visibility = num(hvis, nowIdx, -1);
-            d.dew = num(hdew, nowIdx, -999);
-            d.uv = num(huv, nowIdx, -1);
-            if (nowIdx >= 3 && d.pressure > 0) d.pressureTrend = d.pressure - num(hpres, nowIdx - 3, d.pressure);
-        }
-        for (int i = qMax(0, nowIdx); i < ht.size() && d.hours24.size() < 25; ++i) {
-            const QDateTime lt = placeTime(secsOf(ht[i]), off);
-            WeatherData::Hour hr{lt.time().hour(), num(htemp, i), int(num(hcode, i))};
-            hr.feels = num(hfeel, i, hr.temp);
-            hr.prob = int(num(hprob, i));
-            hr.rain = num(hrain, i);
-            hr.day = num(hday, i, 1) != 0;
-            d.hours24.append(hr);
-            if (i > nowIdx && d.hours.size() < 6) d.hours.append(hr);
-        }
-        // Rain in 15-minute steps (each value: the 15 minutes before its time)
-        const QJsonObject m15 = o.value(QStringLiteral("minutely_15")).toObject();
-        const QJsonArray mt = m15.value(QStringLiteral("time")).toArray();
-        const QJsonArray mp = m15.value(QStringLiteral("precipitation")).toArray();
-        for (int i = 0; i < mt.size() && d.rain15.size() < 8; ++i) {
-            const qint64 t = secsOf(mt[i]);
-            if (t <= curT) continue;
-            if (d.rain15.isEmpty()) d.rain15Start = fromSecs(t - 15 * 60).time();
-            d.rain15.append(num(mp, i));
-        }
-        // Days
-        const QJsonObject dd = o.value(QStringLiteral("daily")).toObject();
-        const QJsonArray dt = dd.value(QStringLiteral("time")).toArray();
-        auto da = [&dd](const char *k) { return dd.value(QString::fromLatin1(k)).toArray(); };
-        const QJsonArray dcode = da("weather_code"), dmax = da("temperature_2m_max"), dmin = da("temperature_2m_min"),
-                         dprob = da("precipitation_probability_max"), drise = da("sunrise"), dset = da("sunset");
-        for (int i = 0; i < dt.size() && i < 7; ++i) {
-            WeatherData::Day day{placeTime(secsOf(dt[i]), off).date(), int(num(dcode, i)), num(dmax, i), num(dmin, i)};
-            day.prob = int(num(dprob, i));
-            d.days.append(day);
-        }
-        if (!drise.isEmpty()) d.sunrise = fromSecs(secsOf(drise[0])).time();
-        if (!dset.isEmpty()) d.sunset = fromSecs(secsOf(dset[0])).time();
-        // Keep what the other requests found until they answer again
-        d.place = m_data.place;
-        d.aqi = m_data.aqi;
-        d.warnings = m_data.warnings;
-        d.warningsKnown = m_data.warningsKnown;
-        d.models = m_data.models;
-        for (int i = 0; i < d.days.size(); ++i)
-            for (const WeatherData::Day &old : m_data.days)
-                if (old.date == d.days[i].date) d.days[i].agree = old.agree;
-        m_data = d;
-        if (precipNow > 0 && m_data.rain15.isEmpty()) m_data.rain15 = {precipNow / 4};
-        deriveRoad();
+        saveLast(body, lat, lon);
         // Place name for the page (Photon reverse geocoding, same rounded position)
         reverseName(m_fetchedLat, m_fetchedLon, [this](const QString &name) {
             if (!name.isEmpty() && name != m_data.place) { m_data.place = name; emit changed(); }
@@ -252,12 +182,124 @@ void WeatherClient::fetch()
         fetchWarnings();
         if (!m_logged) {
             m_logged = true;
-            emit log(QStringLiteral("Wetter: %1 °C, %2").arg(qRound(d.temp)).arg(describe(d.code)));
+            emit log(QStringLiteral("Wetter: %1 °C, %2").arg(qRound(m_data.temp)).arg(describe(m_data.code)));
         }
         emit changed();
         // A running route: its weather gets old too
         if (!m_routeIn.isEmpty() && (!m_routeClock.isValid() || m_routeClock.elapsed() > 15 * 60 * 1000)) fetchRoute();
     });
+}
+
+bool WeatherClient::parse(const QByteArray &json, const QDateTime &when)
+{
+    const QJsonObject o = QJsonDocument::fromJson(json).object();
+    const QJsonObject cur = o.value(QStringLiteral("current")).toObject();
+    if (cur.isEmpty()) return false;
+    const int off = o.value(QStringLiteral("utc_offset_seconds")).toInt();
+    WeatherData d;
+    d.valid = true;
+    d.fetched = when;
+    const qint64 curT = secsOf(cur.value(QStringLiteral("time")));
+    d.temp = cur.value(QStringLiteral("temperature_2m")).toDouble();
+    d.code = cur.value(QStringLiteral("weather_code")).toInt();
+    d.day = cur.value(QStringLiteral("is_day")).toInt(1) != 0;
+    d.feels = cur.value(QStringLiteral("apparent_temperature")).toDouble(-999);
+    d.humidity = cur.value(QStringLiteral("relative_humidity_2m")).toDouble(-1);
+    d.wind = cur.value(QStringLiteral("wind_speed_10m")).toDouble(-1);
+    d.gusts = cur.value(QStringLiteral("wind_gusts_10m")).toDouble(-1);
+    d.windDir = cur.value(QStringLiteral("wind_direction_10m")).toDouble(-1);
+    d.pressure = cur.value(QStringLiteral("pressure_msl")).toDouble(-1);
+    const double precipNow = cur.value(QStringLiteral("precipitation")).toDouble();
+
+    // Hours: index of the current hour, 3 hours back for the pressure trend
+    const QJsonObject h = o.value(QStringLiteral("hourly")).toObject();
+    const QJsonArray ht = h.value(QStringLiteral("time")).toArray();
+    auto ha = [&h](const char *k) { return h.value(QString::fromLatin1(k)).toArray(); };
+    const QJsonArray htemp = ha("temperature_2m"), hfeel = ha("apparent_temperature"), hcode = ha("weather_code"),
+                     hprob = ha("precipitation_probability"), hrain = ha("precipitation"), hday = ha("is_day"),
+                     hvis = ha("visibility"), hdew = ha("dew_point_2m"), huv = ha("uv_index"), hpres = ha("pressure_msl");
+    int nowIdx = -1;
+    for (int i = 0; i < ht.size(); ++i)
+        if (secsOf(ht[i]) <= curT) nowIdx = i;
+    if (nowIdx >= 0) {
+        d.visibility = num(hvis, nowIdx, -1);
+        d.dew = num(hdew, nowIdx, -999);
+        d.uv = num(huv, nowIdx, -1);
+        if (nowIdx >= 3 && d.pressure > 0) d.pressureTrend = d.pressure - num(hpres, nowIdx - 3, d.pressure);
+    }
+    for (int i = qMax(0, nowIdx); i < ht.size() && d.hours24.size() < 25; ++i) {
+        const QDateTime lt = placeTime(secsOf(ht[i]), off);
+        WeatherData::Hour hr{lt.time().hour(), num(htemp, i), int(num(hcode, i))};
+        hr.feels = num(hfeel, i, hr.temp);
+        hr.prob = int(num(hprob, i));
+        hr.rain = num(hrain, i);
+        hr.day = num(hday, i, 1) != 0;
+        d.hours24.append(hr);
+        if (i > nowIdx && d.hours.size() < 6) d.hours.append(hr);
+    }
+    // Rain in 15-minute steps (each value: the 15 minutes before its time)
+    const QJsonObject m15 = o.value(QStringLiteral("minutely_15")).toObject();
+    const QJsonArray mt = m15.value(QStringLiteral("time")).toArray();
+    const QJsonArray mp = m15.value(QStringLiteral("precipitation")).toArray();
+    for (int i = 0; i < mt.size() && d.rain15.size() < 8; ++i) {
+        const qint64 t = secsOf(mt[i]);
+        if (t <= curT) continue;
+        if (d.rain15.isEmpty()) d.rain15Start = fromSecs(t - 15 * 60).time();
+        d.rain15.append(num(mp, i));
+    }
+    // Days
+    const QJsonObject dd = o.value(QStringLiteral("daily")).toObject();
+    const QJsonArray dt = dd.value(QStringLiteral("time")).toArray();
+    auto da = [&dd](const char *k) { return dd.value(QString::fromLatin1(k)).toArray(); };
+    const QJsonArray dcode = da("weather_code"), dmax = da("temperature_2m_max"), dmin = da("temperature_2m_min"),
+                     dprob = da("precipitation_probability_max"), drise = da("sunrise"), dset = da("sunset");
+    for (int i = 0; i < dt.size() && i < 7; ++i) {
+        WeatherData::Day day{placeTime(secsOf(dt[i]), off).date(), int(num(dcode, i)), num(dmax, i), num(dmin, i)};
+        day.prob = int(num(dprob, i));
+        d.days.append(day);
+    }
+    if (!drise.isEmpty()) d.sunrise = fromSecs(secsOf(drise[0])).time();
+    if (!dset.isEmpty()) d.sunset = fromSecs(secsOf(dset[0])).time();
+    // Keep what the other requests found until they answer again
+    d.place = m_data.place;
+    d.aqi = m_data.aqi;
+    d.warnings = m_data.warnings;
+    d.warningsKnown = m_data.warningsKnown;
+    d.models = m_data.models;
+    for (int i = 0; i < d.days.size(); ++i)
+        for (const WeatherData::Day &old : m_data.days)
+            if (old.date == d.days[i].date) d.days[i].agree = old.agree;
+    m_data = d;
+    if (precipNow > 0 && m_data.rain15.isEmpty()) m_data.rain15 = {precipNow / 4};
+    deriveRoad();
+    return true;
+}
+
+// The last answer stays on the phone: in the car the app often starts without a usable network
+static QString lastFile() { return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/wetter.json"); }
+
+void WeatherClient::saveLast(const QByteArray &json, double lat, double lon)
+{
+    QDir().mkpath(QFileInfo(lastFile()).path());
+    QSaveFile f(lastFile());
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QStringLiteral("%1 %2 %3\n").arg(nowSecs()).arg(lat).arg(lon).toLatin1() + json);
+    f.commit();
+}
+
+void WeatherClient::loadLast()
+{
+    if (m_lastRead) return;
+    m_lastRead = true;
+    QFile f(lastFile());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QList<QByteArray> head = f.readLine().trimmed().split(' ');
+    const qint64 at = head.value(0).toLongLong(), age = nowSecs() - at;
+    if (head.size() != 3 || age < 0 || age > 3 * 3600) return;
+    if (qAbs(head[1].toDouble() - m_lat) > 0.3 || qAbs(head[2].toDouble() - m_lon) > 0.4) return; // ~30 km
+    if (!parse(f.readAll(), fromSecs(at))) return;
+    emit log(QStringLiteral("Wetter: letzte Daten von vor %1 min").arg(age / 60));
+    emit changed();
 }
 
 void WeatherClient::deriveRoad()
@@ -285,6 +327,7 @@ void WeatherClient::deriveRoad()
 
 void WeatherClient::fetchModels(double lat, double lon)
 {
+    if (Services::weak()) return; // only a comparison
     if (Services::mode(Services::Weather) == Services::Custom) return; // own server: maybe no model choice
     const QUrl url(Services::onlineUrl(Services::Weather, "SAILAUTO_WEATHER_URL")
                    + QStringLiteral("?latitude=%1&longitude=%2&daily=temperature_2m_max,precipitation_sum"
@@ -347,10 +390,10 @@ void WeatherClient::fetchAir(double lat, double lon)
     });
 }
 
-void WeatherClient::warningsFor(double lat, double lon, std::function<void(bool, const QVector<WeatherWarning> &)> done)
+void WeatherClient::warningsFor(double lat, double lon, std::function<void(bool, const QVector<WeatherWarning> &, bool)> done)
 {
     if (!Services::allowOnline(Services::Warnings)) {
-        done(false, {});
+        done(false, {}, false);
         return;
     }
     QUrl url(Services::onlineUrl(Services::Warnings, "SAILAUTO_WARN_URL"));
@@ -365,12 +408,12 @@ void WeatherClient::warningsFor(double lat, double lon, std::function<void(bool,
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (r->error() != QNetworkReply::NoError || status == 404) { // 404: no Austrian municipality there
-            done(false, {});
+            done(false, {}, status != 404);
             return;
         }
         const QJsonObject root = QJsonDocument::fromJson(r->readAll()).object();
         if (root.value(QStringLiteral("type")).toString() == QLatin1String("error")) {
-            done(false, {});
+            done(false, {}, false);
             return;
         }
         const QJsonArray arr = root.value(QStringLiteral("properties")).toObject().value(QStringLiteral("warnings")).toArray();
@@ -400,13 +443,21 @@ void WeatherClient::warningsFor(double lat, double lon, std::function<void(bool,
         std::sort(out.begin(), out.end(), [](const WeatherWarning &a, const WeatherWarning &b) {
             return a.level != b.level ? a.level > b.level : a.start < b.start;
         });
-        done(true, out);
+        done(true, out, false);
     });
 }
 
 void WeatherClient::fetchWarnings()
 {
-    warningsFor(m_fetchedLat, m_fetchedLon, [this](bool known, const QVector<WeatherWarning> &ws) {
+    warningsFor(m_fetchedLat, m_fetchedLon, [this](bool known, const QVector<WeatherWarning> &ws, bool unreachable) {
+        if (unreachable && m_data.warningsKnown) { // keep what was known, as long as it is in force
+            const QDateTime now = QDateTime::currentDateTime();
+            for (int i = m_data.warnings.size() - 1; i >= 0; --i)
+                if (m_data.warnings[i].end < now) m_data.warnings.removeAt(i);
+            deriveRoad();
+            emit changed();
+            return;
+        }
         m_data.warningsKnown = known;
         m_data.warnings = ws;
         if (!m_warnLogged) {
@@ -553,7 +604,7 @@ void WeatherClient::fetchRoute()
                     m_route.points[i].place = name;
                     finishRoute();
                 });
-            warningsFor(p.lat, p.lon, [this, gen, i](bool, const QVector<WeatherWarning> &ws) {
+            warningsFor(p.lat, p.lon, [this, gen, i](bool, const QVector<WeatherWarning> &ws, bool) {
                 if (gen != m_routeGen || i >= m_route.points.size()) return;
                 const QDateTime eta = m_route.points[i].eta;
                 for (const WeatherWarning &w : ws)

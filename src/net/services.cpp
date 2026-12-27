@@ -164,7 +164,7 @@ QString overpassGood;        // the further server that helped out last goes fir
 QElapsedTimer overpassSince; // ... for half an hour, then the main one gets another chance
 int overpassFails = 0;       // rounds in a row without any answer
 
-void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString &query, QObject *context,
+void overpassTry(QNetworkAccessManager *net, Rank rank, QStringList servers, const QString &query, QObject *context,
                  const std::function<void(const QJsonArray &, const QString &)> &done)
 {
     const QString server = servers.takeFirst();
@@ -174,8 +174,7 @@ void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString 
     url.setQuery(q);
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    QNetworkReply *r = net->get(req);
-    QTimer::singleShot(20000, r, [r]() { if (r->isRunning()) r->abort(); });
+    QNetworkReply *r = watch(net->get(req), rank, 20000);
     QObject::connect(r, &QNetworkReply::finished, context, [=]() {
         r->deleteLater();
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
@@ -192,7 +191,7 @@ void overpassTry(QNetworkAccessManager *net, QStringList servers, const QString 
             overpassFails = 0;
             done(o.value(QStringLiteral("elements")).toArray(), QString());
         } else if (!servers.isEmpty()) {
-            overpassTry(net, servers, query, context, done);
+            overpassTry(net, rank, servers, query, context, done);
         } else {
             ++overpassFails;
             done(QJsonArray(), err);
@@ -209,7 +208,7 @@ void overpass(QNetworkAccessManager *net, Kind k, const QString &query, QObject 
     QStringList servers = overpassServers(k);
     if (overpassSince.isValid() && overpassSince.elapsed() < 30 * 60 * 1000 && servers.removeOne(overpassGood))
         servers.prepend(overpassGood);
-    overpassTry(net, servers, query, context, done);
+    overpassTry(net, k == RestAreas ? Urgent : Normal, servers, query, context, done);
 }
 
 QString errorText(QNetworkReply *r)
@@ -366,6 +365,67 @@ QString takeStats()
     return QStringLiteral("%1 Anfragen; ").arg(all) + (bad.isEmpty() ? QStringLiteral("alle gut") : bad.join(QStringLiteral(", ")));
 }
 
+namespace {
+bool slowMobile = false;
+QElapsedTimer slowSince; // a map tile took very long: weak for a minute
+QList<QPointer<QNetworkReply>> underWay[3];
+
+int running(Rank rank)
+{
+    QList<QPointer<QNetworkReply>> &l = underWay[rank];
+    for (int i = l.size() - 1; i >= 0; --i)
+        if (!l[i] || !l[i]->isRunning()) l.removeAt(i);
+    return l.size();
+}
+// OSM Scout Server on the phone itself: takes nothing from the mobile link
+bool onPhone(const QUrl &u) { return u.port() == 8553 && u.host() == QLatin1String("127.0.0.1"); }
+} // namespace
+
+bool weak() { return slowMobile || (slowSince.isValid() && slowSince.elapsed() < 60000); }
+void setSlowMobile(bool slow) { slowMobile = slow; }
+
+bool mustWait(Rank rank)
+{
+    if (rank == Urgent) return false;
+    if (running(Urgent) > 0) return true;
+    return rank == Picture && weak() && (running(Normal) > 0 || running(Picture) >= 2);
+}
+
+bool yielded(const QNetworkReply *r) { return r->property("yielded").toBool(); }
+
+QNetworkReply *watch(QNetworkReply *r, Rank rank, int ms)
+{
+    auto *quiet = new QTimer(r);
+    quiet->setSingleShot(true);
+    auto giveUp = [r]() { if (r->isRunning()) r->abort(); };
+    QObject::connect(quiet, &QTimer::timeout, r, giveUp);
+    QObject::connect(r, &QNetworkReply::downloadProgress, quiet, [quiet, ms]() { quiet->start(ms); });
+    QObject::connect(r, &QNetworkReply::finished, quiet, &QTimer::stop);
+    quiet->start(ms);
+    QTimer::singleShot(4 * ms, r, giveUp);
+    if (onPhone(r->request().url())) return r;
+    underWay[rank].append(r);
+    if (rank == Picture) {
+        QElapsedTimer t;
+        t.start();
+        QObject::connect(r, &QNetworkReply::finished, r, [r, t]() {
+            const bool late = r->error() == QNetworkReply::NoError ? t.elapsed() > 6000
+                                                                   : r->error() == QNetworkReply::OperationCanceledError && !yielded(r);
+            if (late) slowSince.start();
+            else if (r->error() == QNetworkReply::NoError && t.elapsed() < 2000) slowSince.invalidate();
+        });
+    }
+    if (rank == Urgent && weak()) {
+        const QList<QPointer<QNetworkReply>> pictures = underWay[Picture];
+        for (const QPointer<QNetworkReply> &p : pictures)
+            if (p && p->isRunning()) {
+                p->setProperty("yielded", true);
+                p->abort();
+            }
+    }
+    return r;
+}
+
 QNetworkAccessManager *newNet(QObject *parent)
 {
     // one watcher for the whole app: connman tells when the network changes
@@ -384,7 +444,7 @@ QNetworkAccessManager *newNet(QObject *parent)
     QObject::connect(n, &QNetworkAccessManager::finished, n, [n](QNetworkReply *r) {
         count(r);
         // next request: a fresh connection
-        if (deadConnection(r->error()) || n->property("stale").toBool()) flush(n);
+        if ((deadConnection(r->error()) && !yielded(r)) || n->property("stale").toBool()) flush(n);
     });
     return n;
 }

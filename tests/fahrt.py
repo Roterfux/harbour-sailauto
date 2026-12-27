@@ -267,6 +267,13 @@ def netz_haengt(d):
     visit(d)
 
 
+def netz_schwach(d):
+    """All services together get 3 kB/s, like 2G."""
+    d.env["SAILAUTO_TEST_THROTTLE"] = "3000"
+    d.net("gut"), d.settings(), d.launch()
+    visit(d)
+
+
 def apps_stumm(d):
     """Player, phone, Pure Maps … have their names on the bus and never answer (as a frozen TuneBridge).
     Not connman and ofono: Qt itself waits for them when the app starts."""
@@ -380,7 +387,7 @@ def dauer(d):
         d.check(False, "zu kurz für eine Aussage zum Speicher")
 
 
-ALL = [seiten, netz_weg, netz_haengt, apps_stumm, obd_stumm, tippen, kabel]
+ALL = [seiten, netz_weg, netz_haengt, netz_schwach, apps_stumm, obd_stumm, tippen, kabel]
 
 
 def run(args, what):

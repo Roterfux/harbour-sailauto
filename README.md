@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.93.0 – Besser bei schwachem Empfang**:
+- Route, Adresssuche, Spritpreise und Rastplätze haben Vorrang. Wetter, Blitzer, Verkehr und Kartenbilder warten so lange und kommen danach.
+- Bei 2G lädt die Karte höchstens zwei Bilder zugleich. Eine Suche hält laufende Kartenbilder an.
+- Eine langsame Antwort wird nicht mehr abgebrochen, solange noch Daten kommen.
+- Beim Start ohne Netz steht das letzte Wetter aus der Gegend da, höchstens drei Stunden alt und mit Uhrzeit.
+- Behoben: Unwetterwarnungen verschwanden beim ersten Netzfehler. Ohne Netz wurde die Route bei jeder neuen Position sofort wieder angefragt, jetzt alle 10 Sekunden.
+
 **0.92.0 – Alle Seiten im selben Stil**:
 - Karten, Zeilen und Tasten haben überall dieselben Ecken. Reiter und „Zurück“ sind überall gleich hoch, rund und gleich beschriftet.
 - Die Tasten zum Blättern sind immer links beim Fahrer und gleich breit. Bei Nachrichten, Suchergebnissen, Adressen, Video und Einstellungen waren sie rechts.

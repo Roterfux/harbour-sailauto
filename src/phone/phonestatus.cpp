@@ -148,6 +148,12 @@ void PhoneStatus::update(const PhoneState &s)
             Services::networkChanged();
         }
         m_state = s;
+        const bool slow = !s.wifi && s.tech == QLatin1String("2G");
+        if (slow != m_slow) {
+            m_slow = slow;
+            Services::setSlowMobile(slow);
+            emit log(slow ? QStringLiteral("Telefon-Netz: nur 2G, Route und Suche zuerst") : QStringLiteral("Telefon-Netz: wieder schneller als 2G"));
+        }
         emit changed();
     }
     m_polled = true;

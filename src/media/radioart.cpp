@@ -16,6 +16,7 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -108,7 +109,7 @@ void RadioArt::fetchCover(const QString &key, const QString &artist, const QStri
     q.addQueryItem(QStringLiteral("limit"), QStringLiteral("3"));
     q.addQueryItem(QStringLiteral("country"), QStringLiteral("AT"));
     u.setQuery(q);
-    QNetworkReply *r = m_net->get(req(u));
+    QNetworkReply *r = Services::watch(m_net->get(req(u)), Services::Normal, 20000);
     connect(r, &QNetworkReply::finished, this, [this, r, key]() {
         r->deleteLater();
         const QJsonArray res = QJsonDocument::fromJson(r->readAll()).object().value(QStringLiteral("results")).toArray();
@@ -136,7 +137,11 @@ void RadioArt::fetchCover(const QString &key, const QString &artist, const QStri
 
 void RadioArt::loadImage(const QString &key, const QString &url, const QString &kind)
 {
-    QNetworkReply *r = m_net->get(req(QUrl(url)));
+    if (Services::mustWait(Services::Picture)) {
+        QTimer::singleShot(2000, this, [=]() { loadImage(key, url, kind); });
+        return;
+    }
+    QNetworkReply *r = Services::watch(m_net->get(req(QUrl(url))), Services::Normal, 20000);
     connect(r, &QNetworkReply::finished, this, [this, r, key, kind]() {
         r->deleteLater();
         QImage img;
@@ -267,7 +272,7 @@ void RadioArt::logoSearch(const QString &key, const QStringList &tries)
     q.addQueryItem(QStringLiteral("reverse"), QStringLiteral("true"));
     q.addQueryItem(QStringLiteral("hidebroken"), QStringLiteral("true"));
     u.setQuery(q);
-    QNetworkReply *r = m_net->get(req(u));
+    QNetworkReply *r = Services::watch(m_net->get(req(u)), Services::Normal, 20000);
     connect(r, &QNetworkReply::finished, this, [this, r, key, tries, name]() {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError
@@ -293,7 +298,7 @@ void RadioArt::logoSearch(const QString &key, const QStringList &tries)
             logoSearch(key, tries.mid(1));
             return;
         }
-        QNetworkReply *ir = m_net->get(req(QUrl(icon)));
+        QNetworkReply *ir = Services::watch(m_net->get(req(QUrl(icon))), Services::Normal, 20000);
         connect(ir, &QNetworkReply::finished, this, [this, ir, key, tries]() {
             ir->deleteLater();
             const QNetworkReply::NetworkError e = ir->error();

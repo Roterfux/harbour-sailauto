@@ -180,7 +180,7 @@ void TripLog::lookupPlace(const QString &startIso, bool isStart, double lat, dou
     if (!m_net) m_net = Services::newNet(this);
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    QNetworkReply *r = m_net->get(req);
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Normal, 20000);
     connect(r, &QNetworkReply::finished, this, [this, r, startIso, isStart]() {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) return; // stays without a name

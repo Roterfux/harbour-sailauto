@@ -39,8 +39,7 @@ void FuelPrices::search(double lat, double lon, const QString &fuelType)
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     req.setRawHeader("Accept", "application/json");
-    QNetworkReply *r = m_net->get(req);
-    QTimer::singleShot(15000, r, [r]() { if (r->isRunning()) r->abort(); });
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Urgent, 15000);
     connect(r, &QNetworkReply::finished, this, [this, r, lat, lon, fuelType]() {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) {

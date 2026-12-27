@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QString>
 #include <QStringList>
@@ -65,5 +66,29 @@ void networkChanged();
 // of the host, in ms). The answer goes to the callback once; at most once per 4 minutes and host.
 // Only public host names and times are reported, no names of networks.
 void diagnose(const QString &host, QObject *context, std::function<void(const QString &)> report);
+
+// Weak reception: one place for the rules. Every request goes through watch(); who can come back
+// later asks mustWait() first.
+enum Rank { Urgent, Normal, Picture }; // route, search | weather, cameras, limits | map tiles, covers
+// The phone says so (2G), or a small answer lately took very long
+bool weak();
+void setSlowMobile(bool slow); // from the phone status
+// Something more important is on its way (Picture on a weak network: also when others are)
+bool mustWait(Rank rank);
+// Gives up after ms without any progress (4 times that in total), keeps the ranks. On a weak
+// network an urgent request stops the pictures being loaded; they carry "yielded" then.
+QNetworkReply *watch(QNetworkReply *r, Rank rank, int ms);
+bool yielded(const QNetworkReply *r);
+
+// The pause after a failure
+class Pause
+{
+public:
+    void fail() { m_since.start(); }
+    void ok() { m_since.invalidate(); }
+    bool on(int ms) const { return m_since.isValid() && m_since.elapsed() < ms; }
+private:
+    QElapsedTimer m_since;
+};
 
 } // namespace Services

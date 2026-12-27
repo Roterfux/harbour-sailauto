@@ -101,12 +101,16 @@ signals:
 
 private:
     void fetch();
+    bool parse(const QByteArray &json, const QDateTime &when);
+    void saveLast(const QByteArray &json, double lat, double lon);
+    void loadLast();
+    bool m_lastRead = false;
     void fetchModels(double lat, double lon);
     void fetchAir(double lat, double lon);
     void fetchWarnings();
     void fetchRoute();
     void reverseName(double lat, double lon, std::function<void(const QString &)> done);
-    void warningsFor(double lat, double lon, std::function<void(bool known, const QVector<WeatherWarning> &)> done);
+    void warningsFor(double lat, double lon, std::function<void(bool known, const QVector<WeatherWarning> &, bool unreachable)> done);
     void finishRoute();
     void deriveRoad();
     QNetworkAccessManager *m_net;
@@ -115,7 +119,7 @@ private:
     double m_fetchedLat = 1000, m_fetchedLon = 1000;
     QElapsedTimer m_lastFetch;
     bool m_busy = false;
-    QTimer m_retry;                // after an error: fetch again in 1 min (one timer, no chains)
+    QTimer m_retry;                // after an error: fetch again in 1 min; or others go first (one timer, no chains)
     bool m_logged = false, m_warnLogged = false, m_routeLogged = false;
     WeatherData m_data;
     QSet<int> m_seenWarnings;

@@ -7,6 +7,8 @@
 // Drawn with QPainter (projective transform), no OpenGL needed.
 #pragma once
 
+#include "../net/services.h"
+
 #include <QColor>
 #include <QElapsedTimer>
 #include <QHash>
@@ -148,7 +150,7 @@ private:
     QNetworkAccessManager *m_placesNet = nullptr;
     double m_placesLat = 1000, m_placesLon = 1000;
     bool m_placesBusy = false, m_placesLogged = false;
-    qint64 m_placesFailedAt = 0;             // ms; after an error a minute's pause
+    Services::Pause m_placesPause;           // after an error
     void fetchPlaces(double lat, double lon);
     void drawPlaceNames(QPainter &p, const QTransform &canvasToScreen, int z, double w, double h, double horizon);
 
@@ -170,7 +172,9 @@ private:
     QVector<QVector<int>> m_missing;         // data tiles the last canvas lacked
     QElapsedTimer m_missingClock;           // re-asks for them now and then
     int m_texFails = 0;                     // GPU texture uploads that went wrong in a row
-    static void abortLater(QNetworkReply *r); // a hanging request must not block the map
+    // Tiles from the internet: true when others go first now (asked again in a second)
+    bool tilesWait();
+    bool m_comeBack = false;
     QHash<QString, qint64> m_failed;          // key -> ms when failed
     int m_zoom = 16;
     QString m_lastError;

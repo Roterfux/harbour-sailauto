@@ -133,6 +133,11 @@ void TrafficService::updatePosition(double lat, double lon)
 void TrafficService::query()
 {
     if (m_key.isEmpty() || m_route.size() < 2 || m_busy) return;
+    if (Services::mustWait(Services::Normal)) {
+        if (!m_waiting) QTimer::singleShot(3000, this, [this]() { m_waiting = false; query(); });
+        m_waiting = true;
+        return;
+    }
     // Bounding box of the route from here up to kAheadM (TomTom: max 10,000 km²)
     double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
     for (int i = m_posSeg; i < m_route.size() && m_cum[i] - m_posAlong <= kAheadM; ++i) {
@@ -162,8 +167,7 @@ void TrafficService::query()
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
     m_busy = true;
     QSettings().setValue(monthKey(), requestsThisMonth() + 1);
-    QNetworkReply *r = m_net->get(req);
-    QTimer::singleShot(30000, r, [r]() { if (r->isRunning()) r->abort(); }); // a stuck reply would stop traffic for good
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Normal, 30000);
     connect(r, &QNetworkReply::finished, this, [this, r]() {
         r->deleteLater();
         m_busy = false;

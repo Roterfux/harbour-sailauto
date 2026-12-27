@@ -62,8 +62,7 @@ void PipedClient::get(const QString &path, int attempt, std::function<void(const
     const QString base = instance();
     QNetworkRequest req(QUrl(base + path));
     req.setRawHeader("User-Agent", "SailAuto (Sailfish OS)");
-    QNetworkReply *r = m_net->get(req);
-    QTimer::singleShot(15000, r, [r]() { if (r->isRunning()) r->abort(); });
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Normal, 15000);
     connect(r, &QNetworkReply::finished, this, [this, r, path, attempt, done, base]() {
         r->deleteLater();
         const QByteArray body = r->readAll();

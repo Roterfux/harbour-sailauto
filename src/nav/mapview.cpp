@@ -137,16 +137,16 @@ void MapView::requestShade(int z, int x, int y)
     if (m_pending.contains(key)) return;
     const qint64 failedAt = m_failed.value(key, 0);
     if (failedAt && QDateTime::currentMSecsSinceEpoch() - failedAt < 60000) return;
+    if (tilesWait()) return;
     QString url = Services::onlineUrl(Services::Terrain, "SAILAUTO_TERRAIN_URL");
     url.replace(QStringLiteral("{z}"), QString::number(z)).replace(QStringLiteral("{x}"), QString::number(x))
         .replace(QStringLiteral("{y}"), QString::number(y));
     QNetworkRequest req{QUrl(url)};
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    QNetworkReply *r = m_net->get(req);
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Picture, 15000);
     r->setProperty("key", key);
     m_pending.insert(key);
-    abortLater(r);
 }
 
 void MapView::addShade(VectorMap::Job &job, int z, int x0, int y0)
@@ -635,6 +635,7 @@ void MapView::requestVector(int z, int x, int y)
     }
     const qint64 failedAt = m_failed.value(key, 0);
     if (failedAt && QDateTime::currentMSecsSinceEpoch() - failedAt < 30000) return;
+    if (m_vtSource == 1 && tilesWait()) return;
     QString url = QString::fromLocal8Bit(qgetenv("SAILAUTO_VT_URL"));
     if (url.isEmpty()) {
         if (m_vtSource == 1 && m_vtOnline.isEmpty()) { fetchTileJson(); return; }
@@ -645,18 +646,22 @@ void MapView::requestVector(int z, int x, int y)
     QNetworkRequest req{QUrl(url)};
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    QNetworkReply *r = m_net->get(req);
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Picture, 15000);
     r->setProperty("key", key);
     m_pending.insert(key);
-    abortLater(r);
 }
 
-// No answer within 15 s: give up (frees the slot, retried later)
-void MapView::abortLater(QNetworkReply *r)
+bool MapView::tilesWait()
 {
-    QTimer::singleShot(15000, r, [r]() {
-        if (r->isRunning()) r->abort();
-    });
+    if (!Services::mustWait(Services::Picture)) return false;
+    if (!m_comeBack)
+        QTimer::singleShot(1000, this, [this]() {
+            m_comeBack = false;
+            m_canvasDirty = true;
+            startPrefetch();
+        });
+    m_comeBack = true;
+    return true;
 }
 
 QString MapView::storePath(int z, int x, int y)
@@ -717,6 +722,11 @@ void MapView::startPrefetch()
     if (m_prefetch.isEmpty() || m_vtSource != 1 || m_vtOnline.isEmpty()) return;
     if (!m_prefetchNet) m_prefetchNet = Services::newNet(this);
     while (m_prefetchRunning < 2 && !m_prefetch.isEmpty()) {
+        // weak network: the tiles in view first
+        if (tilesWait() || (Services::weak() && !m_pending.isEmpty())) {
+            if (!m_comeBack) QTimer::singleShot(3000, this, &MapView::startPrefetch);
+            return;
+        }
         const QPoint t = m_prefetch.takeFirst();
         QString url = m_vtOnline;
         url.replace(QStringLiteral("{z}"), QString::number(VectorMap::kMaxDataZoom)).replace(QStringLiteral("{x}"), QString::number(t.x()))
@@ -724,14 +734,15 @@ void MapView::startPrefetch()
         QNetworkRequest req{QUrl(url)};
         req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
         ++m_prefetchRunning;
-        QNetworkReply *r = m_prefetchNet->get(req);
-        abortLater(r);
+        QNetworkReply *r = Services::watch(m_prefetchNet->get(req), Services::Picture, 15000);
         connect(r, &QNetworkReply::finished, this, [this, r, t]() {
             r->deleteLater();
             --m_prefetchRunning;
             if (r->error() == QNetworkReply::NoError) {
                 saveTile(VectorMap::kMaxDataZoom, t.x(), t.y(), r->readAll());
                 ++m_prefetchDone;
+            } else if (Services::yielded(r)) {
+                m_prefetch.prepend(t);
             } else {
                 m_prefetch.clear(); // offline or refused: stop, try with the next route
             }
@@ -784,8 +795,7 @@ void MapView::fetchTileJson()
     const QString tj = Services::onlineUrl(Services::Map, "SAILAUTO_TILEJSON_URL");
     QNetworkRequest req{QUrl(tj)};
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display)");
-    QNetworkReply *r = m_placesNet->get(req);
-    abortLater(r); // else m_tilejsonBusy stays set and the online map never comes
+    QNetworkReply *r = Services::watch(m_placesNet->get(req), Services::Normal, 15000); // else m_tilejsonBusy stays set and the online map never comes
     connect(r, &QNetworkReply::finished, this, [this, r]() {
         r->deleteLater();
         m_tilejsonBusy = false;
@@ -864,6 +874,7 @@ void MapView::request(int z, int x, int y)
     if (m_tiles.contains(key) || m_pending.contains(key) || m_pending.size() >= (m_online ? 10 : kMaxPending)) return;
     const qint64 failedAt = m_failed.value(key, 0);
     if (failedAt && QDateTime::currentMSecsSinceEpoch() - failedAt < 30000) return;
+    if (m_online && tilesWait()) return;
     QString url = tileTemplate();
     url.replace(QStringLiteral("{z}"), QString::number(z)).replace(QStringLiteral("{x}"), QString::number(x))
         .replace(QStringLiteral("{y}"), QString::number(y))
@@ -872,10 +883,9 @@ void MapView::request(int z, int x, int y)
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
     // openstreetmap.org tile policy: identify the app, use the cache.
     req.setRawHeader("User-Agent", "SailAuto/" APP_VERSION " (Sailfish OS car display; github.com/Roterfux/harbour-sailauto)");
-    QNetworkReply *r = m_net->get(req);
+    QNetworkReply *r = Services::watch(m_net->get(req), Services::Picture, 15000);
     r->setProperty("key", key);
     m_pending.insert(key);
-    abortLater(r);
 }
 
 void MapView::onReply(QNetworkReply *reply)
@@ -883,6 +893,10 @@ void MapView::onReply(QNetworkReply *reply)
     reply->deleteLater();
     const QString key = reply->property("key").toString();
     m_pending.remove(key);
+    if (Services::yielded(reply)) { // stopped for the search or a route: no failure
+        tilesWait();
+        return;
+    }
     if (key.startsWith(QLatin1String("v/"))) {
         onVectorReply(reply, key);
         return;
@@ -1718,7 +1732,7 @@ void MapView::fetchPlaces(double lat, double lon)
 {
     if (m_placesBusy || !Services::allowOnline(Services::Labels)) return;
     // after an error: a minute (called every frame - no network must not mean a request per frame)
-    if (m_placesFailedAt && QDateTime::currentMSecsSinceEpoch() - m_placesFailedAt < Services::overpassPauseMs()) return;
+    if (m_placesPause.on(Services::overpassPauseMs()) || Services::mustWait(Services::Normal)) return;
     if (m_placesLat < 900 && qAbs(lat - m_placesLat) < 0.05 && qAbs(lon - m_placesLon) < 0.08) return;
     m_placesBusy = true;
     m_placesLat = lat;
@@ -1731,10 +1745,10 @@ void MapView::fetchPlaces(double lat, double lon)
         m_placesBusy = false;
         if (!error.isEmpty()) {
             m_placesLat = 1000; // try again later
-            m_placesFailedAt = QDateTime::currentMSecsSinceEpoch();
+            m_placesPause.fail();
             return;
         }
-        m_placesFailedAt = 0;
+        m_placesPause.ok();
         QVector<Place> places;
         for (const QJsonValue &v : els) {
             const QJsonObject o = v.toObject();

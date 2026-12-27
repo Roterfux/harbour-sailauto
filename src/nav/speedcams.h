@@ -7,6 +7,8 @@
 // (Germany, Switzerland, ...): off by default, the driver decides.
 #pragma once
 
+#include "../net/services.h"
+
 #include <QObject>
 #include <QVector>
 
@@ -36,5 +38,5 @@ private:
     QVector<SpeedCam> m_cams;
     double m_lat = 1000, m_lon = 1000;
     bool m_busy = false;
-    qint64 m_failedAt = 0;
+    Services::Pause m_pause;
 };

@@ -5,6 +5,8 @@
 // the route. Produces the same NavState the car screen already shows.
 #pragma once
 
+#include "../net/services.h"
+
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QObject>
@@ -75,6 +77,7 @@ private:
     QNetworkAccessManager *m_net;
     bool m_active = false;
     bool m_busy = false;
+    Services::Pause m_pause;       // after a route that did not come
     int m_routeGen = 0;            // + 1 per destination / stop change: older answers are dropped
     QString m_destTitle;
 public:
