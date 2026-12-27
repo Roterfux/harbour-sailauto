@@ -194,6 +194,9 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.93.1 – Aufgeräumt**:
+- Radio und Musik liegen im Code jetzt in eigenen Dateien. Im Auto ändert sich nichts, alle Seiten sehen genau gleich aus.
+
 **0.93.0 – Besser bei schwachem Empfang**:
 - Route, Adresssuche, Spritpreise und Rastplätze haben Vorrang. Wetter, Blitzer, Verkehr und Kartenbilder warten so lange und kommen danach.
 - Bei 2G lädt die Karte höchstens zwei Bilder zugleich. Eine Suche hält laufende Kartenbilder an.

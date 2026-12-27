@@ -89,6 +89,7 @@ HEADERS += \
     src/aap/usbaccessory.h \
     src/aap/trace.h \
     src/video/carscreen.h \
+    src/video/carscreen_p.h \
     src/video/h264encoder.h \
     src/video/pcmh264.h \
     src/video/openh264enc.h \
@@ -142,6 +143,8 @@ SOURCES += \
     src/aap/usbaccessory.cpp \
     src/aap/trace.cpp \
     src/video/carscreen.cpp \
+    src/video/carscreen_music.cpp \
+    src/video/carscreen_radio.cpp \
     src/video/h264encoder.cpp \
     src/video/pcmh264.cpp \
     src/video/openh264enc.cpp \
@@ -160,7 +163,9 @@ SOURCES += \
     src/nav/geosearch.cpp \
     src/nav/navigator.cpp \
     src/weather/weather.cpp \
-    src/controller.cpp
+    src/controller.cpp \
+    src/controller_music.cpp \
+    src/controller_radio.cpp
 
 DISTFILES += \
     harbour-sailauto.desktop \

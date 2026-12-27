@@ -51,8 +51,9 @@ Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 - Geprüft von `weakNet()` im Selbsttest (`--weaknet` nur dieser Teil) und der Testfahrt `netz_schwach`.
 
 ### 5. Code aufteilen (laufend, nur wo ohnehin geändert wird)
-- `carscreen.cpp` (4900 Zeilen) und `controller.cpp` (4700 Zeilen) nach Seiten und Themen trennen, zuerst Radio und Musik.
-- Kein großer Umbau auf einmal: Jeder Teil kommt erst, wenn Schritt 3 ihn prüft.
+- Erledigt (0.93.1): Radio und Musik. `carscreen_radio.cpp`, `carscreen_music.cpp`, `controller_radio.cpp`, `controller_music.cpp`. Gemeinsame Zeichenhelfer stehen in `carscreen_p.h`.
+- `carscreen.cpp` und `controller.cpp` haben noch je gut 4000 Zeilen. Weitere Teile kommen dran, wenn dort etwas geändert wird: Wetter, Telefon, Video, Nachrichten, Navigation.
+- Ein Umzug ändert nichts am Verhalten: erst nur verschieben, eigener Commit, danach ändern. Geprüft wird, dass keine Zeile fehlt und alle Seiten bildgleich sind.
 
 ## Regeln bis dahin
 - Bis Schritt 3 fertig ist: Fehler vor neuen Funktionen.

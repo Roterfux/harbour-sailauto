@@ -393,6 +393,7 @@ private:
     int m_musicListPage = 0;
     QRect m_listButton, m_mlUp, m_mlDown;
     QVector<QPair<QRect, int>> m_musicRows;
+    void drawMusicPage(QPainter &p, const QRect &body);
     void drawMusicList(QPainter &p, const QRect &body);
     WeatherData m_weather;
     RouteWeather m_routeWx;
