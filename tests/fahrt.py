@@ -363,7 +363,7 @@ def dauer(d):
             except (OSError, IndexError):
                 break
         p.wait()
-        d.judge(n, p)
+        d.judge(n, p, 0.9)  # a page at rest is sent once a second (power save)
         for f in ("bild%d.h264" % n, "bild%d.h264.ts" % n):
             os.remove(d.path(f))
         if d.app.poll() is not None:
@@ -371,6 +371,7 @@ def dauer(d):
         time.sleep(3)
     with open(d.path("speicher.txt"), "w") as f:
         f.write("\n".join("%.0f" % m for m in mem))
+    d.check(bool(mem), "Speicher alle 10 min: %s MB" % " ".join("%.0f" % m for m in mem[::60]))
     if len(mem) >= 16:
         q = len(mem) // 4
         early, late = statistics.median(mem[q:2 * q]), statistics.median(mem[3 * q:])
