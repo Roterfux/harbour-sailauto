@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.92.0 – Alle Seiten im selben Stil**:
+- Karten, Zeilen und Tasten haben überall dieselben Ecken. Reiter und „Zurück“ sind überall gleich hoch, rund und gleich beschriftet.
+- Die Tasten zum Blättern sind immer links beim Fahrer und gleich breit. Bei Nachrichten, Suchergebnissen, Adressen, Video und Einstellungen waren sie rechts.
+- Titel und zweite Zeilen haben überall dieselbe Größe, die App-Namen auf einer Seite auch. Leere Seiten sehen gleich aus.
+- Behoben: „Stumm“ beim Anruf war bei Tag kaum lesbar, „Antippen startet die App“ war unsichtbar, dunkle Ränder an Reitern und Schaltern.
+
 **0.91.0 – Einheitliche Anzeigen auf der Karte**:
 - Alle Anzeigen auf der Karte haben jetzt dieselbe Durchsichtigkeit, dieselben Ecken, keine Rahmen und die Farben des gewählten Themes. Bisher waren Glocke und Stauwarnung ganz deckend, und das Tempofeld hatte eigene Farben.
 - Nur noch zwei Höhen: Abbiegen, Ankunft, Player und Tempo sind gleich hoch, ebenso Spuren, Stauwarnung und die runden Tasten. Die Abstände sind überall gleich.

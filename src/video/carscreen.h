@@ -294,7 +294,7 @@ private:
     void mapCard(QPainter &p, const QRect &r, const QColor &colour = QColor());
     void styleMap();
     int mapCardHeight() const { return m_safe.height() / 8 * 13 / 10; }
-    int mapGap() const { return m_safe.height() / 48; }
+    int uiGap() const { return m_safe.height() / 48; }
     void drawBell(QPainter &p);
     bool m_handKnown = false, m_handNear = false, m_hideControls = true, m_hideRail = false;
     double m_railFrac = 1.0;       // side bar shown 0..1 (slides)
@@ -327,6 +327,9 @@ private:
     class QOpenGLFramebufferObject *m_fbo = nullptr;
     bool initGpu();
     void drawLanes(QPainter &p, const QRect &r, const QString &lanes);
+    QRect pagerColumn(const QRect &area, QRect *up, QRect *down) const;
+    QColor onAccent() const;
+    void drawEmpty(QPainter &p, const QRect &r, const QString &text);
     void drawPager(QPainter &p, const QRect &r, bool up, bool enabled);
     void paintFrame(QPainter &p);
     QString m_trafficTitle, m_trafficSub;

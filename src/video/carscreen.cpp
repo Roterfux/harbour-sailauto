@@ -21,6 +21,9 @@
 #include <algorithm>
 
 
+// One look for all pages: corner radius of cards, rows and buttons (tabs and "Zurück" are pills)
+static const int kCorner = 14;
+
 static void drawTileIcon(QPainter &p, const QRectF &r, int page, const QColor &col);
 static void drawMdi(QPainter &p, const QRectF &r, const QString &name, const QColor &col);
 
@@ -283,7 +286,7 @@ void CarScreen::drawBell(QPainter &p)
     QRect r(m_area.right() - pad - d, m_area.bottom() - pad - d - m_safe.height() / 14, d, d);
     const bool onMap = m_page == Navigation && m_map && !m_navChoosing;
     // above the small player, not on its button
-    if (onMap && m_miniPlayerShown) r.moveTop(m_area.bottom() - pad - m_safe.height() / 32 - mapCardHeight() - mapGap() - d);
+    if (onMap && m_miniPlayerShown) r.moveTop(m_area.bottom() - pad - m_safe.height() / 32 - mapCardHeight() - uiGap() - d);
     m_bellRect = r.adjusted(-6, -6, 6, 6); // easy to hit
     p.save();
     p.setPen(Qt::NoPen);
@@ -294,7 +297,7 @@ void CarScreen::drawBell(QPainter &p)
     p.setBrush(onMap ? mapGlass(m_reading ? c.accent : QColor()) : m_reading ? c.accent : c.panel);
     p.drawEllipse(r);
     drawMdi(p, QRectF(r).adjusted(d * 0.25, d * 0.25, -d * 0.25, -d * 0.25),
-            m_reading ? QStringLiteral("pause") : QStringLiteral("bell"), m_reading ? QColor(255, 255, 255) : c.accent);
+            m_reading ? QStringLiteral("pause") : QStringLiteral("bell"), m_reading ? onAccent() : c.accent);
     if (!m_reading && m_unread > 0) { // count badge
         const int bd = d * 9 / 20;
         const QRect br(r.right() - bd * 2 / 3, r.top() - bd / 4, bd, bd);
@@ -400,7 +403,7 @@ void CarScreen::drawBanner(QPainter &p)
     m_bannerRect = QRect(m_body.left(), m_body.top(), m_body.width(), bar * 2 + bar / 2);
     p.setPen(QPen(c.accent, 2));
     p.setBrush(c.panelPressed);
-    p.drawRoundedRect(m_bannerRect, 16, 16);
+    p.drawRoundedRect(m_bannerRect, kCorner, kCorner);
     const QRect in = m_bannerRect.adjusted(bar / 3, bar / 6, -bar / 3, -bar / 6);
     QFont f = p.font();
     f.setPixelSize(bar * 3 / 10);
@@ -535,7 +538,7 @@ void CarScreen::drawNavPage(QPainter &p, const QRect &body)
         const QRect stopR(body.right() - bar * 3, body.top(), bar * 3, bar);
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(200, 60, 50));
-        p.drawRoundedRect(stopR, 12, 12);
+        p.drawRoundedRect(stopR, kCorner, kCorner);
         f.setPixelSize(bar * 2 / 5);
         f.setBold(true);
         p.setFont(f);
@@ -582,7 +585,7 @@ void CarScreen::drawNavPage(QPainter &p, const QRect &body)
     const QRect strip(body.left(), body.bottom() - bar, body.width(), bar);
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
-    p.drawRoundedRect(strip, 12, 12);
+    p.drawRoundedRect(strip, kCorner, kCorner);
     p.setBrush(c.accent);
     const QRect prog(strip.left() + 10, strip.bottom() - 8, (strip.width() - 20) * qBound(0, m_nav.progress, 100) / 100, 4);
     p.drawRect(prog);
@@ -616,23 +619,24 @@ void CarScreen::drawCall(QPainter &p)
     auto button = [&](const QRect &r, const QString &action, const QString &label, const QColor &col) {
         p.setPen(Qt::NoPen);
         p.setBrush(col);
-        p.drawRoundedRect(r, 14, 14);
+        p.drawRoundedRect(r, kCorner, kCorner);
         QFont bf = f;
         bf.setBold(true);
-        bf.setPixelSize(qMin(r.height() * 2 / 5, bar * 9 / 20));
+        bf.setPixelSize(qMin(r.height() * 2 / 5, bar * 2 / 5));
         p.setFont(bf);
-        p.setPen(Qt::white);
+        const QColor fg = action.startsWith(QLatin1String("silence")) ? c.text : QColor(255, 255, 255);
+        p.setPen(fg);
         const QString icon = action == QLatin1String("answer") ? QStringLiteral("phone")
                              : action.startsWith(QLatin1String("silence")) ? QStringLiteral("volume_off")
                                                                           : QStringLiteral("hangup");
         const int is = qMin(r.height() * 2 / 5, bar * 3 / 5);
         if (r.height() > bar * 3 / 2) { // tall: icon above the text
-            drawMdi(p, QRectF(r.center().x() - is / 2.0, r.top() + r.height() / 6.0, is, is), icon, Qt::white);
-            p.drawText(r.adjusted(4, r.height() / 6 + is, -4, 0), Qt::AlignCenter, label);
+            drawMdi(p, QRectF(r.center().x() - is / 2.0, r.top() + r.height() / 8.0, is, is), icon, fg);
+            p.drawText(r.adjusted(4, r.height() / 8 + is, -4, -4), Qt::AlignCenter, label);
         } else {
             const int tw = QFontMetrics(bf).width(label);
             const int x0 = r.center().x() - (is + 8 + tw) / 2;
-            drawMdi(p, QRectF(x0, r.center().y() - is / 2.0, is, is), icon, Qt::white);
+            drawMdi(p, QRectF(x0, r.center().y() - is / 2.0, is, is), icon, fg);
             p.drawText(QRect(x0 + is + 8, r.top(), tw + 4, r.height()), Qt::AlignLeft | Qt::AlignVCenter, label);
         }
         m_callButtons.append({r, action, label, col});
@@ -657,7 +661,7 @@ void CarScreen::drawCall(QPainter &p)
             f.setPixelSize(ph / 2);
             f.setBold(true);
             p.setFont(f);
-            p.setPen(c.bg);
+            p.setPen(onAccent());
             const QString initials = m_call.name.isEmpty() ? QStringLiteral("?")
                 : QString(m_call.name.split(QLatin1Char(' '), QString::SkipEmptyParts).value(0).left(1)
                           + m_call.name.split(QLatin1Char(' '), QString::SkipEmptyParts).value(1).left(1)).toUpper();
@@ -701,7 +705,7 @@ void CarScreen::drawCall(QPainter &p)
     const QRect strip(m_body.left(), m_body.bottom() - sh, m_body.width(), sh);
     p.setPen(QPen(m_call.state == CallInfo::Incoming ? c.accent : green, 2));
     p.setBrush(c.panelPressed);
-    p.drawRoundedRect(strip, 14, 14);
+    p.drawRoundedRect(strip, kCorner, kCorner);
     QString status;
     switch (m_call.state) {
     case CallInfo::Incoming: status = QStringLiteral("Anruf (stumm)"); break;
@@ -798,12 +802,8 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
     };
 
     if (m_contacts.isEmpty()) {
-        f.setPixelSize(bar / 2);
-        f.setBold(true);
-        p.setFont(f);
-        p.setPen(c.text);
-        p.drawText(body, Qt::AlignCenter | Qt::TextWordWrap,
-                   QStringLiteral("Kein Kontakt mit Telefonnummer.\n(Adressbuch leer oder nicht lesbar – siehe Protokoll)"));
+        drawEmpty(p, body,
+                  QStringLiteral("Kein Kontakt mit Telefonnummer.\n(Adressbuch leer oder nicht lesbar – siehe Protokoll)"));
         return;
     }
 
@@ -824,7 +824,7 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
             const QRect r(nums.left(), nums.top() + i * (bh + 10), nums.width(), bh);
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(40, 170, 80));
-            p.drawRoundedRect(r, 14, 14);
+            p.drawRoundedRect(r, kCorner, kCorner);
             f.setPixelSize(bar * 2 / 5);
             f.setBold(true);
             p.setFont(f);
@@ -847,23 +847,19 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
         m_phoneTabs[i] = QRect(body.left(), body.top() + i * (tabH + 10), tabW, tabH);
         p.setPen(Qt::NoPen);
         p.setBrush(i == m_phoneTab ? c.accent : c.panel);
-        p.drawRoundedRect(m_phoneTabs[i], 12, 12);
+        p.drawRoundedRect(m_phoneTabs[i], kCorner, kCorner);
         f.setPixelSize(bar * 2 / 5);
         f.setBold(true);
         p.setFont(f);
-        p.setPen(i == m_phoneTab ? c.bg : c.text);
+        p.setPen(i == m_phoneTab ? onAccent() : c.text);
         static const char *tabIcons[] = {"star", "account", "history"};
         const int is = tabH * 2 / 5;
         drawMdi(p, QRectF(m_phoneTabs[i].center().x() - is / 2.0, m_phoneTabs[i].top() + tabH / 8.0, is, is),
-                QString::fromLatin1(tabIcons[i]), i == m_phoneTab ? c.bg : c.accent);
+                QString::fromLatin1(tabIcons[i]), i == m_phoneTab ? onAccent() : c.accent);
         drawFit(p, QRect(m_phoneTabs[i].left() + 4, m_phoneTabs[i].top() + tabH / 8 + is, m_phoneTabs[i].width() - 8,
                          tabH - tabH / 8 - is - 4), Qt::AlignCenter, QString::fromUtf8(tabNames[i]));
     }
-    const int btnW = bar + 10;
-    // Driver sits left: scroll buttons next to the tabs, list on the right
-    m_phoneUp = QRect(body.left() + tabW + 12, body.top(), btnW, body.height() / 2 - 5);
-    m_phoneDown = QRect(body.left() + tabW + 12, body.center().y() + 5, btnW, body.height() / 2 - 5);
-    m_phoneList = QRect(m_phoneUp.right() + 12, body.top(), body.right() - m_phoneUp.right() - 12, body.height());
+    m_phoneList = pagerColumn(body.adjusted(tabW + uiGap(), 0, 0, 0), &m_phoneUp, &m_phoneDown);
 
     if (m_phoneTab == 2) {
         // Recent calls: arrow (in/out, red = missed), name or number, time.
@@ -871,23 +867,19 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
         const int maxScroll = qMax(0, m_recent.size() * rh - m_phoneList.height());
         m_phoneScroll = qBound(0, m_phoneScroll, maxScroll);
         if (m_recent.isEmpty()) {
-            f.setPixelSize(bar * 2 / 5);
-            f.setBold(false);
-            p.setFont(f);
-            p.setPen(c.dim);
-            p.drawText(m_phoneList, Qt::AlignCenter | Qt::TextWordWrap, QStringLiteral("Keine Anrufe in der Liste."));
+            drawEmpty(p, m_phoneList, QStringLiteral("Keine Anrufe in der Liste."));
         }
         p.save();
         p.setClipRect(m_phoneList);
         const QDate today = QDate::currentDate();
         for (int k = m_phoneScroll / rh; k < m_recent.size(); ++k) {
-            const QRect r(m_phoneList.left(), m_phoneList.top() + k * rh - m_phoneScroll, m_phoneList.width(), rh - 6);
+            const QRect r(m_phoneList.left(), m_phoneList.top() + k * rh - m_phoneScroll, m_phoneList.width(), rh - 8);
             if (r.top() > m_phoneList.bottom()) break;
             const RecentCall &rc = m_recent[k];
             const int ci = contactForNumber(rc.number);
             p.setPen(Qt::NoPen);
             p.setBrush(c.panel);
-            p.drawRoundedRect(r, 12, 12);
+            p.drawRoundedRect(r, kCorner, kCorner);
             // direction arrow
             const QColor col = rc.missed ? QColor(230, 70, 60) : rc.outgoing ? c.accent : QColor(60, 190, 100);
             const int as = r.height() / 2;
@@ -940,7 +932,7 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
             const QRect r(m_phoneList.left() + (k % 3) * (tw + gap), m_phoneList.top() + (k / 3) * (th + gap), tw, th);
             p.setPen(Qt::NoPen);
             p.setBrush(c.panel);
-            p.drawRoundedRect(r, 14, 14);
+            p.drawRoundedRect(r, kCorner, kCorner);
             const int as = qMin(tw - 20, th * 13 / 20);
             avatar(QRect(r.center().x() - as / 2, r.top() + 8, as, as), ct);
             f.setPixelSize(qMin(bar * 2 / 5, th / 6));
@@ -971,23 +963,19 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
     const int maxScroll = qMax(0, vis.size() * rh - m_phoneList.height());
     m_phoneScroll = qBound(0, m_phoneScroll, maxScroll);
     if (vis.isEmpty()) {
-        f.setPixelSize(bar * 2 / 5);
-        f.setBold(false);
-        p.setFont(f);
-        p.setPen(c.dim);
-        p.drawText(m_phoneList, Qt::AlignCenter | Qt::TextWordWrap,
-                   QStringLiteral("Keine Favoriten.\nIn „Personen“ am Telefon einen Kontakt als Favorit markieren."));
+        drawEmpty(p, m_phoneList,
+                  QStringLiteral("Keine Favoriten.\nIn „Personen“ am Telefon einen Kontakt als Favorit markieren."));
     }
     p.save();
     p.setClipRect(m_phoneList);
     const int first = m_phoneScroll / rh;
     for (int k = first; k < vis.size(); ++k) {
-        const QRect r(m_phoneList.left(), m_phoneList.top() + k * rh - m_phoneScroll, m_phoneList.width(), rh - 6);
+        const QRect r(m_phoneList.left(), m_phoneList.top() + k * rh - m_phoneScroll, m_phoneList.width(), rh - 8);
         if (r.top() > m_phoneList.bottom()) break;
         const PhoneContact &ct = m_contacts[vis[k]];
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(r, 12, 12);
+        p.drawRoundedRect(r, kCorner, kCorner);
         const int as = r.height() - 12;
         avatar(QRect(r.left() + 8, r.top() + 6, as, as), ct);
         const QRect tr(r.left() + as + 24, r.top(), r.width() - as - 32, r.height());
@@ -995,7 +983,7 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
         f.setBold(true);
         p.setFont(f);
         p.setPen(c.text);
-        drawFit(p, tr.adjusted(0, 0, 0, -r.height() / 3), Qt::AlignLeft | Qt::AlignBottom,
+        drawFit(p, tr.adjusted(0, 4, 0, -r.height() * 9 / 20), Qt::AlignLeft | Qt::AlignVCenter,
                    ct.name);
         f.setBold(false);
         f.setPixelSize(qMin(bar * 3 / 10, r.height() * 3 / 10));
@@ -1003,7 +991,7 @@ void CarScreen::drawPhonePage(QPainter &p, const QRect &body)
         p.setPen(c.dim);
         const QString sub = ct.labels.value(0) + QStringLiteral(" ") + ct.numbers.value(0)
                             + (ct.numbers.size() > 1 ? QStringLiteral("  (+%1)").arg(ct.numbers.size() - 1) : QString());
-        drawFit(p, tr.adjusted(0, r.height() * 2 / 3 - 4, 0, 0), Qt::AlignLeft | Qt::AlignTop,
+        drawFit(p, tr.adjusted(0, r.height() * 11 / 20, 0, -4), Qt::AlignLeft | Qt::AlignVCenter,
                    sub);
         m_phoneRows.append({r.intersected(m_phoneList), vis[k]});
     }
@@ -1072,7 +1060,7 @@ void CarScreen::mapCard(QPainter &p, const QRect &r, const QColor &colour)
 {
     p.setPen(Qt::NoPen);
     p.setBrush(mapGlass(colour));
-    p.drawRoundedRect(r, 14, 14);
+    p.drawRoundedRect(r, kCorner, kCorner);
 }
 
 void CarScreen::styleMap()
@@ -1089,7 +1077,7 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
     const QRect area = m_area;
     const int pad = padding();
     // Song + buttons bottom right (the speed box is bottom left, the credits below)
-    const int gap = mapGap(), big = mapCardHeight();
+    const int gap = uiGap(), big = mapCardHeight();
     const int mh = big, mw = mh * 2 - 4; // cover + play/pause only: small, clear of the car
     const QRect miniRect(area.right() - pad - mw + 1, area.bottom() - pad - mh - bar / 4, mw, mh);
     m_miniPlayerShown = miniPlayerWanted();
@@ -1232,7 +1220,7 @@ void CarScreen::drawNavOnMap(QPainter &p, const QRect &)
         p.save();
         p.setOpacity(op);
         button(QRect(area.left() + pad, area.top() + pad, bar * 3, bar), QStringLiteral("choose"),
-               QStringLiteral("Ziel"), c.accent, c.bg);
+               QStringLiteral("Ziel"), c.accent, onAccent());
         p.restore();
     } else {
         m_navButtons.append({QRect(area.left() + pad, area.top() + pad, bar * 3, bar), QStringLiteral("choose"), QString()});
@@ -1284,7 +1272,7 @@ void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
         p.setBrush(on ? c.accent : c.panel);
         p.drawEllipse(nx);
         const double m = bs * 0.27;
-        drawMdi(p, QRectF(nx).adjusted(m, m, -m, -m), QStringLiteral("next"), on ? c.bg : c.dim);
+        drawMdi(p, QRectF(nx).adjusted(m, m, -m, -m), QStringLiteral("next"), on ? onAccent() : c.dim);
         m_navButtons.append({QRect(cover.right() + in / 2, r.top(), r.right() - cover.right() - in / 2 + 1, r.height()),
                              on ? QStringLiteral("radio:next") : QStringLiteral("openradio"), QString()});
         return;
@@ -1317,7 +1305,7 @@ void CarScreen::drawMiniPlayer(QPainter &p, const QRect &r)
     p.setBrush(c.accent);
     p.drawEllipse(play);
     const double m = bs * 0.27;
-    drawMdi(p, QRectF(play).adjusted(m, m, -m, -m), m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), c.bg);
+    drawMdi(p, QRectF(play).adjusted(m, m, -m, -m), m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), onAccent());
     m_navButtons.append({QRect(cover.right() + in / 2, r.top(), r.right() - cover.right() - in / 2 + 1, r.height()),
                          QStringLiteral("media:playpause"), QString()});
 }
@@ -1329,7 +1317,7 @@ void CarScreen::drawMusicNav(QPainter &p, const QRect &r)
     m_musicNavRect = r;
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
-    p.drawRoundedRect(r, 14, 14);
+    p.drawRoundedRect(r, kCorner, kCorner);
     const int h = r.height();
     const int is = h - 14;
     drawManeuver(p, QRect(r.left() + 8, r.top() + 7, is, is), false);
@@ -1449,7 +1437,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
                       const QColor &bg, const QColor &fg, int px) {
         p.setPen(Qt::NoPen);
         p.setBrush(bg);
-        p.drawRoundedRect(r, 12, 12);
+        p.drawRoundedRect(r, kCorner, kCorner);
         f.setPixelSize(px);
         f.setBold(true);
         p.setFont(f);
@@ -1471,7 +1459,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         const QRect field(body.left(), body.top(), body.width(), bar);
         p.setPen(QPen(c.accent, 2));
         p.setBrush(c.panel);
-        p.drawRoundedRect(field, 10, 10);
+        p.drawRoundedRect(field, kCorner, kCorner);
         line(field.adjusted(14, 0, -14, 0), m_navInput.isEmpty() ? ((m_page == Music && m_musicKb) || (m_page == VideoPage && m_videoKb) ? m_kbHint : QStringLiteral("Adresse oder Ort")) : m_navInput + QStringLiteral("|"),
              m_navInput.isEmpty() ? c.dim : c.text, px, false);
         const QRect keys(body.left(), field.bottom() + 8, body.width(), body.bottom() - field.bottom() - 8);
@@ -1503,26 +1491,21 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
             drawMdi(p, QRectF(bk.center().x() - is / 2.0, bk.center().y() - is / 2.0, is, is), QStringLiteral("backspace"), c.text);
         }
         button(QRect(keys.left() + 3 * (w4 + 6), y, w4, rowH), QStringLiteral("search"), m_navInput, QStringLiteral("Suchen"),
-               c.accent, c.bg, qMin(px, rowH / 2));
+               c.accent, onAccent(), qMin(px, rowH / 2));
         return;
     }
 
     if (m_navView == 3) {
         // Search results, 4 per page
         if (m_searching || m_results.isEmpty()) {
-            f.setPixelSize(bar / 2);
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(m_searching ? c.text : c.dim);
-            p.drawText(body, Qt::AlignCenter | Qt::TextWordWrap,
-                       m_searching ? QStringLiteral("Suche läuft") : m_resultNote);
+            drawEmpty(p, body, m_searching ? QStringLiteral("Suche läuft") : m_resultNote);
             return;
         }
         const int per = 4;
         const int pages = (m_results.size() + per - 1) / per;
         m_resultPage = qBound(0, m_resultPage, pages - 1);
-        const int btnW = bar + 10;
-        const QRect list(body.left(), body.top(), body.width() - btnW - 10, body.height());
+        QRect upR, downR;
+        const QRect list = pagerColumn(body, &upR, &downR);
         const int rh = (list.height() - 3 * 8) / per;
         for (int k = 0; k < per && m_resultPage * per + k < m_results.size(); ++k) {
             const int idx = m_resultPage * per + k;
@@ -1530,7 +1513,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
             const QRect r(list.left(), list.top() + k * (rh + 8), list.width(), rh);
             p.setPen(Qt::NoPen);
             p.setBrush(c.panel);
-            p.drawRoundedRect(r, 12, 12);
+            p.drawRoundedRect(r, kCorner, kCorner);
             const int mi = rh / 2;
             int textRight = -16;
             if (m_fuelList) {
@@ -1542,7 +1525,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
                 auto small = [&](const QRect &b, const QString &kind, const QString &label, const QColor &bg, const QColor &fg) {
                     p.setPen(Qt::NoPen);
                     p.setBrush(bg);
-                    p.drawRoundedRect(b, 10, 10);
+                    p.drawRoundedRect(b, kCorner, kCorner);
                     QFont bf = f;
                     bf.setPixelSize(qMin(px, bh * 2 / 5));
                     bf.setBold(true);
@@ -1551,19 +1534,17 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
                     p.drawText(b, Qt::AlignCenter, label);
                     m_navButtons.append({b, kind, QString::number(idx)});
                 };
-                small(zr, QStringLiteral("pick"), QStringLiteral("Ziel"), c.accent, c.bg);
+                small(zr, QStringLiteral("pick"), QStringLiteral("Ziel"), c.accent, onAccent());
                 if (via) small(sr, QStringLiteral("via"), QStringLiteral("+ Stopp"), c.panelPressed, c.text);
                 textRight = -(16 + bw + 8 + (via ? bw + 8 : 0));
             }
             drawMdi(p, QRectF(r.left() + 12, r.center().y() - mi / 2.0, mi, mi),
                     m_fuelList ? QStringLiteral("fuel") : QStringLiteral("marker"), c.accent);
             line(r.adjusted(24 + mi, 4, textRight, -rh / 2), g.title, c.text, qMin(px, rh / 3), true);
-            line(r.adjusted(24 + mi, rh / 2, textRight, -4), g.region, c.dim, qMin(px * 4 / 5, rh / 3), false);
+            line(r.adjusted(24 + mi, rh / 2, textRight, -4), g.region, c.dim, qMin(bar * 3 / 10, rh / 3), false);
             m_navButtons.append({r, QStringLiteral("pick"), QString::number(idx)});
         }
         {
-            const QRect upR(list.right() + 10, body.top(), btnW, body.height() / 2 - 5);
-            const QRect downR(list.right() + 10, body.center().y() + 5, btnW, body.height() / 2 - 5);
             drawPager(p, upR, true, m_resultPage > 0);
             drawPager(p, downR, false, m_resultPage + 1 < pages);
             m_navButtons.append({upR, QStringLiteral("rpage"), QStringLiteral("-1")});
@@ -1584,22 +1565,20 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         const int per = 4;
         const int pages = (items.size() + per - 1) / per;
         m_navContactPage = qBound(0, m_navContactPage, pages - 1);
-        const int btnW = bar + 10;
-        const QRect list(body.left(), body.top(), body.width() - btnW - 10, body.height());
+        QRect upR, downR;
+        const QRect list = pagerColumn(body, &upR, &downR);
         const int rh = (list.height() - 3 * 8) / per;
         for (int k = 0; k < per && m_navContactPage * per + k < items.size(); ++k) {
             const auto &it = items[m_navContactPage * per + k];
             const QRect r(list.left(), list.top() + k * (rh + 8), list.width(), rh);
             p.setPen(Qt::NoPen);
             p.setBrush(c.panel);
-            p.drawRoundedRect(r, 12, 12);
+            p.drawRoundedRect(r, kCorner, kCorner);
             line(r.adjusted(16, 4, -16, -rh / 2), it.first, c.text, qMin(px, rh / 3), true);
-            line(r.adjusted(16, rh / 2, -16, -4), it.second, c.dim, qMin(px * 4 / 5, rh / 3), false);
+            line(r.adjusted(16, rh / 2, -16, -4), it.second, c.dim, qMin(bar * 3 / 10, rh / 3), false);
             m_navButtons.append({r, QStringLiteral("dest"), it.second});
         }
         {
-            const QRect upR(list.right() + 10, body.top(), btnW, body.height() / 2 - 5);
-            const QRect downR(list.right() + 10, body.center().y() + 5, btnW, body.height() / 2 - 5);
             drawPager(p, upR, true, m_navContactPage > 0);
             drawPager(p, downR, false, m_navContactPage + 1 < pages);
             m_navButtons.append({upR, QStringLiteral("cpage"), QStringLiteral("-1")});
@@ -1619,7 +1598,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         const QString hint = !m_nav.app ? QStringLiteral("Pure Maps läuft nicht – Ziel wählen startet es.")
                              : m_navSearchSent ? QStringLiteral("Am Telefon in Pure Maps „Navigieren“ antippen, dann hier starten.")
                                                : QStringLiteral("Ziel wählen:");
-        f.setPixelSize(px * 9 / 10);
+        f.setPixelSize(px);
         f.setBold(false);
         p.setFont(f);
         p.setPen(m_navSearchSent ? c.accent : c.dim);
@@ -1632,8 +1611,8 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
     auto iconButton = [&](const QRect &r, const QString &kind, const QString &value, const QString &label,
                           const QString &icon, bool enabled) {
         p.setPen(Qt::NoPen);
-        p.setBrush(c.panelPressed);
-        p.drawRoundedRect(r, 12, 12);
+        p.setBrush(c.panel);
+        p.drawRoundedRect(r, kCorner, kCorner);
         const int is = r.height() * 2 / 5;
         drawMdi(p, QRectF(r.center().x() - is / 2.0, r.top() + r.height() / 8, is, is), icon, enabled ? c.accent : c.dim);
         f.setPixelSize(qMin(px, r.height() / 4));
@@ -1662,10 +1641,10 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         const QRect r(body.left(), y, body.width(), rh);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(r, 10, 10);
+        p.drawRoundedRect(r, kCorner, kCorner);
         drawMdi(p, QRectF(r.left() + 12, r.center().y() - rh * 0.3, rh * 0.6, rh * 0.6), QStringLiteral("star"), c.accent);
         const QRect tr = r.adjusted(16 + int(rh * 0.6) + 8, 0, -16, 0);
-        f.setPixelSize(px * 9 / 10);
+        f.setPixelSize(px);
         f.setBold(true);
         p.setFont(f);
         p.setPen(c.text);
@@ -1676,7 +1655,7 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         p.setPen(c.dim);
         drawFit(p, tr.adjusted(nw, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, m_favorites[fi].second);
         m_navButtons.append({r, QStringLiteral("fav"), QString::number(fi)});
-        y += rh + 6;
+        y += rh + 8;
     }
     for (const QString &d : m_recentDest) {
         bool isFav = false;
@@ -1686,11 +1665,11 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
         const QRect r(body.left(), y, body.width(), rh);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(r, 10, 10);
+        p.drawRoundedRect(r, kCorner, kCorner);
         drawMdi(p, QRectF(r.left() + 12, r.center().y() - rh * 0.3, rh * 0.6, rh * 0.6), QStringLiteral("history"), c.dim);
-        line(r.adjusted(16 + int(rh * 0.6) + 8, 0, -16, 0), d, c.text, px * 9 / 10, false);
+        line(r.adjusted(16 + int(rh * 0.6) + 8, 0, -16, 0), d, c.text, px, false);
         m_navButtons.append({r, QStringLiteral("dest"), d});
-        y += rh + 6;
+        y += rh + 8;
     }
 }
 
@@ -1790,14 +1769,12 @@ void CarScreen::drawMusicList(QPainter &p, const QRect &body)
     const int first = per - stripRows;
     const int pages = rows.size() <= first ? 1 : 1 + (rows.size() - first + per - 1) / per;
     m_musicListPage = qBound(0, m_musicListPage, pages - 1);
-    const int btnW = bar + 10;
-    // Driver sits left: page buttons on the left, list on the right
-    const QRect list(body.left() + btnW + 10, body.top(), body.width() - btnW - 10, body.height());
-    const int rh = (list.height() - (per - 1) * 6) / per;
+    const QRect list = pagerColumn(body, &m_mlUp, &m_mlDown);
+    const int rh = (list.height() - (per - 1) * 8) / per;
     QFont f = p.font();
     int slot = 0, startRow = 0, count = first;
     if (m_musicListPage == 0 && stripRows) {
-        const int sh = stripRows * rh + 6;
+        const int sh = stripRows * rh + 8;
         const int gap = 10;
         const int n = tiles.size();
         const int tw = qMin(sh, (list.width() - (n - 1) * gap) / qMax(1, n));
@@ -1806,7 +1783,7 @@ void CarScreen::drawMusicList(QPainter &p, const QRect &body)
             const QRect r(list.left() + k * (tw + gap), list.top(), tw, sh);
             p.setPen(Qt::NoPen);
             p.setBrush(c.panel);
-            p.drawRoundedRect(r, 12, 12);
+            p.drawRoundedRect(r, kCorner, kCorner);
             const int is = qMin(r.width(), r.height()) * 9 / 20;
             const QRect ir(r.center().x() - is / 2, r.top() + r.height() / 8, is, is);
             if (!it.image.isNull()) p.drawImage(ir, it.image);
@@ -1828,10 +1805,10 @@ void CarScreen::drawMusicList(QPainter &p, const QRect &body)
     for (int k = 0; k < count && startRow + k < rows.size(); ++k, ++slot) {
         const int idx = rows[startRow + k];
         const ListItem &it = m_musicList[idx];
-        const QRect r(list.left(), list.top() + slot * (rh + 6), list.width(), rh);
+        const QRect r(list.left(), list.top() + slot * (rh + 8), list.width(), rh);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(r, 10, 10);
+        p.drawRoundedRect(r, kCorner, kCorner);
         f.setPixelSize(qMin(bar * 2 / 5, rh * 2 / 5));
         f.setBold(true);
         p.setFont(f);
@@ -1844,20 +1821,18 @@ void CarScreen::drawMusicList(QPainter &p, const QRect &body)
                     it.icon == QLatin1String("close") ? QColor(220, 90, 80) : c.accent);
             textLeft = 14 + is + 14;
         }
-        const QRect tr = r.adjusted(textLeft, 0, -14, it.sub.isEmpty() ? 0 : -rh / 3);
+        const QRect tr = r.adjusted(textLeft, it.sub.isEmpty() ? 0 : 4, -14, it.sub.isEmpty() ? 0 : -rh * 9 / 20);
         drawFit(p, tr, Qt::AlignLeft | Qt::AlignVCenter, title);
         if (!it.sub.isEmpty()) {
             f.setBold(false);
             f.setPixelSize(qMin(bar * 3 / 10, rh * 3 / 10));
             p.setFont(f);
             p.setPen(c.dim);
-            const QRect sr = r.adjusted(textLeft, rh * 2 / 3 - 4, -14, 0);
-            drawFit(p, sr, Qt::AlignLeft | Qt::AlignTop, it.sub);
+            const QRect sr = r.adjusted(textLeft, rh * 11 / 20, -14, -4);
+            drawFit(p, sr, Qt::AlignLeft | Qt::AlignVCenter, it.sub);
         }
         m_musicRows.append(qMakePair(r, idx));
     }
-    m_mlUp = QRect(body.left(), body.top(), btnW, body.height() / 2 - 5);
-    m_mlDown = QRect(body.left(), body.center().y() + 5, btnW, body.height() / 2 - 5);
     for (const QRect &ar : {m_mlUp, m_mlDown}) {
         const bool up = ar == m_mlUp;
         const bool enabled = up ? m_musicListPage > 0 : m_musicListPage + 1 < pages;
@@ -1960,22 +1935,25 @@ void CarScreen::drawWeatherPage(QPainter &p, const QRect &body)
     auto card = [&](const QRect &r, const QColor &col) {
         p.setPen(Qt::NoPen);
         p.setBrush(col);
-        p.drawRoundedRect(r, 10, 10);
+        p.drawRoundedRect(r, kCorner, kCorner);
     };
     m_wxWarnRect = QRect();
     // Tabs
     const int th = bar * 4 / 5;
-    const QRect tabs(body.left(), body.top(), qMin(body.width() * 3 / 5, bar * 10), th);
-    card(tabs, c.panel);
+    const QRect tabs(body.left(), body.top(), qMin(body.width() * 17 / 25, bar * 10), th);
+    p.setPen(Qt::NoPen);
+    p.setBrush(c.panel);
+    p.drawRoundedRect(tabs, th / 2.0, th / 2.0);
     static const char *tabText[] = {"Jetzt", "Stunden", "7 Tage", "Route"};
-    font(th * 2 / 5, true);
+    font(bar * 7 / 20, true);
     for (int k = 0; k < 4; ++k) {
         m_wxTabs[k] = QRect(tabs.left() + k * tabs.width() / 4, tabs.top(), tabs.width() / 4, th);
         if (k == m_wxTab) {
+            p.setPen(Qt::NoPen);
             p.setBrush(c.accent);
             p.drawRoundedRect(m_wxTabs[k].adjusted(3, 3, -3, -3), (th - 6) / 2.0, (th - 6) / 2.0);
         }
-        p.setPen(k == m_wxTab ? QColor(255, 255, 255) : (k == 3 && !m_routeWx.valid ? c.dim : c.text));
+        p.setPen(k == m_wxTab ? onAccent() : (k == 3 && !m_routeWx.valid ? c.dim : c.text));
         drawFit(p, m_wxTabs[k].adjusted(4, 0, -4, 0), Qt::AlignCenter, QString::fromUtf8(tabText[k]));
     }
     // Right of the tabs: where / what
@@ -1985,7 +1963,7 @@ void CarScreen::drawWeatherPage(QPainter &p, const QRect &body)
     if (m_wxTab == 3 && m_routeWx.valid && !m_routeWx.points.isEmpty())
         info = QStringLiteral("Ankunft %1").arg(m_routeWx.points.last().eta.toString(QStringLiteral("HH:mm")));
     else if (m_wxTab == 1)
-        info = QStringLiteral("━ Temperatur  ┅ gefühlt  ▮ Regenchance");
+        info = QStringLiteral("━ Temp.  ┅ gefühlt  ▮ Regen");
     else if (m_wxTab == 2 && !m_weather.models.isEmpty())
         info = QStringLiteral("Vergleich: ") + m_weather.models.join(QStringLiteral(" · "));
     else if (m_weather.valid)
@@ -1995,9 +1973,7 @@ void CarScreen::drawWeatherPage(QPainter &p, const QRect &body)
     QRect area(body.left(), tabs.bottom() + pad * 3 / 4, body.width(), body.bottom() - tabs.bottom() - pad * 3 / 4);
 
     if (!m_weather.valid && m_wxTab != 3) {
-        font(bar / 2, true);
-        p.setPen(c.dim);
-        p.drawText(area, Qt::AlignCenter | Qt::TextWordWrap, QStringLiteral("Noch kein Wetter.\nBraucht die Position des Autos und Internet."));
+        drawEmpty(p, area, QStringLiteral("Noch kein Wetter.\nBraucht die Position des Autos und Internet."));
         return;
     }
     const WeatherData &w = m_weather;
@@ -2362,7 +2338,7 @@ void CarScreen::drawVolume(QPainter &p)
     p.setPen(Qt::NoPen);
     p.setBrush(bg);
     p.setPen(QPen(c.accent, 2));
-    p.drawRoundedRect(box, 14, 14);
+    p.drawRoundedRect(box, kCorner, kCorner);
     p.setPen(Qt::NoPen);
     const int is = box.height() / 2;
     drawMdi(p, QRectF(box.left() + 14, box.center().y() - is / 2.0, is, is),
@@ -2426,15 +2402,13 @@ void CarScreen::setApps(const QVector<CarApp> &apps)
 
 void CarScreen::layoutApps()
 {
-    const int bar = m_safe.height() / 8;
     const QRect body = m_body;
     const int perPage = 8;
     const int pages = qMax(1, (m_apps.size() + perPage - 1) / perPage);
     m_appPage = qBound(0, m_appPage, pages - 1);
-    // Paging arrows on the right if needed.
-    const int arrowW = pages > 1 ? bar + 10 : 0;
-    const QRect grid = body.adjusted(arrowW, 0, 0, 0); // arrows on the driver's side
-    const int gap = padding();
+    m_appPrev = m_appNext = QRect();
+    const QRect grid = pages > 1 ? pagerColumn(body, &m_appPrev, &m_appNext) : body;
+    const int gap = uiGap();
     const int cw = (grid.width() - 3 * gap) / 4;
     const int ch = (grid.height() - gap) / 2;
     m_appRects.clear();
@@ -2442,12 +2416,6 @@ void CarScreen::layoutApps()
     for (int i = first; i < qMin(m_apps.size(), first + perPage); ++i) {
         const int k = i - first;
         m_appRects.append(QRect(grid.left() + (k % 4) * (cw + gap), grid.top() + (k / 4) * (ch + gap), cw, ch));
-    }
-    if (pages > 1) {
-        m_appPrev = QRect(body.left(), body.top(), bar, body.height() / 2 - 6);
-        m_appNext = QRect(body.left(), body.center().y() + 6, bar, body.height() / 2 - 6);
-    } else {
-        m_appPrev = m_appNext = QRect();
     }
 }
 
@@ -2923,7 +2891,7 @@ void CarScreen::drawBottomBar(QPainter &p)
     if (m_ctxRect.width() < bh * 2) { m_ctxRect = QRect(); m_ctxKind = 0; return; }
     p.setPen(Qt::NoPen);
     p.setBrush(lightUi() ? c.bg : c.panel);
-    p.drawRoundedRect(m_ctxRect, 12, 12);
+    p.drawRoundedRect(m_ctxRect, kCorner, kCorner);
     const QRect in = m_ctxRect.adjusted(10, 4, -10, -4);
     const int is = in.height() * 4 / 5;
     const QRect ir(in.left(), in.center().y() - is / 2, is, is);
@@ -3019,12 +2987,37 @@ static void drawTileIcon(QPainter &p, const QRectF &r, int page, const QColor &c
 }
 
 // Page up / down button: panel with a chevron
+// Page buttons: always on the driver's side, same width everywhere. Returns what is left for the list.
+QRect CarScreen::pagerColumn(const QRect &area, QRect *up, QRect *down) const
+{
+    const int w = m_safe.height() / 8 + 10, gap = uiGap(), h = (area.height() - gap) / 2;
+    *up = QRect(area.left(), area.top(), w, h);
+    *down = QRect(area.left(), area.bottom() + 1 - h, w, h);
+    return area.adjusted(w + gap, 0, 0, 0);
+}
+
+// Text on the accent colour
+QColor CarScreen::onAccent() const { return lightUi() ? QColor(255, 255, 255) : pal().bg; }
+
+// A page with nothing to show
+void CarScreen::drawEmpty(QPainter &p, const QRect &r, const QString &text)
+{
+    p.save();
+    QFont f = p.font();
+    f.setPixelSize(m_safe.height() / 20);
+    f.setBold(true);
+    p.setFont(f);
+    p.setPen(pal().dim);
+    p.drawText(r.adjusted(padding(), 0, -padding(), 0), Qt::AlignCenter | Qt::TextWordWrap, text);
+    p.restore();
+}
+
 void CarScreen::drawPager(QPainter &p, const QRect &r, bool up, bool enabled)
 {
     const Palette c = pal();
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
-    p.drawRoundedRect(r, 12, 12);
+    p.drawRoundedRect(r, kCorner, kCorner);
     const int is = qMin(r.width(), r.height()) * 3 / 5;
     drawMdi(p, QRectF(r.center().x() - is / 2.0, r.center().y() - is / 2.0, is, is), up ? QStringLiteral("up") : QStringLiteral("down"),
             enabled ? c.text : c.dim);
@@ -3042,7 +3035,7 @@ void CarScreen::drawHome(QPainter &p)
         const Tile &t = m_tiles[i];
         p.setPen(Qt::NoPen);
         p.setBrush(i == m_pressedTile ? c.panelPressed : c.panel);
-        p.drawRoundedRect(t.rect, 18, 18);
+        p.drawRoundedRect(t.rect, kCorner, kCorner);
         QFont f = p.font();
         const int is = qMin(t.rect.width() * 2 / 5, t.rect.height() / 4);
         drawTileIcon(p, QRectF(t.rect.center().x() - is / 2.0, t.rect.top() + t.rect.height() * 0.28 - is / 2.0, is, is),
@@ -3093,7 +3086,7 @@ void CarScreen::drawHomeSplit(QPainter &p)
     auto cardAt = [&](const QRect &r) {
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(r, 16, 16);
+        p.drawRoundedRect(r, kCorner, kCorner);
     };
     const int cp = pad * 7 / 8; // inner padding
     int y = col.top();
@@ -3139,7 +3132,7 @@ void CarScreen::drawHomeSplit(QPainter &p)
             p.drawEllipse(midR);
             drawMdi(p, QRectF(prevR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("previous"), ctl ? c.text : c.dim);
             drawMdi(p, QRectF(nextR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("next"), ctl ? c.text : c.dim);
-            drawMdi(p, QRectF(midR).adjusted(bs / 4.0, bs / 4.0, -bs / 4.0, -bs / 4.0), QStringLiteral("radio"), c.bg);
+            drawMdi(p, QRectF(midR).adjusted(bs / 4.0, bs / 4.0, -bs / 4.0, -bs / 4.0), QStringLiteral("radio"), onAccent());
             if (ctl) {
                 m_homeButtons.append({prevR.adjusted(-6, -6, 6, 6), QStringLiteral("radio:previous")});
                 m_homeButtons.append({nextR.adjusted(-6, -6, 6, 6), QStringLiteral("radio:next")});
@@ -3201,7 +3194,7 @@ void CarScreen::drawHomeSplit(QPainter &p)
             drawMdi(p, QRectF(prevR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("previous"), c.text);
             drawMdi(p, QRectF(nextR).adjusted(sb / 4.5, sb / 4.5, -sb / 4.5, -sb / 4.5), QStringLiteral("next"), c.text);
             drawMdi(p, QRectF(playR).adjusted(bs / 4.0, bs / 4.0, -bs / 4.0, -bs / 4.0),
-                    m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), c.bg);
+                    m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), onAccent());
             m_homeButtons.append({prevR.adjusted(-6, -6, 6, 6), QStringLiteral("previous")});
             m_homeButtons.append({nextR.adjusted(-6, -6, 6, 6), QStringLiteral("next")});
             m_homeButtons.append({playR.adjusted(-6, -6, 6, 6), QStringLiteral("playpause")});
@@ -3342,7 +3335,7 @@ void CarScreen::drawPage(QPainter &p)
         const int is = m_subBack.height() * 3 / 5;
         drawMdi(p, QRectF(m_subBack.left() + is / 3, m_subBack.center().y() - is / 2.0, is, is), QStringLiteral("back"), c.text);
         QFont bf = f;
-        bf.setPixelSize(bar * 2 / 5);
+        bf.setPixelSize(bar * 7 / 20);
         p.setFont(bf);
         p.setPen(c.text);
         p.drawText(m_subBack.adjusted(is + is / 3, 0, -is / 3, 0), Qt::AlignCenter, QStringLiteral("Zurück"));
@@ -3397,7 +3390,7 @@ void CarScreen::drawPage(QPainter &p)
                 m_radioCard = card;
                 p.setPen(Qt::NoPen);
                 p.setBrush(c.panel);
-                p.drawRoundedRect(card, 14, 14);
+                p.drawRoundedRect(card, kCorner, kCorner);
                 const int is = qMin(card.height() - 2 * pad, bar * 3 / 2);
                 const QRect ir(card.left() + pad, card.center().y() - is / 2, is, is);
                 drawRadioThumb(p, ir, c.panelPressed, c.accent);
@@ -3474,13 +3467,15 @@ void CarScreen::drawPage(QPainter &p)
             m_listButton = QRect(body.left(), body.top(), bar * 4, bar); // driver side
             p.setPen(Qt::NoPen);
             p.setBrush(c.accent);
-            p.drawRoundedRect(m_listButton, 12, 12);
+            p.drawRoundedRect(m_listButton, kCorner, kCorner);
             g.setPixelSize(bar * 2 / 5);
             g.setBold(true);
             p.setFont(g);
-            p.setPen(c.bg);
+            p.setPen(onAccent());
             p.drawText(m_listButton, Qt::AlignCenter, QStringLiteral("Radio & Musik"));
             g.setBold(false);
+            p.setFont(g);
+            p.setPen(c.dim);
             p.drawText(QRect(body.left(), textBottom, body.width(), bar / 2), Qt::AlignCenter,
                        media.isEmpty() ? QStringLiteral("Starte eine Musik- oder Podcast-App am Telefon")
                                        : QStringLiteral("Antippen startet die App"));
@@ -3493,7 +3488,7 @@ void CarScreen::drawPage(QPainter &p)
                     const QRect r(x0 + i * (tw + gap), textBottom + bar / 2 + 8, tw, th);
                     p.setPen(Qt::NoPen);
                     p.setBrush(c.panel);
-                    p.drawRoundedRect(r, 14, 14);
+                    p.drawRoundedRect(r, kCorner, kCorner);
                     const int is = qMin(r.width(), r.height()) * 11 / 20;
                     const QRect ir(r.center().x() - is / 2, r.top() + r.height() / 10, is, is);
                     if (!media[i].icon.isNull()) p.drawImage(ir, media[i].icon);
@@ -3510,13 +3505,18 @@ void CarScreen::drawPage(QPainter &p)
         }
         // Cover left, text right, progress, buttons.
         const int artSize = qMin(body.height() - m_playButton.height() - 30, body.width() / 3);
-        const QRect artRect(body.left(), body.top() + 5, artSize, artSize);
+        const QRect artRect(body.left(), body.top(), artSize, artSize);
         if (!m_art.isNull()) {
+            QPainterPath clip;
+            clip.addRoundedRect(QRectF(artRect), kCorner, kCorner);
+            p.save();
+            p.setClipPath(clip);
             p.drawImage(artRect, m_art);
+            p.restore();
         } else {
             p.setPen(Qt::NoPen);
             p.setBrush(c.panel);
-            p.drawRoundedRect(artRect, 12, 12);
+            p.drawRoundedRect(artRect, kCorner, kCorner);
             drawMdi(p, QRectF(artRect).adjusted(artSize / 4.0, artSize / 4.0, -artSize / 4.0, -artSize / 4.0), QStringLiteral("music"), c.accent);
         }
         const QRect textRect(artRect.right() + 20, artRect.top(), body.right() - artRect.right() - 20, artSize);
@@ -3587,13 +3587,13 @@ void CarScreen::drawPage(QPainter &p)
         drawRound(m_nextButton, false);
         drawIconIn(m_nextButton, QStringLiteral("next"), c.text);
         drawRound(m_playButton, true);
-        drawIconIn(m_playButton, m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), c.bg);
+        drawIconIn(m_playButton, m_mediaPlaying ? QStringLiteral("pause") : QStringLiteral("play"), onAccent());
         // "Liste": playlists / track list of the player (if it offers them)
         // Driver sits left: "Liste" left of the previous button
         m_listButton = QRect(body.left(), m_prevButton.top() + m_prevButton.height() / 6, bar * 5 / 2, m_prevButton.height() * 2 / 3);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(m_listButton, 12, 12);
+        p.drawRoundedRect(m_listButton, kCorner, kCorner);
         {
             QFont lf = p.font();
             lf.setPixelSize(bar * 2 / 5);
@@ -3611,21 +3611,28 @@ void CarScreen::drawPage(QPainter &p)
     }
     case Apps: {
         if (m_apps.isEmpty()) {
-            p.setPen(c.text);
-            p.drawText(body, Qt::AlignCenter | Qt::TextWordWrap,
-                       QStringLiteral("Keine Apps gewählt.\nAm Telefon: SailAuto → Apps fürs Auto"));
+            drawEmpty(p, body, QStringLiteral("Keine Apps gewählt.\nAm Telefon: SailAuto → Apps fürs Auto"));
             break;
         }
         QFont nf = p.font();
         nf.setPixelSize(bar * 2 / 5);
         nf.setBold(true);
-        const QFontMetrics nfm(nf);
+        for (int px = bar * 2 / 5; px > bar / 5; --px) { // one size for all names, so the longest one fits
+            nf.setPixelSize(px);
+            bool fits = true;
+            for (int i = 0; i < m_appRects.size(); ++i) {
+                const QString &name = m_apps[m_appPage * 8 + i].name;
+                for (const QString &word : name.split(QLatin1Char(' ')))
+                    if (QFontMetrics(nf).width(word) > m_appRects[i].width() - 12) fits = false;
+            }
+            if (fits) break;
+        }
         for (int i = 0; i < m_appRects.size(); ++i) {
             const QRect r = m_appRects[i];
             const CarApp &a = m_apps[m_appPage * 8 + i];
             p.setPen(Qt::NoPen);
             p.setBrush(i == m_pressedApp ? c.panelPressed : c.panel);
-            p.drawRoundedRect(r, 14, 14);
+            p.drawRoundedRect(r, kCorner, kCorner);
             const int is = qMin(r.width(), r.height()) * 11 / 20;
             const QRect ir(r.center().x() - is / 2, r.top() + r.height() / 10, is, is);
             if (!a.icon.isNull()) {
@@ -3633,7 +3640,7 @@ void CarScreen::drawPage(QPainter &p)
             } else {
                 p.setBrush(c.accent);
                 p.drawEllipse(ir);
-                p.setPen(c.bg);
+                p.setPen(onAccent());
                 QFont lf = nf;
                 lf.setPixelSize(is / 2);
                 p.setFont(lf);
@@ -3681,7 +3688,7 @@ void CarScreen::drawPage(QPainter &p)
         p.setBrush(c.panel);
         p.drawRoundedRect(tabs, th / 2.0, th / 2.0);
         static const char *tabText[] = {"Info", "Einstellungen", "Statistik"};
-        f.setPixelSize(th * 2 / 5);
+        f.setPixelSize(bar * 7 / 20);
         f.setBold(true);
         p.setFont(f);
         for (int k = 0; k < 3; ++k) {
@@ -3691,7 +3698,7 @@ void CarScreen::drawPage(QPainter &p)
                 p.setBrush(c.accent);
                 p.drawRoundedRect(m_infoTabs[k].adjusted(3, 3, -3, -3), (th - 6) / 2.0, (th - 6) / 2.0);
             }
-            p.setPen(k == m_infoTab ? QColor(255, 255, 255) : c.text);
+            p.setPen(k == m_infoTab ? onAccent() : c.text);
             p.drawText(m_infoTabs[k], Qt::AlignCenter, QString::fromUtf8(tabText[k]));
         }
         const QRect area = body.adjusted(0, th + 10, 0, 0);
@@ -3701,16 +3708,16 @@ void CarScreen::drawPage(QPainter &p)
             QStringList keys, vals;
             infoLines(&keys, &vals);
             static const char *infoIcons[] = {"info", "car", "monitor", "night", "link", "fuel"};
-            const int rh = qMin(bar, (area.height() + 6) / keys.size());
+            const int rh = qMin(bar, (area.height() + 8) / keys.size());
             f.setPixelSize(rh * 2 / 5);
             f.setBold(true);
             int keyW = 0;
             for (const QString &k : keys) keyW = qMax(keyW, QFontMetrics(f).width(k));
             for (int i = 0; i < keys.size(); ++i) {
-                const QRect r(area.left(), area.top() + i * rh, area.width(), rh - 6);
+                const QRect r(area.left(), area.top() + i * rh, area.width(), rh - 8);
                 p.setPen(Qt::NoPen);
                 p.setBrush(c.panel);
-                p.drawRoundedRect(r, 12, 12);
+                p.drawRoundedRect(r, kCorner, kCorner);
                 f.setBold(true);
                 p.setFont(f);
                 const int is = r.height() / 2;
@@ -3733,8 +3740,7 @@ void CarScreen::drawPage(QPainter &p)
             p.setPen(c.text);
             const QRect head(area.left(), area.top(), area.width(), bar * 3 / 5);
             if (st.isEmpty()) {
-                p.drawText(area, Qt::AlignCenter | Qt::TextWordWrap,
-                           QStringLiteral("Noch keine Fahrten mit Verbrauch.\nDer Verbrauch kommt vom Auto (VW, ExLAP)."));
+                drawEmpty(p, area, QStringLiteral("Noch keine Fahrten mit Verbrauch.\nDer Verbrauch kommt vom Auto (VW, ExLAP)."));
                 break;
             }
             double maxV = 0, sum = 0;
@@ -3773,11 +3779,11 @@ void CarScreen::drawPage(QPainter &p)
         } else {
             // Settings: one row per setting, the choices as a segmented switch
             const int rh = qMax(bar * 9 / 10, 50);
-            const int perPage = qMax(1, (area.height() + 6) / rh);
+            const int perPage = qMax(1, (area.height() + 8) / rh);
             const bool paged = m_settingRows.size() > perPage;
             const int pages = (m_settingRows.size() + perPage - 1) / perPage;
             m_settingsPage = qBound(0, m_settingsPage, qMax(0, pages - 1));
-            const QRect list = paged ? area.adjusted(0, 0, -(bar * 6 / 5 + 10), 0) : area;
+            const QRect list = paged ? pagerColumn(area, &m_setUp, &m_setDown) : area;
             f.setPixelSize(rh * 2 / 5);
             f.setBold(true);
             int keyW = 0;
@@ -3786,10 +3792,10 @@ void CarScreen::drawPage(QPainter &p)
                 const int i = m_settingsPage * perPage + n;
                 if (i >= m_settingRows.size()) break;
                 const SettingRow &sr = m_settingRows[i];
-                const QRect r(list.left(), list.top() + n * rh, list.width(), rh - 6);
+                const QRect r(list.left(), list.top() + n * rh, list.width(), rh - 8);
                 p.setPen(Qt::NoPen);
                 p.setBrush(c.panel);
-                p.drawRoundedRect(r, 12, 12);
+                p.drawRoundedRect(r, kCorner, kCorner);
                 f.setBold(true);
                 p.setFont(f);
                 const int is = r.height() / 2;
@@ -3805,6 +3811,7 @@ void CarScreen::drawPage(QPainter &p)
                 const int avail = r.width() - (28 + is + keyW + 24) - 8;
                 segW = qMin(segW, avail / qMax(1, int(sr.options.size())));
                 const QRect sw(r.right() - 6 - segW * int(sr.options.size()), r.top() + 5, segW * int(sr.options.size()), r.height() - 10);
+                p.setPen(Qt::NoPen);
                 p.setBrush(c.bg);
                 p.drawRoundedRect(sw, sw.height() / 2.0, sw.height() / 2.0);
                 for (int k = 0; k < sr.options.size(); ++k) {
@@ -3814,17 +3821,13 @@ void CarScreen::drawPage(QPainter &p)
                         p.setBrush(c.accent);
                         p.drawRoundedRect(sg.adjusted(2, 2, -2, -2), (sg.height() - 4) / 2.0, (sg.height() - 4) / 2.0);
                     }
-                    p.setPen(k == sr.current ? QColor(255, 255, 255) : c.text);
+                    p.setPen(k == sr.current ? onAccent() : c.text);
                     drawFit(p, sg.adjusted(6, 0, -6, 0), Qt::AlignCenter, sr.options[k]);
                     m_settingSegs.append({QRect(sg.left(), r.top(), sg.width(), r.height()), sr.key, sr.values.value(k)});
                 }
                 f.setPixelSize(rh * 2 / 5);
             }
             if (paged) {
-                const int pw = bar * 6 / 5;
-                const int ph = (area.height() - 10) / 2;
-                m_setUp = QRect(area.right() - pw, area.top(), pw, ph);
-                m_setDown = QRect(area.right() - pw, area.top() + ph + 10, pw, ph);
                 drawPager(p, m_setUp, true, m_settingsPage > 0);
                 drawPager(p, m_setDown, false, m_settingsPage + 1 < pages);
             }
@@ -4038,9 +4041,10 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
     auto button = [&](const QRect &r, const QString &action, const QString &icon, const QString &label, bool accent) {
         p.setPen(Qt::NoPen);
         p.setBrush(accent ? c.accent : c.panel);
-        p.drawRoundedRect(r, 12, 12);
-        const QColor fg = accent ? QColor(255, 255, 255) : c.text;
-        font(qMin(bar * 2 / 5, r.height() * 2 / 5), true);
+        const bool pill = r.height() < bar;
+        p.drawRoundedRect(r, pill ? r.height() / 2.0 : kCorner, pill ? r.height() / 2.0 : kCorner);
+        const QColor fg = accent ? onAccent() : c.text;
+        font(pill ? bar * 7 / 20 : bar * 2 / 5, true);
         const int is = icon.isEmpty() ? 0 : qMin(r.height() / 2, bar / 2);
         const int tw = QFontMetrics(f).width(label);
         const int x0 = r.center().x() - (is + (is ? 10 : 0) + tw) / 2;
@@ -4057,9 +4061,7 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
         // Quick replies: big buttons, two columns
         const int cnt = qMin(6, m_quickReplies.size());
         if (!cnt) {
-            font(bar / 2, true);
-            p.setPen(c.dim);
-            p.drawText(body, Qt::AlignCenter | Qt::TextWordWrap, QStringLiteral("Keine Schnellantworten.\nIn der App unter Dienste eintragen."));
+            drawEmpty(p, body, QStringLiteral("Keine Schnellantworten.\nIn der App unter Dienste eintragen."));
             return;
         }
         font(bar * 3 / 10, false);
@@ -4074,8 +4076,8 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
             const QRect r(area.left() + (i % 2) * (bw + pad / 2), area.top() + (i / 2) * (bh + pad / 2), bw, bh);
             p.setPen(Qt::NoPen);
             p.setBrush(i == 0 ? c.panelPressed : c.panel);
-            p.drawRoundedRect(r, 12, 12);
-            font(qMin(bar * 7 / 20, bh / 3), true);
+            p.drawRoundedRect(r, kCorner, kCorner);
+            font(qMin(bar * 2 / 5, bh / 3), true);
             p.setPen(c.text);
             p.drawText(r.adjusted(pad, 4, -pad, -4), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, m_quickReplies[i]);
             m_noteBtns.append(qMakePair(r, QStringLiteral("send:%1").arg(i)));
@@ -4089,7 +4091,7 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
         const QRect box(body.left(), body.top(), body.width(), body.height() - btnH - pad / 2);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(box, 12, 12);
+        p.drawRoundedRect(box, kCorner, kCorner);
         const QRect in = box.adjusted(pad, pad / 2, -pad, -pad / 2);
         font(bar * 9 / 20, true);
         p.setPen(c.text);
@@ -4133,13 +4135,10 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
 
     // List, newest first, 4 per page
     if (m_notes.isEmpty()) {
-        font(bar / 2, true);
-        p.setPen(c.dim);
-        p.drawText(body, Qt::AlignCenter | Qt::TextWordWrap,
-                   QStringLiteral("Keine Benachrichtigungen.\nNeue erscheinen hier, solange SailAuto läuft."));
+        drawEmpty(p, body, QStringLiteral("Keine Benachrichtigungen.\nNeue erscheinen hier, solange SailAuto läuft."));
         return;
     }
-    const int headH = bar * 3 / 5;
+    const int headH = bar * 4 / 5;
     font(bar * 3 / 10, false);
     p.setPen(c.dim);
     int unread = 0;
@@ -4147,20 +4146,20 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
         if (!x.read) ++unread;
     p.drawText(QRect(body.left(), body.top(), body.width() / 2, headH), Qt::AlignLeft | Qt::AlignVCenter,
                unread ? QStringLiteral("%1 neu · %2 insgesamt").arg(unread).arg(m_notes.size()) : QStringLiteral("%1 insgesamt").arg(m_notes.size()));
-    button(QRect(body.right() - bar * 3, body.top(), bar * 3, headH), QStringLiteral("clear"), QStringLiteral("close"),
+    button(QRect(body.right() + 1 - bar * 7 / 2, body.top(), bar * 7 / 2, headH), QStringLiteral("clear"), QStringLiteral("close"),
            QStringLiteral("Alle löschen"), false);
     const int per = 4;
     const int pages = (m_notes.size() + per - 1) / per;
     m_notePage = qBound(0, m_notePage, pages - 1);
-    const int btnW = bar + 10;
-    const QRect list(body.left(), body.top() + headH + pad / 2, body.width() - btnW - 10, body.height() - headH - pad / 2);
+    QRect upR, downR;
+    const QRect list = pagerColumn(body.adjusted(0, headH + uiGap(), 0, 0), &upR, &downR);
     const int rh = (list.height() - 3 * 8) / per;
     for (int k = 0; k < per && m_notePage * per + k < m_notes.size(); ++k) {
         const Note &x = m_notes[m_notePage * per + k];
         const QRect r(list.left(), list.top() + k * (rh + 8), list.width(), rh);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(r, 12, 12);
+        p.drawRoundedRect(r, kCorner, kCorner);
         const int mi = rh / 2;
         drawMdi(p, QRectF(r.left() + 12, r.center().y() - mi / 2.0, mi, mi),
                 x.number.isEmpty() ? QStringLiteral("bell") : QStringLiteral("text"), x.read ? c.dim : c.accent);
@@ -4179,14 +4178,12 @@ void CarScreen::drawNotesPage(QPainter &p, const QRect &body)
                 x.title.isEmpty() ? x.app : x.title);
         p.setPen(c.dim);
         p.drawText(QRect(tr.right() - ww, tr.top(), ww, tr.height() / 2), Qt::AlignRight | Qt::AlignVCenter, when);
-        font(qMin(bar * 3 / 10, rh / 4), false);
+        font(bar * 3 / 10, false);
         const QString preview = x.app + QStringLiteral(" · ") + x.body.simplified();
         p.drawText(QRect(tr.left(), tr.top() + tr.height() / 2, tr.width(), tr.height() / 2), Qt::AlignLeft | Qt::AlignVCenter,
                    QFontMetrics(f).elidedText(preview, Qt::ElideRight, tr.width()));
         m_noteBtns.append(qMakePair(r, QStringLiteral("open:%1").arg(x.id)));
     }
-    const QRect upR(list.right() + 10, list.top(), btnW, list.height() / 2 - 5);
-    const QRect downR(list.right() + 10, list.center().y() + 5, btnW, list.height() / 2 - 5);
     drawPager(p, upR, true, m_notePage > 0);
     drawPager(p, downR, false, m_notePage + 1 < pages);
     m_noteBtns.append(qMakePair(upR, QStringLiteral("page:-1")));
@@ -4334,10 +4331,10 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
         p.setPen(Qt::NoPen);
         p.setBrush(accent ? c.accent : c.panel);
         p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
-        const QColor fg = accent ? QColor(255, 255, 255) : c.text;
-        font(r.height() * 2 / 5, true);
-        const int is = icon.isEmpty() ? 0 : r.height() * 3 / 5;
-        const int tw = label.isEmpty() ? 0 : qMin(QFontMetrics(f).width(label), r.width() - is - 24);
+        const QColor fg = accent ? onAccent() : c.text;
+        font(qMin(bar * 7 / 20, r.height() * 9 / 20), true);
+        const int is = icon.isEmpty() ? 0 : r.height() / 2;
+        const int tw = label.isEmpty() ? 0 : qMin(QFontMetrics(f).width(label) + 2, r.width() - is - 16);
         const int x0 = r.center().x() - (is + (is && tw ? 8 : 0) + tw) / 2;
         if (is) drawMdi(p, QRectF(x0, r.center().y() - is / 2.0, is, is), icon, fg);
         if (tw) {
@@ -4405,7 +4402,7 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
             if (!m_videoFrame.isNull()) { // readable on any picture
                 p.setPen(Qt::NoPen);
                 p.setBrush(QColor(0, 0, 0, 150));
-                p.drawRoundedRect(QRect(r.center().x() - bar * 5 / 2, r.center().y() - bar * 5 / 4, bar * 5, bar * 5 / 2), 16, 16);
+                p.drawRoundedRect(QRect(r.center().x() - bar * 5 / 2, r.center().y() - bar * 5 / 4, bar * 5, bar * 5 / 2), kCorner, kCorner);
             }
             waiting(r, m_videoState.wait.isEmpty() ? QStringLiteral("Lädt …") : m_videoState.wait, m_videoState.waitPercent, Qt::white);
         }
@@ -4475,7 +4472,7 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
             const QRect panel(body.center().x() - pw / 2, body.center().y() - ph / 2, pw, ph);
             p.setPen(Qt::NoPen);
             p.setBrush(c.bg);
-            p.drawRoundedRect(panel, 16, 16);
+            p.drawRoundedRect(panel, kCorner, kCorner);
             font(bar * 7 / 20, true);
             p.setPen(c.text);
             p.drawText(QRect(panel.left() + pad, panel.top() + pad, panel.width() - pad * 2, bar / 2), Qt::AlignLeft | Qt::AlignVCenter,
@@ -4487,7 +4484,7 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
                 const QRect r(panel.left() + pad, ry, panel.width() - pad * 2, rowH);
                 p.setPen(Qt::NoPen);
                 p.setBrush(c.panel);
-                p.drawRoundedRect(r, 10, 10);
+                p.drawRoundedRect(r, kCorner, kCorner);
                 const int is = rowH * 3 / 5;
                 if (in) drawMdi(p, QRectF(r.right() - pad - is, r.center().y() - is / 2.0, is, is), QStringLiteral("check"), c.accent);
                 font(rowH * 2 / 5, true);
@@ -4519,7 +4516,7 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
         const QRect r(body.left(), body.top() + headH + pad / 2, body.width(), bar * 3 / 5);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panelPressed);
-        p.drawRoundedRect(r, 10, 10);
+        p.drawRoundedRect(r, kCorner, kCorner);
         font(r.height() * 2 / 5, true);
         p.setPen(c.text);
         drawFit(p, r.adjusted(pad, 0, -pad, 0), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("▶ Weiter: ") + m_videoState.title);
@@ -4541,8 +4538,8 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
     const int per = 3;
     const int pages = (m_videoItems.size() + per - 1) / per;
     m_videoListPage = qBound(0, m_videoListPage, pages - 1);
-    const int btnW = bar + 10;
-    const QRect list(area.left(), area.top(), area.width() - btnW - 10, area.height());
+    QRect upR, downR;
+    const QRect list = pagerColumn(area, &upR, &downR);
     const int rh = (list.height() - (per - 1) * 8) / per;
     for (int k = 0; k < per && m_videoListPage * per + k < m_videoItems.size(); ++k) {
         const VideoItem &v = m_videoItems[m_videoListPage * per + k];
@@ -4550,7 +4547,7 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
         const QRect r(list.left(), list.top() + k * (rh + 8), list.width(), rh);
         p.setPen(Qt::NoPen);
         p.setBrush(c.panel);
-        p.drawRoundedRect(r, 12, 12);
+        p.drawRoundedRect(r, kCorner, kCorner);
         const QRect th(r.left() + 6, r.top() + 6, (rh - 12) * 16 / 9, rh - 12);
         const QImage img = m_videoThumbs.value(v.thumbnail);
         if (!img.isNull() && img.width() > 1) {
@@ -4593,8 +4590,6 @@ void CarScreen::drawVideoPage(QPainter &p, const QRect &body)
                    QFontMetrics(f).elidedText(sub, Qt::ElideRight, tr.width()));
         m_videoBtns.append(qMakePair(r, QStringLiteral("open:%1").arg(m_videoListPage * per + k)));
     }
-    const QRect upR(list.right() + 10, list.top(), btnW, list.height() / 2 - 5);
-    const QRect downR(list.right() + 10, list.center().y() + 5, btnW, list.height() / 2 - 5);
     drawPager(p, upR, true, m_videoListPage > 0);
     drawPager(p, downR, false, m_videoListPage + 1 < pages);
     m_videoBtns.append(qMakePair(upR, QStringLiteral("page:-1")));
@@ -4648,7 +4643,7 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
     const QRect art(body.left(), body.top(), side, side);
     p.setPen(Qt::NoPen);
     p.setBrush(c.panel);
-    p.drawRoundedRect(art, 14, 14);
+    p.drawRoundedRect(art, kCorner, kCorner);
     if (!m_radioArt.isNull()) {
         const bool logo = m_radioArtKind == QLatin1String("logo");
         const QRect in = logo ? art.adjusted(side / 8, side / 8, -side / 8, -side / 8) : art;
@@ -4656,7 +4651,7 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
         const QRect r(in.center().x() - sz.width() / 2, in.center().y() - sz.height() / 2, sz.width(), sz.height());
         p.save();
         QPainterPath clip;
-        clip.addRoundedRect(art, 14, 14);
+        clip.addRoundedRect(art, kCorner, kCorner);
         p.setClipPath(clip);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
         p.drawImage(r, m_radioArt);
@@ -4676,7 +4671,7 @@ void CarScreen::drawCarRadioPage(QPainter &p, const QRect &body)
         font(bar * 7 / 20, true);
         const QString t = QStringLiteral("Senderliste");
         const int pw = p.fontMetrics().width(t) + bar * 3 / 4 + pad;
-        const QRect pill(col.right() - pw + 1, y - bar / 8, pw, bar * 5 / 8);
+        const QRect pill(col.right() - pw + 1, y, pw, bar * 5 / 8);
         const bool down = down0 && pill.adjusted(-pad / 2, -pad / 2, pad / 2, pad / 2).contains(m_touch);
         p.setPen(Qt::NoPen);
         p.setBrush(down ? c.panelPressed : c.panel);
@@ -4929,7 +4924,7 @@ void CarScreen::drawCarRadioList(QPainter &p, const QRect &body)
         const bool down = down0 && r.contains(m_touch);
         p.setPen(searching ? QPen(c.accent, 3) : Qt::NoPen);
         p.setBrush(down ? c.panelPressed : cur ? c.accent : c.panel);
-        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rowH / 4.0, rowH / 4.0);
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), kCorner, kCorner);
         QRect in = r.adjusted(pad / 2, 2, -pad / 2, -2);
         const QImage logo = m_radioLogos.value(k);
         if (!logo.isNull()) { // logo on a white tile left, text beside it
@@ -4963,7 +4958,7 @@ void CarScreen::drawCarRadioList(QPainter &p, const QRect &body)
         const QRect r = cell(per);
         p.setPen(Qt::NoPen);
         p.setBrush(down0 && r.contains(m_touch) ? c.panelPressed : c.panel);
-        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rowH / 4.0, rowH / 4.0);
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), kCorner, kCorner);
         g.setPixelSize(bar * 7 / 20);
         g.setBold(true);
         p.setFont(g);
