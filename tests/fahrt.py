@@ -373,6 +373,11 @@ def dauer(d):
                 break
         p.wait()
         d.judge(n, p, 0.9)  # a page at rest is sent once a second (power save)
+        with open(d.path("bild%d.h264.ts" % n)) as f:  # too few pictures: all the time or a gap?
+            per = [0] * (int(span) // 60 + 1)
+            for x in f:
+                per[min(int(float(x) // 60), len(per) - 1)] += 1
+        d.check(True, "Auto %d: Bilder je Minute %s" % (n, " ".join(map(str, per))))
         for f in ("bild%d.h264" % n, "bild%d.h264.ts" % n):
             os.remove(d.path(f))
         if d.app.poll() is not None:
