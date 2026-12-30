@@ -145,6 +145,11 @@ SOURCES += \
     src/video/carscreen.cpp \
     src/video/carscreen_music.cpp \
     src/video/carscreen_radio.cpp \
+    src/video/carscreen_weather.cpp \
+    src/video/carscreen_phone.cpp \
+    src/video/carscreen_nav.cpp \
+    src/video/carscreen_notes.cpp \
+    src/video/carscreen_video.cpp \
     src/video/h264encoder.cpp \
     src/video/pcmh264.cpp \
     src/video/openh264enc.cpp \
@@ -165,7 +170,11 @@ SOURCES += \
     src/weather/weather.cpp \
     src/controller.cpp \
     src/controller_music.cpp \
-    src/controller_radio.cpp
+    src/controller_radio.cpp \
+    src/controller_video.cpp \
+    src/controller_nav.cpp \
+    src/controller_phone.cpp \
+    src/controller_usb.cpp
 
 DISTFILES += \
     harbour-sailauto.desktop \
