@@ -8,6 +8,7 @@
 #include <QtGui>
 #define private public // rest areas need hours of driving, place names the raster map
 #include "aap/usbaccessory.h"
+#include "audio/audiotest.h"
 #include "car/carwatch.h"
 #include "car/obd.h"
 #include "nav/mapview.h"
@@ -941,6 +942,20 @@ void arrivalSounds()
             all << s;
         }
     check("Ankunft: Klang für jedes Fahrzeug", bad.isEmpty(), bad.join("; "));
+    AudioTest a; // in the middle of a sound; the channel itself is tested by fahrt.py
+    a.m_kind = AudioTest::Sound;
+    a.m_channel = 5;
+    a.m_rate = 16000;
+    a.m_channels = 1;
+    a.m_sound = arrivalSound(9, 16000);
+    a.m_maxFrames = a.m_sound.size();
+    a.m_framesSent = 8000;
+    QString err;
+    const bool before = a.warning(), took = a.beep(nullptr, 2, 880, 0, &err);
+    const QByteArray now = a.generate(8000 + 320, 1600), pause = a.generate(8000 + 2600, 1600);
+    check("Warnton geht vor Fahrzeug-Klang", !before && took && a.warning() && a.m_maxFrames == 8000 + 9600
+          && now.count('\0') < 200 && pause.count('\0') == pause.size());
+    a.m_channel = -1;
 }
 
 // The house at the destination and the own one keep their colour without buildings and details

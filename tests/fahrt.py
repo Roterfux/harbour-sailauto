@@ -273,6 +273,21 @@ def ankunft(d):
     d.check(any(20000 < s < 500000 for s in sizes), "Klang im Auto angekommen: %s Bytes" % sizes)
 
 
+def fahrzeug(d):
+    """Two vehicles chosen on the map, the second while the first one still sounds."""
+    d.net("gut"), d.settings(**{"limit/beep": 0}), d.launch()
+    p = d.car(1, 14, [(50, 160, 2.0), (452, 390, 4.0), (720, 390, 5.5), (452, 390, 6.3), (520, 390, 7.0)], ("--audio-out", d.path("ton")))
+    p.wait()
+    d.judge(1, p)
+    log = d.applog()
+    picked = re.findall(r"map/marker = (\d+)", log)
+    d.check(picked == ["6", "5"], "gewählt: %s" % picked)
+    d.check(log.count("Fahrzeug: Klang") == 2, "bei jeder Wahl ein Klang")
+    with open(d.path("auto1.log")) as f:
+        sizes = [int(x) for x in re.findall(r"audio ch\d+ bytes : (\d+)", f.read())]
+    d.check(any(60000 < s < 130000 for s in sizes), "Klang im Auto angekommen: %s Bytes" % sizes)
+
+
 def netz_weg(d):
     """No service can be reached."""
     d.net("weg"), d.settings(), d.launch()
@@ -410,7 +425,7 @@ def dauer(d):
         d.check(False, "zu kurz für eine Aussage zum Speicher")
 
 
-ALL = [seiten, ankunft, netz_weg, netz_haengt, netz_schwach, apps_stumm, obd_stumm, tippen, kabel]
+ALL = [seiten, ankunft, fahrzeug, netz_weg, netz_haengt, netz_schwach, apps_stumm, obd_stumm, tippen, kabel]
 
 
 def run(args, what):

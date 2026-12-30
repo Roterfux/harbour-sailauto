@@ -33,6 +33,7 @@ public:
     bool play(aap::Session *session, const std::function<QVector<float>(int)> &make, int restoreFocus, QString *error);
     void stop();
     bool running() const { return m_channel >= 0; }
+    bool warning() const { return running() && (m_kind == Beeps || m_soundWarns); }
     void onFocus(int state);
 
 signals:
@@ -54,6 +55,9 @@ private:
     double m_hz = 880;
     std::function<QVector<float>(int)> m_make;
     QVector<float> m_sound;
+    qint64 m_soundAt = 0;      // frame at which m_sound begins
+    bool m_soundWarns = false; // it is a warning that took over
+    void takeOver(QVector<float> next, bool warns);
     QElapsedTimer m_clock;
     QTimer m_timer;
 };

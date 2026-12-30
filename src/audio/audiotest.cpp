@@ -10,6 +10,12 @@ namespace {
 const double kNotes[] = {523.25, 659.25, 783.99, 1046.50, 783.99, 659.25};
 const int kNoteCount = 6;
 const double kNoteLen = 0.25;
+
+double beepAt(double t, double hz) // every 0.3 s one of 0.15 s
+{
+    const double in = std::fmod(t, 0.3);
+    return in < 0.15 ? 0.3 * qMin(1.0, in / 0.005) * qMin(1.0, (0.15 - in) / 0.02) * qSin(2 * M_PI * hz * t) : 0;
+}
 }
 
 AudioTest::AudioTest(QObject *parent) : QObject(parent)
@@ -20,6 +26,12 @@ AudioTest::AudioTest(QObject *parent) : QObject(parent)
 
 bool AudioTest::beep(aap::Session *session, int count, double hz, int restoreFocus, QString *error)
 {
+    if (running() && m_kind == Sound && session == m_session) { // the warning goes before a vehicle's sound
+        QVector<float> s(int(m_rate * 0.3 * qBound(1, count, 5)));
+        for (int i = 0; i < s.size(); ++i) s[i] = float(beepAt(double(i) / m_rate, hz));
+        takeOver(s, true);
+        return true;
+    }
     stop();
     m_beeps = qBound(1, count, 5);
     m_hz = hz;
@@ -29,10 +41,26 @@ bool AudioTest::beep(aap::Session *session, int count, double hz, int restoreFoc
 
 bool AudioTest::play(aap::Session *session, const std::function<QVector<float>(int)> &make, int restoreFocus, QString *error)
 {
+    if (running() && m_kind == Sound && session == m_session) {
+        takeOver(make(m_rate), false);
+        return true;
+    }
     stop();
     m_make = make;
     m_restoreFocus = restoreFocus;
     return start(session, Sound, error);
+}
+
+// Another sound on the open channel. Closing and opening it again does not work:
+// the car's answer to the closing comes late and would end the new sound.
+void AudioTest::takeOver(QVector<float> next, bool warns)
+{
+    const int pos = int(m_framesSent - m_soundAt), blend = qMin(m_rate / 50, next.size());
+    for (int i = 0; i < blend; ++i) next[i] += m_sound.value(pos + i) * (1 - float(i) / blend); // no click
+    m_sound = next;
+    m_soundAt = m_framesSent;
+    m_soundWarns = warns;
+    m_maxFrames = m_framesSent + next.size();
 }
 
 bool AudioTest::start(aap::Session *session, Kind kind, QString *error)
@@ -63,6 +91,8 @@ bool AudioTest::start(aap::Session *session, Kind kind, QString *error)
     m_maxFrames = kind == Media ? static_cast<qint64>(m_rate) * 60 : static_cast<qint64>(m_rate * 0.3 * m_beeps);
     if (kind == Sound) {
         m_sound = m_make(m_rate);
+        m_soundAt = 0;
+        m_soundWarns = false;
         m_maxFrames = m_sound.size();
     }
 
@@ -120,13 +150,9 @@ QByteArray AudioTest::generate(qint64 firstFrame, int frames) const
             if (n % 12 == 0) right = 0;
             else if (n % 12 == 1) left = 0;
         } else if (m_kind == Sound) {
-            v = m_sound.value(int(firstFrame + i));
+            v = m_sound.value(int(firstFrame + i - m_soundAt));
         } else {
-            const double inBeep = std::fmod(t, 0.3);
-            if (inBeep < 0.15) {
-                const double env = qMin(1.0, inBeep / 0.005) * qMin(1.0, (0.15 - inBeep) / 0.02);
-                v = 0.3 * env * qSin(2 * M_PI * m_hz * t);
-            }
+            v = beepAt(t, m_hz);
         }
         // little-endian signed 16 bit
         if (m_channels == 2) {

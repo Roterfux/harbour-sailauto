@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.95.1 – Klang beim Auswählen**
+
+- Wer im Auto ein Fahrzeug auswählt, hört gleich kurz seinen Klang (höchstens zwei Sekunden).
+- Der Schalter in den Einstellungen heißt jetzt „Fahrzeug-Klang“ und gilt für die Auswahl und die Ankunft.
+- Warntöne (Blitzer, Tempo) haben Vorrang vor dem Fahrzeug-Klang.
+
 **0.95.0 – Klang am Ziel, Lichter schimmern**
 
 - Am Ziel spielt SailAuto einen kurzen Klang, der zum gewählten Fahrzeug passt: zweimal Hupen bei „Mein Auto“, Blitze bei der Zeitmaschine, eine Sirene beim Geisterkombi, eine Fanfare beim Go-Kart, Zirpen beim Sternenjäger und so weiter. Alle Klänge sind selbst erzeugt. Das Auto senkt die Musik dafür kurz ab. Während eines Anrufs bleibt es still. Abschalten: Einstellungen im Auto, „Klang am Ziel“.

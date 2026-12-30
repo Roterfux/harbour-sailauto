@@ -160,6 +160,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         appendLog(QStringLiteral("Einstellung im Auto: %1 = %2").arg(key, value.toString()));
         if (key == QLatin1String("notifyToCar")) setNotifyToCar(value.toBool());
         else setSetting(key, value);
+        if (key == QLatin1String("map/marker")) playVehicleSound(QStringLiteral("Fahrzeug"), 1.9, 0);
     });
     connect(&m_screen, &CarScreen::dial, this, [this](const QString &number, const QString &name, const QImage &photo) {
         appendLog(QStringLiteral("Telefonbuch: Anruf vom Auto aus"));
@@ -625,7 +626,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_ownNav, &Navigator::log, this, &Controller::appendLog);
     connect(&m_ownNav, &Navigator::arrived, this, [this]() {
         showTripSummary(QStringLiteral("Ziel erreicht"));
-        playArrival();
+        playVehicleSound(QStringLiteral("Ankunft"));
     });
     connect(&m_ownNav, &Navigator::changed, this, &Controller::pushNav);
     connect(&m_ownNav, &Navigator::routeChanged, this, [this]() {
@@ -2337,28 +2338,38 @@ void Controller::fuelLogged(double litres, double odo, double price, const QStri
 
 void Controller::warnBeep(int count, double hz)
 {
-    if (!m_session || m_audioTest.running() || m_beeper.running() || callBlocksAudio()) return;
+    if (!m_session || m_audioTest.running() || m_beeper.warning() || callBlocksAudio()) return;
     m_lastBeepClock.start();
     QString err;
     if (!m_beeper.beep(m_session, count, hz, m_carAudioOn ? 1 /*GAIN: media back*/ : 0, &err))
         appendLog(QStringLiteral("Piepton nicht möglich: ") + err);
 }
 
-// At the destination: a short sound that fits the chosen vehicle (the car lowers the music)
-void Controller::playArrival(int tries)
+// The sound of the chosen vehicle: at the destination, and shortened (maxSecs)
+// when it is picked in the car. The car lowers the music meanwhile.
+void Controller::playVehicleSound(const QString &why, double maxSecs, int tries)
 {
     if (!QSettings().value(QStringLiteral("nav/arrivalSound"), true).toBool()) return;
     if (!m_session || m_audioTest.running() || callBlocksAudio()) return;
-    if (m_beeper.running()) { // a warning goes first
-        if (tries > 0) QTimer::singleShot(700, this, [this, tries]() { playArrival(tries - 1); });
+    if (m_beeper.warning()) { // a warning goes first; another vehicle's sound gives way
+        if (tries > 0) QTimer::singleShot(700, this, [this, why, maxSecs, tries]() { playVehicleSound(why, maxSecs, tries - 1); });
         return;
     }
     const int kind = m_map.marker();
+    auto make = [kind, maxSecs](int rate) {
+        QVector<float> s = arrivalSound(kind, rate);
+        const int n = int(maxSecs * rate), fade = rate * 3 / 10;
+        if (maxSecs > 0 && s.size() > n) { // fades out instead of breaking off
+            s.resize(n);
+            for (int i = 0; i < fade; ++i) s[n - 1 - i] *= float(i) / fade;
+        }
+        return s;
+    };
     QString err;
-    if (m_beeper.play(m_session, [kind](int rate) { return arrivalSound(kind, rate); }, m_carAudioOn ? 1 /*GAIN: media back*/ : 0, &err))
-        appendLog(QStringLiteral("Ankunft: Klang"));
+    if (m_beeper.play(m_session, make, m_carAudioOn ? 1 /*GAIN: media back*/ : 0, &err))
+        appendLog(why + QStringLiteral(": Klang"));
     else
-        appendLog(QStringLiteral("Ankunft: Klang nicht möglich: ") + err);
+        appendLog(why + QStringLiteral(": Klang nicht möglich: ") + err);
 }
 
 // Over the speed limit (OSM / route) by more than "limit/beep" km/h for 2 s:
@@ -2461,7 +2472,7 @@ void Controller::refreshCarSettings()
         st.value(QStringLiteral("warn/eco"), 2).toInt());
     add(QStringLiteral("nav/commute"), QStringLiteral("Übliches Ziel vorschlagen"), QStringLiteral("navigation"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("nav/commute"), true).toBool());
-    add(QStringLiteral("nav/arrivalSound"), QStringLiteral("Klang am Ziel"), QStringLiteral("volume"),
+    add(QStringLiteral("nav/arrivalSound"), QStringLiteral("Fahrzeug-Klang"), QStringLiteral("volume"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("nav/arrivalSound"), true).toBool());
     add(QStringLiteral("warn/carCheck"), QStringLiteral("Auto-Check (Türen, Reifen, Service)"), QStringLiteral("car"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("warn/carCheck"), true).toBool());
