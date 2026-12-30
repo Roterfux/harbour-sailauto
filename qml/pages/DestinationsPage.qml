@@ -178,9 +178,12 @@ Page {
                 visible: controller.mapEnabled
                 label: qsTr("Eigene Position")
                 currentIndex: controller.setting("map/marker", 0)
+                description: qsTr("Im Auto: das kleine Auto auf der Karte antippen")
                 menu: ContextMenu {
-                    MenuItem { text: qsTr("Auto (3D)") }
-                    MenuItem { text: qsTr("Pfeil") }
+                    Repeater {
+                        model: 12
+                        MenuItem { text: controller.vehicleName(index) }
+                    }
                 }
                 onCurrentIndexChanged: controller.setSetting("map/marker", currentIndex)
             }

@@ -2,6 +2,7 @@
 #include "carscreen.h"
 #include "carscreen_p.h"
 #include "../nav/mapview.h"
+#include "../nav/vehicles.h"
 
 #include <QColor>
 #include <QFont>
@@ -200,6 +201,12 @@ void CarScreen::drawNavPage(QPainter &p, const QRect &body)
     QFont f = p.font();
     if (m_map && !m_navChoosing) {
         drawNavOnMap(p, body);
+        // last: buttons near the car win
+        m_navButtons.append({m_map->carArea().toRect().translated(m_area.topLeft()), QStringLiteral("vehicles"), QString()});
+        return;
+    }
+    if (m_navChoosing && m_navView == 4) {
+        drawVehicles(p, body);
         return;
     }
     if (!m_nav.running || (m_navChoosing && m_navView != 0)) { // a list (e.g. fuel) also during a route
@@ -678,6 +685,42 @@ void CarScreen::drawNavChoose(QPainter &p, const QRect &body)
     }
 }
 
+// Menu "Fahrzeug wählen": every vehicle turns on its tile, a tap makes it the own one
+void CarScreen::drawVehicles(QPainter &p, const QRect &body)
+{
+    const Palette c = pal();
+    const int perPage = 6, pages = (Vehicles::count() + perPage - 1) / perPage, gap = uiGap();
+    m_vehiclePage = qBound(0, m_vehiclePage, pages - 1);
+    QRect up, down;
+    const QRect area = pagerColumn(body, &up, &down);
+    drawPager(p, up, true, m_vehiclePage > 0);
+    drawPager(p, down, false, m_vehiclePage < pages - 1);
+    m_navButtons.append({up, QStringLiteral("vpage"), QStringLiteral("-1")});
+    m_navButtons.append({down, QStringLiteral("vpage"), QStringLiteral("1")});
+    const int w = (area.width() - 2 * gap) / 3, h = (area.height() - gap) / 2;
+    const double t = (QDateTime::currentMSecsSinceEpoch() % 3600000) / 1000.0;
+    QFont f = p.font();
+    f.setPixelSize(m_safe.height() / 24);
+    f.setBold(true);
+    for (int i = 0; i < perPage; ++i) {
+        const int n = m_vehiclePage * perPage + i;
+        if (n >= Vehicles::count()) break;
+        const int kind = Vehicles::atPlace(n);
+        const QRect r(area.left() + (i % 3) * (w + gap), area.top() + (i / 3) * (h + gap), w, h);
+        const bool mine = m_map && m_map->marker() == kind;
+        p.setPen(mine ? QPen(c.accent, 4) : QPen(Qt::NoPen));
+        p.setBrush(c.panel);
+        p.drawRoundedRect(mine ? r.adjusted(2, 2, -2, -2) : r, kCorner, kCorner);
+        const int th = m_safe.height() / 14;
+        const double s = qMin(w / 74.0, (h - th) / 52.0);
+        Vehicles::draw(p, kind, QTransform(s, 0, 0, s * 0.5, r.center().x(), r.top() + (h - th) * 0.68), 1, std::fmod(t * 40 + i * 25, 360), t, !lightUi());
+        p.setFont(f);
+        p.setPen(mine ? c.accent : c.text);
+        drawFit(p, QRect(r.left() + 8, r.bottom() - th - 4, w - 16, th), Qt::AlignCenter, Vehicles::name(kind));
+        m_navButtons.append({r, QStringLiteral("vehicle"), QString::number(kind)});
+    }
+}
+
 void CarScreen::navButtonTapped(const NavButton &b)
 {
     if (b.kind.startsWith(QStringLiteral("media:"))) {
@@ -700,7 +743,19 @@ void CarScreen::navButtonTapped(const NavButton &b)
         emit navStop();
         return;
     }
-    if (b.kind == QLatin1String("choose")) {
+    if (b.kind == QLatin1String("vehicles")) {
+        m_navChoosing = true;
+        m_navView = 4;
+        m_vehiclePage = 0;
+        for (int i = 0; i < Vehicles::count(); ++i)
+            if (Vehicles::atPlace(i) == m_map->marker()) m_vehiclePage = i / 6;
+    } else if (b.kind == QLatin1String("vpage")) {
+        m_vehiclePage += b.value.toInt(); // drawVehicles keeps it in range
+    } else if (b.kind == QLatin1String("vehicle")) {
+        m_navView = 0;
+        m_navChoosing = false; // back on the map: there it is
+        emit settingPicked(QStringLiteral("map/marker"), b.value.toInt());
+    } else if (b.kind == QLatin1String("choose")) {
         m_navChoosing = true;
         m_navView = 0;
     } else if (b.kind == QLatin1String("start")) {

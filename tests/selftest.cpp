@@ -28,6 +28,7 @@
 #include "nav/speedcams.h"
 #include "nav/speedlimit.h"
 #include "nav/traffic.h"
+#include "nav/vehicles.h"
 #include "net/dbusasync.h"
 #include "net/selftest.h"
 #include "net/services.h"
@@ -862,6 +863,104 @@ void mapButtons()
     check("Karte: Player und Glocke frei", got == QStringList({"playpause", "lesen"}), got.join(", "));
 }
 
+// Tap on the own car: menu of vehicles, the choice goes to the settings and onto the map
+void vehicleMenu()
+{
+    MapView map;
+    CarScreen s;
+    s.setMap(&map);
+    QStringList got;
+    QObject::connect(&s, &CarScreen::settingPicked, [&](const QString &k, const QVariant &v) {
+        got << k + "=" + v.toString();
+        map.setMarker(v.toInt());
+    });
+    auto tap = [&](int x, int y) { s.render(); s.touch(0, x, y); s.touch(1, x, y); return s.render().copy(); };
+    const QImage before = tap(50, 160); // Karte
+    for (int i = 0; i < 2; ++i) { map.updateFix(48.2, 16.3, 0, 0); s.render(); wait([] { return false; }, 100); }
+    const QPoint car = map.carArea().center().toPoint() + QPoint(800 - int(map.m_viewW), 0);
+    const QImage menu = tap(car.x(), car.y());
+    wait([] { return false; }, 400);
+    const bool turning = s.render() != menu;
+    const QImage picked = tap(720, 390); // last one of the first page
+    wait([] { return false; }, 100);
+    check("Fahrzeuge: Menü dreht sich, Auswahl gespeichert", turning && got.size() == 1 && got[0] == "map/marker=" + QString::number(Vehicles::atPlace(5)), got.join(", "));
+    tap(car.x(), car.y());
+    tap(130, 400); // next page
+    tap(720, 390);
+    check("Fahrzeuge: zweite Seite", got.size() == 2 && got[1] == "map/marker=" + QString::number(Vehicles::atPlace(11)), got.join(", "));
+    QStringList bad;
+    QSet<QString> names;
+    QVector<QImage> seen;
+    for (int k = 0; k < Vehicles::count(); ++k) {
+        QImage img(120, 120, QImage::Format_RGB32);
+        img.fill(Qt::gray);
+        const QImage empty = img;
+        QPainter p(&img);
+        Vehicles::draw(p, k, QTransform(1.6, 0, 0, 0.9, 60, 70), 1, 30, 0, false);
+        p.end();
+        names << Vehicles::name(k);
+        if (img == empty || seen.contains(img)) bad << QString::number(k);
+        seen << img;
+    }
+    check("Fahrzeuge: jedes sieht anders aus", bad.isEmpty() && names.size() == Vehicles::count(), bad.join(", "));
+}
+
+// The house at the destination and the own one keep their colour without buildings and details
+void markedPlaces()
+{
+    const double lat = 48.2, lon = 16.3;
+    auto count = [](const QImage &img, bool gold) {
+        int n = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                n += gold ? c.red() > 190 && c.green() > 120 && c.green() < 215 && c.blue() < 95
+                          : c.red() > 150 && c.blue() > 90 && c.red() - c.green() > 90;
+            }
+        return n;
+    };
+    for (const bool house : {true, false}) {
+        MapView m;
+        m.setMinimal(true);
+        m.setBuildings3d(false);
+        m.setMarker(1);
+        const double tLat = lat + 0.0006;
+        const QPointF w = m.worldPixel(tLat, lon, 14);
+        const int tx = int(w.x() / 256), ty = int(w.y() / 256);
+        QSharedPointer<VectorTile> tile(new VectorTile);
+        VtLayer l;
+        l.name = "building";
+        VtFeature f;
+        f.type = VtFeature::Polygon;
+        const QPoint c(int((w.x() - tx * 256) * 16), int((w.y() - ty * 256) * 16));
+        f.parts << QVector<QPoint>{c + QPoint(-20, -20), c + QPoint(20, -20), c + QPoint(20, 20), c + QPoint(-20, 20)};
+        if (house) l.features << f;
+        tile->layers.insert(l.name, l);
+        m.m_vm.insert(14, tx, ty, tile);
+        QImage img(800, 480, QImage::Format_RGB32);
+        auto paint = [&] {
+            for (int i = 0; i < 4; ++i) {
+                m.updateFix(lat, lon, 0, 0);
+                QPainter p(&img);
+                m.renderLayer(p, img.size());
+                wait([] { return false; }, 60);
+            }
+        };
+        paint();
+        const int d0 = count(img, false), h0 = count(img, true);
+        m.setDestination(tLat, lon);
+        paint();
+        const int d1 = count(img, false);
+        const bool found = m.m_destPlace.ring.size() == 4;
+        m.setDestination(0, 0);
+        m.setHome(tLat, lon);
+        paint();
+        const int h1 = count(img, true), d2 = count(img, false);
+        check(house ? "Karte: Zielhaus farbig" : "Karte: Zielplatz farbig", d1 > d0 + 150 && found == house, QString("%1 statt %2 Punkte").arg(d1).arg(d0));
+        check(house ? "Karte: Zuhause golden" : "Karte: Zuhause ohne Haus", h1 > h0 + 150 && d2 < d1 / 2, QString("%1 statt %2 Punkte").arg(h1).arg(h0));
+    }
+}
+
 // A lost cable and a car that only stopped the data must read differently in the log
 void usbLine()
 {
@@ -1093,6 +1192,7 @@ int main(int argc, char **argv)
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
+    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); markedPlaces(); return failed; }
     if (argc > 1 && QString(argv[1]) == "--weaknet") { qputenv("SAILAUTO_GEOCODER_URL", "http://127.0.0.1:9/scout"); weakNet(); return failed; }
     watchdog();
     otherApps();
@@ -1101,6 +1201,8 @@ int main(int argc, char **argv)
     overpassFallback();
     usbLine();
     mapButtons();
+    vehicleMenu();
+    markedPlaces();
     const QString stats = Services::takeStats();
     check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);
     appSelfTest();

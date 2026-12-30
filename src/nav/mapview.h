@@ -81,9 +81,16 @@ public:
     void setSourceMode(int mode);
     // The picture on screen already has the current day/night colours
     bool nightReady() const;
-    // Settings: marker 0 = car, 1 = arrow; range -1 near, 0 normal, 1 far;
+    // Destination and home (0, 0 = none): the house itself, or the spot on the
+    // ground, in a strong colour - also with buildings and details switched off
+    void setDestination(double lat, double lon) { m_destPlace = Landmark(lat, lon); }
+    void setHome(double lat, double lon) { m_homePlace = Landmark(lat, lon); }
+    // Where the own car is drawn (map coordinates), a bit bigger: easy to hit
+    QRectF carArea() const { return m_carArea; }
+    // Settings: marker = kind of vehicle (nav/vehicles.h), 0 = car, 1 = arrow; range -1 near, 0 normal, 1 far;
     // smooth: redraw every video frame (else ~15/s)
     void setMarker(int m) { m_marker = m; }
+    int marker() const { return m_marker; }
     void setRange(int r) { if (r != m_range) { m_range = r; m_canvasDirty = true; updateZoom(true); } }
     void setSmooth(bool on) { m_smooth = on; }
     void setAnisotropic(bool on) { m_anisoOn = on; }
@@ -241,7 +248,22 @@ private:
     int m_marker = 0, m_range = 0;
     bool m_smooth = true;
     void updateZoom(bool force);
-    void drawCar(QPainter &p, const QTransform &proj, double scale);
+    QRectF m_carArea;
+    struct Landmark {
+        Landmark(double la = 0, double lo = 0) : lat(la), lon(lo) {}
+        bool set() const { return lat != 0 || lon != 0; }
+        double lat, lon;
+        QPolygonF ring; // the house in world pixels at VectorMap::kMaxDataZoom, empty = open ground
+        float height = 8;
+        QPointF pin; // where the flag stands on the screen
+        QElapsedTimer looked;
+    };
+    Landmark m_destPlace, m_homePlace;
+    bool goingHome() const;
+    void findHouse(Landmark &pl);
+    void drawPlace(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon, Landmark &pl, bool home, bool dest);
+    void drawPlaces(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon);
+    double animSeconds() const; // 0 while standing: a picture at rest saves power
     double targetZoom() const;
     double m_zoomF = 16.5;           // smooth zoom (speed), the canvas uses floor()
     void drawDestination(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon);

@@ -361,7 +361,8 @@ private:
     struct NavButton { QRect rect; QString kind, value; };
     QVector<NavButton> m_navButtons;
     bool m_fuelList = false;     // the result list holds fuel stations
-    int m_navView = 0;           // 0 choose, 1 keyboard, 2 contacts with address, 3 search results
+    int m_navView = 0;           // 0 choose, 1 keyboard, 2 contacts with address, 3 search results, 4 vehicles
+    int m_vehiclePage = 0;
     QVector<GeoResult> m_results;
     bool m_searching = false;
     QString m_resultNote;
@@ -385,6 +386,7 @@ private:
     bool m_miniPlayerShown = false, m_musicNavShown = false;
     QRect m_musicNavRect;
     QElapsedTimer m_navOffClock;      // since the route stopped (reroute gap)
+    void drawVehicles(QPainter &p, const QRect &body);
     void drawNavChoose(QPainter &p, const QRect &body);
     QVector<ListItem> m_musicList;
     bool m_musicListOn = false;

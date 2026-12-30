@@ -1,4 +1,5 @@
 #include "mapview.h"
+#include "vehicles.h"
 #include "../ui/mdi.h"
 
 #include "../net/services.h"
@@ -1231,11 +1232,13 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
         drawPlaceNames(p, t * rot * proj, cz, w, h, horizon);
     drawFuel(p, t * rot * proj, cz, h, horizon);
     drawCams(p, t * rot * proj, cz, h, horizon);
+    drawPlaces(p, t * rot * proj, cz, h, horizon);
     drawDestination(p, t * rot * proj, cz, h, horizon);
     drawMapStatus(p, w, h);
     drawSpeed(p, w, h);
-    if (m_marker == 0) {
-        drawCar(p, proj, 1.0 / zs);
+    m_carArea = QRectF(c.x() - s * 1.7, c.y() - s * 1.7, s * 3.4, s * 3.0);
+    if (m_marker != 1) {
+        Vehicles::draw(p, m_marker, proj, 1.0 / zs, 0, animSeconds(), m_night);
     } else {
         QPolygonF arrow({QPointF(c.x(), c.y() - s), QPointF(c.x() + s * 0.7, c.y() + s * 0.6),
                          QPointF(c.x(), c.y() + s * 0.25), QPointF(c.x() - s * 0.7, c.y() + s * 0.6)});
@@ -1262,101 +1265,8 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     }
 }
 
-void MapView::drawCar(QPainter &p, const QTransform &proj, double scale)
-{
-    // Small 3D car seen from behind and above, standing on the tilted map:
-    // its footprint goes through the same perspective as the road, heights
-    // rise straight up on screen (scaled like the ground at that spot).
-    // ground pixels (a bit bigger than true size); scale keeps it the same size on screen at any zoom
-    const double L = 46 * scale, W = 23 * scale;
-    const double bodyH = 8.5 * scale, cabH = 8 * scale;
-    const QPointF o = proj.map(QPointF(0, 0));
-    const double k = QLineF(o, proj.map(QPointF(1, 0))).length(); // screen px per ground px here
-    auto P = [&](double gx, double gy, double hz) {
-        const QPointF q = proj.map(QPointF(gx, gy));
-        return QPointF(q.x(), q.y() - hz * k);
-    };
-    auto quad = [&](const QPointF &a, const QPointF &b, const QPointF &c, const QPointF &d) {
-        return QPolygonF(QVector<QPointF>{a, b, c, d});
-    };
-    const double fx = W / 2, fy = -L / 2, ry = L / 2;  // front y < rear y (heading up)
-    const QColor body(0, 140, 225), dark = body.darker(150), glass = m_night ? QColor(25, 35, 50) : QColor(40, 60, 85);
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    // shadow on the ground
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, m_night ? 130 : 80));
-    p.drawPolygon(quad(P(-fx - 2 * scale, fy - scale, 0), P(fx + 2 * scale, fy - scale, 0), P(fx + 3 * scale, ry + 3 * scale, 0), P(-fx - 3 * scale, ry + 3 * scale, 0)));
-    // lower body: sides, rear, top
-    p.setPen(QPen(QColor(255, 255, 255, 200), 1.2));
-    p.setBrush(dark);
-    p.drawPolygon(quad(P(-fx, fy, 0), P(-fx, ry, 0), P(-fx, ry, bodyH), P(-fx, fy, bodyH)));   // left side
-    p.drawPolygon(quad(P(fx, fy, 0), P(fx, ry, 0), P(fx, ry, bodyH), P(fx, fy, bodyH)));       // right side
-    p.setBrush(body.darker(120));
-    p.drawPolygon(quad(P(-fx, ry, 0), P(fx, ry, 0), P(fx, ry, bodyH), P(-fx, ry, bodyH)));     // rear
-    p.setBrush(body);
-    p.drawPolygon(quad(P(-fx, fy, bodyH), P(fx, fy, bodyH), P(fx, ry, bodyH), P(-fx, ry, bodyH))); // bonnet/boot
-    // cabin: narrower, sits from 15 % behind the front to 15 % before the rear, slanted windows
-    const double cx0 = W * 0.40, cx1 = W * 0.33;              // half width at base / roof
-    const double cf0 = fy + L * 0.30, cf1 = fy + L * 0.42;      // front base / roof (windscreen slope)
-    const double cr0 = ry - L * 0.12, cr1 = ry - L * 0.22;      // rear base / roof
-    const double z0 = bodyH, z1 = bodyH + cabH;
-    p.setBrush(glass);
-    p.drawPolygon(quad(P(-cx0, cf0, z0), P(-cx0, cr0, z0), P(-cx1, cr1, z1), P(-cx1, cf1, z1)));  // left windows
-    p.drawPolygon(quad(P(cx0, cf0, z0), P(cx0, cr0, z0), P(cx1, cr1, z1), P(cx1, cf1, z1)));      // right windows
-    p.drawPolygon(quad(P(-cx0, cr0, z0), P(cx0, cr0, z0), P(cx1, cr1, z1), P(-cx1, cr1, z1)));    // rear window
-    p.setBrush(body.lighter(115));
-    p.drawPolygon(quad(P(-cx1, cf1, z1), P(cx1, cf1, z1), P(cx1, cr1, z1), P(-cx1, cr1, z1)));    // roof
-    // rear lights
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(235, 40, 40));
-    p.drawPolygon(quad(P(-fx, ry, bodyH * 0.55), P(-fx + 5 * scale, ry, bodyH * 0.55), P(-fx + 5 * scale, ry, bodyH * 0.9), P(-fx, ry, bodyH * 0.9)));
-    p.drawPolygon(quad(P(fx - 5 * scale, ry, bodyH * 0.55), P(fx, ry, bodyH * 0.55), P(fx, ry, bodyH * 0.9), P(fx - 5 * scale, ry, bodyH * 0.9)));
-    p.restore();
-}
-
-void MapView::drawDestination(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon)
-{
-    // Destination: upright pin with a chequered flag at the end of the route
-    if (m_route.size() < 2) return;
-    const QPointF origin(m_canvasX * kTile, m_canvasY * kTile);
-    const QPointF sp = canvasToScreen.map(worldPixel(m_route.last().x(), m_route.last().y(), z) - origin);
-    if (sp.y() < horizon + 4 || sp.y() > h + 40 || sp.x() < -40 || sp.x() > m_viewW + 40) return;
-    const double depth = 0.6 + 0.6 * qBound(0.0, (sp.y() - horizon) / (h - horizon), 1.0);
-    const double s = h / 9 * depth; // pin height
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    // shadow on the ground
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 70));
-    p.drawEllipse(sp, s * 0.22, s * 0.08);
-    // pin: round head, point at the destination
-    QPainterPath pin;
-    const QPointF head(sp.x(), sp.y() - s * 0.68);
-    const double r = s * 0.32;
-    pin.moveTo(sp);
-    pin.cubicTo(QPointF(sp.x() - r * 0.4, sp.y() - s * 0.25), QPointF(head.x() - r, head.y() + r * 0.6), QPointF(head.x() - r, head.y()));
-    pin.arcTo(QRectF(head.x() - r, head.y() - r, 2 * r, 2 * r), 180, -180);
-    pin.cubicTo(QPointF(head.x() + r, head.y() + r * 0.6), QPointF(sp.x() + r * 0.4, sp.y() - s * 0.25), sp);
-    p.setPen(QPen(Qt::white, qMax(1.5, s / 22)));
-    p.setBrush(QColor(215, 40, 40));
-    p.drawPath(pin);
-    // chequered flag in the head
-    const double fw = r * 1.1, fh = r * 0.8;
-    const QRectF flag(head.x() - fw / 2, head.y() - fh / 2, fw, fh);
-    p.setPen(Qt::NoPen);
-    p.setBrush(Qt::white);
-    p.drawRect(flag);
-    p.setBrush(QColor(20, 20, 20));
-    const int nx = 4, ny = 3;
-    for (int i = 0; i < nx; ++i)
-        for (int j = 0; j < ny; ++j)
-            if ((i + j) % 2 == 0) p.drawRect(QRectF(flag.left() + i * fw / nx, flag.top() + j * fh / ny, fw / nx, fh / ny));
-    p.restore();
-}
-
 // Upright map pin (point at sp, height s); returns the head centre, radius in *r
-static QPointF drawPin(QPainter &p, const QPointF &sp, double s, const QColor &col, double *r)
+QPointF drawPin(QPainter &p, const QPointF &sp, double s, const QColor &col, double *r)
 {
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0, 0, 0, 70));

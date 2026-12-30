@@ -194,6 +194,15 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.94.0 – Eigenes Fahrzeug wählen, Ziel und Zuhause farbig**
+
+- Auf der Karte das kleine Auto antippen: Ein Menü mit zwölf Fahrzeugen öffnet sich, jedes dreht sich auf seiner Kachel. Seite 1 zeigt Autos (Zeitmaschine, Nachtflitzer, Sprechendes Auto, Geisterkombi, Go-Kart), Seite 2 Raumschiffe und den Pfeil. Antippen wählt aus, die Wahl bleibt gespeichert. Raumschiffe schweben über der Straße. Die Auswahl gibt es auch am Telefon unter „Ziele“.
+- Das Haus am Ziel leuchtet pink, mit Zielflagge auf dem Dach und Ringen am Boden. Gibt es dort kein Haus, wird der Platz markiert.
+- Zuhause ist immer markiert, auch ohne Route: ein goldenes Haus mit rotem Dach, Haus-Zeichen und kleinen Herzen. Die Lage sucht SailAuto einmal zur Adresse unter „Ziele“ und merkt sie sich.
+- Beides ist auch zu sehen, wenn Gebäude und Details ausgeblendet sind.
+- Im Stand bewegen sich die Marken nicht, das spart Strom.
+- Innen: Wetter, Telefon, Video, Nachrichten, Navigation und USB liegen jetzt in eigenen Dateien (Schritt 5).
+
 **0.93.1 – Aufgeräumt**:
 - Radio und Musik liegen im Code jetzt in eigenen Dateien. Im Auto ändert sich nichts, alle Seiten sehen genau gleich aus.
 

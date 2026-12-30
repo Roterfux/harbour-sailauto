@@ -105,6 +105,7 @@ HEADERS += \
     src/apps/appcatalog.h \
     src/nav/puremaps.h \
     src/nav/mapview.h \
+    src/nav/vehicles.h \
     src/nav/geosearch.h \
     src/nav/navigator.h \
     src/weather/weather.h \
@@ -165,6 +166,8 @@ SOURCES += \
     src/apps/appcatalog.cpp \
     src/nav/puremaps.cpp \
     src/nav/mapview.cpp \
+    src/nav/mapview_places.cpp \
+    src/nav/vehicles.cpp \
     src/nav/geosearch.cpp \
     src/nav/navigator.cpp \
     src/weather/weather.cpp \

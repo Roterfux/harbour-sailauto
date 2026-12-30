@@ -12,6 +12,7 @@
 #include "media/ownplayer.h"
 #include "media/appsources.h"
 #include "media/tunebridge.h"
+#include "nav/vehicles.h"
 #include "nav/traffic.h"
 #include "nav/speedlimit.h"
 #include "phone/phonestatus.h"
@@ -135,7 +136,7 @@ public:
     Q_INVOKABLE void testAllServices();
     Q_INVOKABLE QVariantList dependencies() const;
     // Simple settings for the settings page (stored in QSettings, applied at once):
-    // map/marker 0 car 1 arrow, map/range -1 near 0 normal 1 far, map/smooth, power/save
+    // map/marker see nav/vehicles.cpp (0 car 1 arrow), map/range -1 near 0 normal 1 far, map/smooth, power/save
     Q_INVOKABLE QVariant setting(const QString &key, const QVariant &fallback) const;
     Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
     Q_INVOKABLE int trafficRequests() const { return m_traffic.requestsThisMonth(); }
@@ -169,6 +170,7 @@ public:
     double parkedLon() const { return m_parked.lon; }
     double parkedAccuracy() const { return m_parked.acc; }
     QString parkedTime() const;
+    Q_INVOKABLE QString vehicleName(int kind) const { return kind < Vehicles::count() ? Vehicles::name(kind) : QString(); }
     QString homeAddress() const { return m_home; }
     QString workAddress() const { return m_work; }
     void setHomeAddress(const QString &a);
@@ -285,7 +287,10 @@ private:
     NotificationWatcher m_notify;
     PureMapsClient m_nav;
     MapView m_map;
-    GeoSearch m_geo;
+    GeoSearch m_geo, m_homeGeo; // the second only looks up "Zuhause" for the map
+    QString m_geoText;          // what m_geoResults belong to
+    void updateHomePlace();
+    void keepHomePlace(const QString &address, double lat, double lon);
     Navigator m_ownNav;
     bool m_ownNavEnabled = true;
     void pushNav();

@@ -240,8 +240,40 @@ void Controller::setHomeAddress(const QString &a)
     if (a == m_home) return;
     m_home = a.trimmed();
     QSettings().setValue(QStringLiteral("nav/home"), m_home);
+    updateHomePlace();
     pushDestinations();
     emit destinationsChanged();
+}
+
+// Where the address of "Zuhause" lies on the map: looked up once and kept; a
+// result picked in the car for this address (navPick) is the better one.
+void Controller::updateHomePlace()
+{
+    QSettings st;
+    if (m_home.isEmpty()) {
+        m_map.setHome(0, 0);
+        return;
+    }
+    if (st.value(QStringLiteral("nav/homeFor")).toString() == m_home) {
+        m_map.setHome(st.value(QStringLiteral("nav/homeLat")).toDouble(), st.value(QStringLiteral("nav/homeLon")).toDouble());
+        return;
+    }
+    m_map.setHome(0, 0);
+    if (!m_session || !m_mapEnabled) return; // asked when the car is there
+    if (m_carFix.valid) m_homeGeo.setBias(m_carFix.lat, m_carFix.lon);
+    else if (m_parked.valid) m_homeGeo.setBias(m_parked.lat, m_parked.lon);
+    m_homeGeo.search(m_home);
+}
+
+void Controller::keepHomePlace(const QString &address, double lat, double lon)
+{
+    if (address.isEmpty() || address != m_home || (lat == 0 && lon == 0)) return;
+    QSettings st;
+    st.setValue(QStringLiteral("nav/homeFor"), address);
+    st.setValue(QStringLiteral("nav/homeLat"), lat);
+    st.setValue(QStringLiteral("nav/homeLon"), lon);
+    m_map.setHome(lat, lon);
+    appendLog(QStringLiteral("Karte: Zuhause wird markiert"));
 }
 
 void Controller::setWorkAddress(const QString &a)

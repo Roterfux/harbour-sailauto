@@ -184,7 +184,7 @@ bool CarScreen::subLevel() const
 QString CarScreen::subTitle() const
 {
     if (m_page == Navigation)
-        return m_navView == 1 ? QStringLiteral("Adresse") : m_navView == 2 ? QStringLiteral("Kontakte")
+        return m_navView == 4 ? QStringLiteral("Fahrzeug") : m_navView == 1 ? QStringLiteral("Adresse") : m_navView == 2 ? QStringLiteral("Kontakte")
                : m_navView == 3 ? (m_fuelList ? QStringLiteral("Tankstellen") : QStringLiteral("Suchergebnisse")) : QStringLiteral("Ziel wählen");
     if (m_page == Music) return m_musicKb ? QStringLiteral("Suche") : QStringLiteral("Liste");
     if (m_page == Phone) return m_contacts.value(m_phoneDetail).name;
@@ -679,7 +679,10 @@ void CarScreen::touch(int action, int x, int y)
                 emit tapped(m_tiles[m_pressedTile].title);
             }
         } else if (!m_subBack.isNull() && m_subBack.contains(m_touch)) {
-            if (m_page == Navigation && m_navView != 0) {
+            if (m_page == Navigation && m_navView == 4) { // vehicles: opened from the map
+                m_navView = 0;
+                m_navChoosing = false;
+            } else if (m_page == Navigation && m_navView != 0) {
                 m_navView = 0;
             } else if (m_page == Navigation && m_map && m_navChoosing) {
                 m_navChoosing = false;

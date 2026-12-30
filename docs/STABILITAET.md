@@ -52,8 +52,8 @@ Reihenfolge nach Nutzen: erst messen, dann reparieren, dann absichern.
 
 ### 5. Code aufteilen (laufend, nur wo ohnehin geändert wird)
 - Erledigt (0.93.1): Radio und Musik. `carscreen_radio.cpp`, `carscreen_music.cpp`, `controller_radio.cpp`, `controller_music.cpp`. Gemeinsame Zeichenhelfer stehen in `carscreen_p.h`.
-- `carscreen.cpp` und `controller.cpp` haben noch je gut 4000 Zeilen. In 0.94.0 folgten Wetter, Telefon, Video, Nachrichten, Navigation und USB.
-  Ein Umzug ändert nichts am Verhalten: erst nur verschieben, eigener Commit, danach ändern. Geprüft wird, dass keine Zeile fehlt und alle Seiten bildgleich sind.
+- Erledigt (0.94.0): Wetter, Telefon, Video, Nachrichten, Navigation und USB. `carscreen.cpp` hat jetzt rund 1800 Zeilen, `controller.cpp` rund 2700.
+- Ein Umzug ändert nichts am Verhalten: erst nur verschieben, eigener Commit, danach ändern. Geprüft wird, dass keine Zeile fehlt und alle Seiten bildgleich sind.
 
 ## Regeln bis dahin
 - Bis Schritt 3 fertig ist: Fehler vor neuen Funktionen.

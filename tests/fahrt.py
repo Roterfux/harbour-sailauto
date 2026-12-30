@@ -246,8 +246,10 @@ def visit(d, n=1, extra=()):
 
 def seiten(d):
     """Every page, then the car goes and comes back."""
-    d.net("gut"), d.settings(), d.launch()
+    d.net("gut"), d.settings(**{"nav/home": "Geheimgasse 7", "map/marker": 8}), d.launch()
     visit(d)
+    log = d.applog()
+    d.check(log.count("Zuhause wird markiert") == 1 and "Geheimgasse" not in log, "Zuhause gefunden, Adresse nicht im Protokoll")
     p = d.car(2, 6)
     p.wait()
     d.judge(2, p)

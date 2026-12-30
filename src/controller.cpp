@@ -263,10 +263,12 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_recentDest = st.value(QStringLiteral("nav/recent")).toStringList();
     }
     pushDestinations();
+    updateHomePlace();
     connect(&m_screen, &CarScreen::navSearch, this, &Controller::onNavSearch);
     connect(&m_geo, &GeoSearch::log, this, &Controller::appendLog);
     connect(&m_geo, &GeoSearch::finished, this, [this](const QString &text, const QVector<GeoResult> &res, const QString &error) {
         m_geoResults = res;
+        m_geoText = text;
         if (!error.isEmpty()) {
             if (m_ownNavEnabled) {
                 appendLog(QStringLiteral("Navigation: Adresssuche nicht erreichbar (%1)").arg(error));
@@ -281,6 +283,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
         }
         appendLog(QStringLiteral("Navigation: %1 Treffer").arg(res.size()));
         m_screen.setSearchResults(res, false, QStringLiteral("Nichts gefunden. Anders schreiben?"));
+    });
+    connect(&m_homeGeo, &GeoSearch::finished, this, [this](const QString &text, const QVector<GeoResult> &res, const QString &error) {
+        if (!res.isEmpty()) keepHomePlace(text, res.first().lat, res.first().lon);
+        else if (!error.isEmpty() && m_session) QTimer::singleShot(120000, this, &Controller::updateHomePlace); // no network yet
     });
     connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
@@ -473,6 +479,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::navVia, this, [this](int i) {
         if (i < 0 || i >= m_geoResults.size()) return;
         const GeoResult g = m_geoResults[i];
+        keepHomePlace(m_geoText, g.lat, g.lon);
         appendLog(QStringLiteral("Tanken: als Zwischenstopp"));
         if (m_ownNavEnabled) m_ownNav.setWaypoint(g.title, g.lat, g.lon);
         else m_nav.showPoi(g.title, g.lat, g.lon); // Pure Maps: shown there
@@ -619,6 +626,8 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_ownNav, &Navigator::changed, this, &Controller::pushNav);
     connect(&m_ownNav, &Navigator::routeChanged, this, [this]() {
         m_map.setRoute(m_ownNav.shape());
+        if (m_ownNav.active()) m_map.setDestination(m_ownNav.destLat(), m_ownNav.destLon());
+        else m_map.setDestination(0, 0);
         m_traffic.setRoute(m_ownNav.active() ? m_ownNav.shape() : QVector<QPointF>());
         m_speedLimit.setRoute(m_ownNav.active() ? m_ownNav.shape() : QVector<QPointF>());
         if (m_ownNav.active() && m_mapEnabled) m_map.prefetchRoute(m_ownNav.shape());
@@ -1772,6 +1781,7 @@ void Controller::onVideoStart(const aap::VideoConfig &cfg)
     m_statFrames = 0;
     m_statBytes = 0;
     m_frameTimer.start(1000 / qMax(1, cfg.fps));
+    updateHomePlace();
     appendLog(QStringLiteral("Video läuft (%1)").arg(m_encoder.encoderName()));
     startRouter();
     m_mpris.start();
