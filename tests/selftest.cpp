@@ -13,6 +13,7 @@
 #include "nav/mapview.h"
 #include "phone/phonestatus.h"
 #undef private
+#include "audio/arrival.h"
 #include "diag/watchdog.h"
 #include "media/mprisclient.h"
 #include "media/ownplayer.h"
@@ -902,7 +903,44 @@ void vehicleMenu()
         if (img == empty || seen.contains(img)) bad << QString::number(k);
         seen << img;
     }
+    QStringList dull;
+    for (int k = 0; k < Vehicles::count(); ++k) { // light on the dark road around it, the arrow has none
+        QImage img(200, 200, QImage::Format_RGB32);
+        const QColor road(24, 28, 38);
+        img.fill(road);
+        QPainter p(&img);
+        Vehicles::draw(p, k, QTransform(1.6, 0, 0, 0.9, 100, 120), 1, 0, 0, true);
+        p.end();
+        int lit = 0;
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 200; ++x) {
+                const QColor c = img.pixelColor(x, y);
+                const int more = c.red() + c.green() + c.blue() - road.red() - road.green() - road.blue();
+                lit += more > 4 && more < 90;
+            }
+        if ((lit > 900) != (k != 1)) dull << QString("%1 (%2)").arg(k).arg(lit);
+    }
+    check("Fahrzeuge: Lichter schimmern auf der Straße", dull.isEmpty(), dull.join(", "));
     check("Fahrzeuge: jedes sieht anders aus", bad.isEmpty() && names.size() == Vehicles::count(), bad.join(", "));
+}
+
+// One short sound per vehicle: no crackle at the ends, never too loud
+void arrivalSounds()
+{
+    QStringList bad;
+    QVector<QVector<float>> all;
+    for (int k = 0; k < Vehicles::count(); ++k)
+        for (const int rate : {16000, 48000}) {
+            const QVector<float> s = arrivalSound(k, rate);
+            float peak = 0;
+            bool sound = true;
+            for (float v : s) { peak = qMax(peak, qAbs(v)); sound = sound && std::isfinite(v); }
+            const double secs = double(s.size()) / rate;
+            if (!sound || secs < 0.4 || secs > 4 || peak < 0.15f || peak > 0.71f || qAbs(s.first()) > 0.02f || qAbs(s.last()) > 0.02f || all.contains(s))
+                bad << QString("%1: %2 s, laut %3").arg(k).arg(secs).arg(peak);
+            all << s;
+        }
+    check("Ankunft: Klang für jedes Fahrzeug", bad.isEmpty(), bad.join("; "));
 }
 
 // The house at the destination and the own one keep their colour without buildings and details
@@ -1192,7 +1230,7 @@ int main(int argc, char **argv)
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
-    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); markedPlaces(); return failed; }
+    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); arrivalSounds(); markedPlaces(); return failed; }
     if (argc > 1 && QString(argv[1]) == "--weaknet") { qputenv("SAILAUTO_GEOCODER_URL", "http://127.0.0.1:9/scout"); weakNet(); return failed; }
     watchdog();
     otherApps();
@@ -1202,6 +1240,7 @@ int main(int argc, char **argv)
     usbLine();
     mapButtons();
     vehicleMenu();
+    arrivalSounds();
     markedPlaces();
     const QString stats = Services::takeStats();
     check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);

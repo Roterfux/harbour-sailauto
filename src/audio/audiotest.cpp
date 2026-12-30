@@ -27,9 +27,17 @@ bool AudioTest::beep(aap::Session *session, int count, double hz, int restoreFoc
     return start(session, Beeps, error);
 }
 
+bool AudioTest::play(aap::Session *session, const std::function<QVector<float>(int)> &make, int restoreFocus, QString *error)
+{
+    stop();
+    m_make = make;
+    m_restoreFocus = restoreFocus;
+    return start(session, Sound, error);
+}
+
 bool AudioTest::start(aap::Session *session, Kind kind, QString *error)
 {
-    if (kind != Beeps) {
+    if (kind != Beeps && kind != Sound) {
         stop();
         m_beeps = 3;
         m_hz = 880;
@@ -53,6 +61,10 @@ bool AudioTest::start(aap::Session *session, Kind kind, QString *error)
     m_channels = qBound(1, m_channels, 2);
     // media: 60 s max; beeps: 0.3 s each (guidance test: 3)
     m_maxFrames = kind == Media ? static_cast<qint64>(m_rate) * 60 : static_cast<qint64>(m_rate * 0.3 * m_beeps);
+    if (kind == Sound) {
+        m_sound = m_make(m_rate);
+        m_maxFrames = m_sound.size();
+    }
 
     session->requestAudioFocus(kind == Media ? 1 /*GAIN*/ : 3 /*GAIN_TRANSIENT_MAY_DUCK*/);
     if (!session->startAudio(ch)) {
@@ -64,7 +76,7 @@ bool AudioTest::start(aap::Session *session, Kind kind, QString *error)
     m_blocked = 0;
     m_clock.start();
     m_timer.start();
-    if (kind != Beeps) emit log(QStringLiteral("Tontest %1 auf Kanal %2: %3 Hz, %4 Kanal/Kanäle")
+    if (kind == Media || kind == Guidance) emit log(QStringLiteral("Tontest %1 auf Kanal %2: %3 Hz, %4 Kanal/Kanäle")
                  .arg(kind == Media ? QStringLiteral("Musik") : QStringLiteral("Ansage"))
                  .arg(ch).arg(m_rate).arg(m_channels));
     return true;
@@ -76,9 +88,9 @@ void AudioTest::stop()
     m_timer.stop();
     if (m_session) {
         m_session->stopAudio(m_channel);
-        m_session->requestAudioFocus(m_kind == Beeps && m_restoreFocus > 0 ? m_restoreFocus : 4 /*RELEASE*/);
+        m_session->requestAudioFocus((m_kind == Beeps || m_kind == Sound) && m_restoreFocus > 0 ? m_restoreFocus : 4 /*RELEASE*/);
     }
-    if (m_kind != Beeps) emit log(QStringLiteral("Tontest gestoppt nach %1 s Ton").arg(double(m_framesSent) / m_rate, 0, 'f', 1));
+    if (m_kind == Media || m_kind == Guidance) emit log(QStringLiteral("Tontest gestoppt nach %1 s Ton").arg(double(m_framesSent) / m_rate, 0, 'f', 1));
     m_channel = -1;
     emit finished();
 }
@@ -87,7 +99,7 @@ void AudioTest::onFocus(int state)
 {
     // LOSS (3) or LOSS_TRANSIENT (5): the car wants the speakers back.
     if (running() && (state == 3 || state == 5)) {
-        if (m_kind != Beeps) emit log(QStringLiteral("Auto nimmt Audio-Fokus weg, Tontest endet"));
+        if (m_kind == Media || m_kind == Guidance) emit log(QStringLiteral("Auto nimmt Audio-Fokus weg, Tontest endet"));
         stop();
     }
 }
@@ -107,6 +119,8 @@ QByteArray AudioTest::generate(qint64 firstFrame, int frames) const
             // Stereo check every 12 notes: one note left only, next right only.
             if (n % 12 == 0) right = 0;
             else if (n % 12 == 1) left = 0;
+        } else if (m_kind == Sound) {
+            v = m_sound.value(int(firstFrame + i));
         } else {
             const double inBeep = std::fmod(t, 0.3);
             if (inBeep < 0.15) {

@@ -713,7 +713,10 @@ void CarScreen::drawVehicles(QPainter &p, const QRect &body)
         p.drawRoundedRect(mine ? r.adjusted(2, 2, -2, -2) : r, kCorner, kCorner);
         const int th = m_safe.height() / 14;
         const double s = qMin(w / 74.0, (h - th) / 52.0);
+        p.save();
+        p.setClipRect(r.adjusted(4, 4, -4, -4)); // the headlights reach further than the tile
         Vehicles::draw(p, kind, QTransform(s, 0, 0, s * 0.5, r.center().x(), r.top() + (h - th) * 0.68), 1, std::fmod(t * 40 + i * 25, 360), t, !lightUi());
+        p.restore();
         p.setFont(f);
         p.setPen(mine ? c.accent : c.text);
         drawFit(p, QRect(r.left() + 8, r.bottom() - th - 4, w - 16, th), Qt::AlignCenter, Vehicles::name(kind));

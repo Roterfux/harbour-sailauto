@@ -1,4 +1,5 @@
 #include "controller.h"
+#include "audio/arrival.h"
 #include "diag/watchdog.h"
 #include "net/dbusasync.h"
 
@@ -622,7 +623,10 @@ Controller::Controller(QObject *parent) : QObject(parent)
     });
     m_ownNavEnabled = QSettings().value(QStringLiteral("nav/own"), true).toBool();
     connect(&m_ownNav, &Navigator::log, this, &Controller::appendLog);
-    connect(&m_ownNav, &Navigator::arrived, this, [this]() { showTripSummary(QStringLiteral("Ziel erreicht")); });
+    connect(&m_ownNav, &Navigator::arrived, this, [this]() {
+        showTripSummary(QStringLiteral("Ziel erreicht"));
+        playArrival();
+    });
     connect(&m_ownNav, &Navigator::changed, this, &Controller::pushNav);
     connect(&m_ownNav, &Navigator::routeChanged, this, [this]() {
         m_map.setRoute(m_ownNav.shape());
@@ -2340,6 +2344,23 @@ void Controller::warnBeep(int count, double hz)
         appendLog(QStringLiteral("Piepton nicht möglich: ") + err);
 }
 
+// At the destination: a short sound that fits the chosen vehicle (the car lowers the music)
+void Controller::playArrival(int tries)
+{
+    if (!QSettings().value(QStringLiteral("nav/arrivalSound"), true).toBool()) return;
+    if (!m_session || m_audioTest.running() || callBlocksAudio()) return;
+    if (m_beeper.running()) { // a warning goes first
+        if (tries > 0) QTimer::singleShot(700, this, [this, tries]() { playArrival(tries - 1); });
+        return;
+    }
+    const int kind = m_map.marker();
+    QString err;
+    if (m_beeper.play(m_session, [kind](int rate) { return arrivalSound(kind, rate); }, m_carAudioOn ? 1 /*GAIN: media back*/ : 0, &err))
+        appendLog(QStringLiteral("Ankunft: Klang"));
+    else
+        appendLog(QStringLiteral("Ankunft: Klang nicht möglich: ") + err);
+}
+
 // Over the speed limit (OSM / route) by more than "limit/beep" km/h for 2 s:
 // two high beeps. Again only after being at or under the limit, or a new limit.
 void Controller::checkOverspeed(double kmh)
@@ -2440,6 +2461,8 @@ void Controller::refreshCarSettings()
         st.value(QStringLiteral("warn/eco"), 2).toInt());
     add(QStringLiteral("nav/commute"), QStringLiteral("Übliches Ziel vorschlagen"), QStringLiteral("navigation"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("nav/commute"), true).toBool());
+    add(QStringLiteral("nav/arrivalSound"), QStringLiteral("Klang am Ziel"), QStringLiteral("volume"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("nav/arrivalSound"), true).toBool());
     add(QStringLiteral("warn/carCheck"), QStringLiteral("Auto-Check (Türen, Reifen, Service)"), QStringLiteral("car"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("warn/carCheck"), true).toBool());
     add(QStringLiteral("trips/summary"), QStringLiteral("Fahrt-Rückblick"), QStringLiteral("history"),

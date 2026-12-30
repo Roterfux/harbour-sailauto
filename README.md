@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.95.0 – Klang am Ziel, Lichter schimmern**
+
+- Am Ziel spielt SailAuto einen kurzen Klang, der zum gewählten Fahrzeug passt: zweimal Hupen bei „Mein Auto“, Blitze bei der Zeitmaschine, eine Sirene beim Geisterkombi, eine Fanfare beim Go-Kart, Zirpen beim Sternenjäger und so weiter. Alle Klänge sind selbst erzeugt. Das Auto senkt die Musik dafür kurz ab. Während eines Anrufs bleibt es still. Abschalten: Einstellungen im Auto, „Klang am Ziel“.
+- Wer am Ziel vorbeirollt, um zu parken, bekommt keine neue Route mehr.
+- Die Lichter der Fahrzeuge werfen einen leichten Schimmer auf die Karte: rot hinter den Rücklichtern, ein Lichtkegel vor den Scheinwerfern, farbig unter Antrieben und Lampen der Raumschiffe. Nachts ist er deutlich, am Tag nur angedeutet.
+- Das Go-Kart hat jetzt Scheinwerfer und Rücklichter.
+
 **0.94.0 – Eigenes Fahrzeug wählen, Ziel und Zuhause farbig**
 
 - Auf der Karte das kleine Auto antippen: Ein Menü mit zwölf Fahrzeugen öffnet sich, jedes dreht sich auf seiner Kachel. Seite 1 zeigt Autos (Zeitmaschine, Nachtflitzer, Sprechendes Auto, Geisterkombi, Go-Kart), Seite 2 Raumschiffe und den Pfeil. Antippen wählt aus, die Wahl bleibt gespeichert. Raumschiffe schweben über der Straße. Die Auswahl gibt es auch am Telefon unter „Ziele“.

@@ -11,6 +11,9 @@
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
+#include <QVector>
+
+#include <functional>
 
 namespace aap { class Session; }
 
@@ -18,7 +21,7 @@ class AudioTest : public QObject
 {
     Q_OBJECT
 public:
-    enum Kind { Media, Guidance, Beeps };
+    enum Kind { Media, Guidance, Beeps, Sound };
     explicit AudioTest(QObject *parent = nullptr);
 
     bool start(aap::Session *session, Kind kind, QString *error);
@@ -26,6 +29,8 @@ public:
     // them the focus goes back to restoreFocus (1 = media keeps playing), else
     // released.
     bool beep(aap::Session *session, int count, double hz, int restoreFocus, QString *error);
+    // A ready sound the same way; make(rate) gives it in the rate of the channel
+    bool play(aap::Session *session, const std::function<QVector<float>(int)> &make, int restoreFocus, QString *error);
     void stop();
     bool running() const { return m_channel >= 0; }
     void onFocus(int state);
@@ -47,6 +52,8 @@ private:
     int m_blocked = 0;
     int m_beeps = 3, m_restoreFocus = 0;
     double m_hz = 880;
+    std::function<QVector<float>(int)> m_make;
+    QVector<float> m_sound;
     QElapsedTimer m_clock;
     QTimer m_timer;
 };

@@ -273,6 +273,7 @@ private:
     QTimer m_frameTimer;
     AudioTest m_audioTest;
     AudioTest m_beeper;            // warning beeps (speed camera, too fast), music keeps going
+    void playArrival(int tries = 5);
     void warnBeep(int count, double hz);
     void fuelLogged(double litres, double odo, double price, const QString &station);
     QElapsedTimer m_overClock;     // over the limit since

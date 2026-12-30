@@ -93,6 +93,7 @@ HEADERS += \
     src/video/h264encoder.h \
     src/video/pcmh264.h \
     src/video/openh264enc.h \
+    src/audio/arrival.h \
     src/audio/audiotest.h \
     src/audio/audiorouter.h \
     src/media/mprisclient.h \
@@ -154,6 +155,7 @@ SOURCES += \
     src/video/h264encoder.cpp \
     src/video/pcmh264.cpp \
     src/video/openh264enc.cpp \
+    src/audio/arrival.cpp \
     src/audio/audiotest.cpp \
     src/audio/audiorouter.cpp \
     src/media/mprisclient.cpp \

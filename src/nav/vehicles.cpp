@@ -19,7 +19,8 @@ struct Solid {
     V3 mid{0, 0, 0};
     int layer = 0;
     bool flat = false; // a sheet: visible from both sides
-    bool glow = false; // a light: no shading, no edges
+    bool glow = false; // a light: no shading, no edges, shines on the road
+    bool beam = false; // a headlight: throws a cone ahead
 };
 
 class Model
@@ -98,7 +99,7 @@ public:
     }
     void headLights(double x, double y, double z, double w = 2.2)
     {
-        for (double sx : {-1.0, 1.0}) light(sx * x, w, y - 0.4, y, z, z + 2.2, QColor(255, 245, 205));
+        for (double sx : {-1.0, 1.0}) light(sx * x, w, y - 0.4, y, z, z + 2.2, QColor(255, 245, 205)).beam = true;
     }
 
 private:
@@ -175,7 +176,7 @@ void nightRacer(Model &m, double t) // black, long bonnet, two fins, a jet at th
     m.tube(0, 6, 20, 24, 4.6, 4, QColor(92, 96, 108), 0, QColor(255, 170, 60));
     m.tube(0, 6, 24, 24 + 13 * f, 3.4, 0.4, QColor(255, 130, 30, 220)).glow = true;
     m.tube(0, 6, 24, 24 + 8 * f, 2, 0.3, QColor(255, 235, 130)).glow = true;
-    m.light(0, 5, -27.3, -26.9, 3.2, 4.6, QColor(255, 226, 120));
+    m.light(0, 5, -27.3, -26.9, 3.2, 4.6, QColor(255, 226, 120)).beam = true;
     m.rearLights(8.8, 21, 5, 1.4);
 }
 
@@ -229,6 +230,8 @@ void kart(Model &m) // little racer: big wheels, driver with a red cap
     m.disc(0, 7, 4.5, 3, 18.6, 21.6, red, 3);
     m.box(0, 3.2, 1, 4, 18.4, 19.3, red.darker(115), 3);
     for (double x : {-4.4, 4.4}) m.tube(x, 5, 16, 21, 1.4, 1.8, QColor(170, 174, 182), 0, QColor(50, 50, 55));
+    m.headLights(5.6, -23, 3, 1.4);
+    m.rearLights(4.6, 17, 3, 1.4);
     m.shadowL = 22;
 }
 
@@ -408,6 +411,38 @@ void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scal
     }
     p.drawPolygon(shadow);
 
+    // Lights shimmer on the road: a soft pool under each of them, a cone in
+    // front of the headlights. By day only a hint.
+    auto pool = [&](const QPointF &at, double r, QColor c, int strength) { // r in model units, flat on the road
+        QRadialGradient g(QPointF(0, 0), 1);
+        g.setColorAt(0, alpha(c, strength));
+        g.setColorAt(0.45, alpha(c, strength * 2 / 5));
+        g.setColorAt(1, alpha(c, 0));
+        p.save();
+        p.translate(at);
+        p.scale(r * scale * k, r * scale * k * flat);
+        p.setBrush(g);
+        p.drawEllipse(QPointF(0, 0), 1, 1);
+        p.restore();
+    };
+    p.setPen(Qt::NoPen);
+    for (const Solid &s : m.solids) {
+        if (!s.glow || s.faces.first().c.value() < 140) continue; // a lamp that is off
+        const QColor c = s.faces.first().c;
+        double wide = 0; // a wide lamp lights more road
+        for (const Face &f : s.faces)
+            for (const V3 &x : f.p) wide = qMax(wide, qMax(qAbs(x.x - s.mid.x), qAbs(x.y - s.mid.y)));
+        pool(P(turned(V3{s.mid.x * 1.15, s.mid.y * 1.15, 0})), 14 + wide * 0.6, c, night ? 100 : 60);
+        if (!s.beam) continue;
+        const QPointF from = P(turned(V3{s.mid.x, s.mid.y, 0})), to = P(turned(V3{s.mid.x, s.mid.y - 44, 0}));
+        QLinearGradient g(from, to);
+        g.setColorAt(0, alpha(c, night ? 95 : 70));
+        g.setColorAt(1, alpha(c, 0));
+        p.setBrush(g);
+        p.drawPolygon(QPolygonF(QVector<QPointF>{P(turned(V3{s.mid.x - 2.5, s.mid.y, 0})), P(turned(V3{s.mid.x - 10, s.mid.y - 44, 0})),
+                                                 P(turned(V3{s.mid.x + 10, s.mid.y - 44, 0})), P(turned(V3{s.mid.x + 2.5, s.mid.y, 0}))}));
+    }
+
     QVector<QPair<double, const Solid *>> order;
     for (const Solid &s : m.solids) {
         const V3 c = turned(s.mid);
@@ -417,6 +452,16 @@ void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scal
     for (const auto &e : order) {
         const Solid &s = *e.second;
         const V3 mid = turned(s.mid);
+        if (s.glow && s.faces.first().c.value() >= 140) { // halo; whatever stands in front covers it
+            p.setPen(Qt::NoPen);
+            QPointF at = P(V3{mid.x, mid.y, mid.z + m.lift});
+            const double r = 6 * scale * k;
+            QRadialGradient g(at, r);
+            g.setColorAt(0, alpha(s.faces.first().c, night ? 120 : 70));
+            g.setColorAt(1, alpha(s.faces.first().c, 0));
+            p.setBrush(g);
+            p.drawEllipse(at, r, r);
+        }
         for (const Face &f : s.faces) {
             QVector<V3> v;
             V3 fm{0, 0, 0};

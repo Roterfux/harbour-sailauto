@@ -289,6 +289,9 @@ void Navigator::updatePosition(double lat, double lon, double bearing, double sp
         m_seg = bestSeg;
         m_along = qMax(m_along - 20, bestAlong); // no jumping backwards
         m_offCount = 0;
+    } else if (m_arrivedTicks > 0) { // was there already, now looking for a place to park
+        stop();
+        return;
     } else if (++m_offCount >= 3 && m_speed > 1.5 && (!m_lastReroute.isValid() || m_lastReroute.elapsed() > 10000)) {
         emit log(QStringLiteral("Navigation (SailAuto): abseits der Route, berechne neu"));
         requestRoute(true);
