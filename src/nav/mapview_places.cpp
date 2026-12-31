@@ -153,15 +153,24 @@ void MapView::drawSnow(QPainter &p, double w, double h)
     const double t = animSeconds();
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(m_night ? QPen(Qt::NoPen) : QPen(QColor(120, 150, 190, 130), 1)); // white on a light map needs an edge
-    p.setBrush(m_night ? QColor(235, 242, 255, 130) : QColor(255, 255, 255, 210));
-    for (int i = 0; i < 46; ++i) {
-        const double a = std::fmod(i * 0.618034, 1.0), b = std::fmod(i * 0.414214 + 0.13, 1.0), near = 0.4 + 0.6 * std::fmod(i * 0.732051, 1.0);
-        const double y = std::fmod(b + t * 0.09 * near, 1.0) * (h + 20) - 10;
-        const double x = a * w + std::sin(t * 0.8 + i) * 12 * near;
-        const double r = h / 130 * near;
-        p.drawEllipse(QPointF(x, y), r, r);
+    // By day bigger and fully white, with a soft blue shadow: clear on the
+    // bluish winter land, while over the white streets they all but vanish
+    const auto flakes = [&](double grow, const QPointF &off) {
+        for (int i = 0; i < (m_night ? 46 : 70); ++i) {
+            const double a = std::fmod(i * 0.618034, 1.0), b = std::fmod(i * 0.414214 + 0.13, 1.0), near = 0.4 + 0.6 * std::fmod(i * 0.732051, 1.0);
+            const double y = std::fmod(b + t * 0.09 * near, 1.0) * (h + 20) - 10;
+            const double x = a * w + std::sin(t * 0.8 + i) * 12 * near;
+            const double r = h / (m_night ? 130 : 80) * near + grow;
+            p.drawEllipse(QPointF(x, y) + off, r, r);
+        }
+    };
+    p.setPen(Qt::NoPen);
+    if (!m_night) {
+        p.setBrush(QColor(80, 112, 160, 60));
+        flakes(0.8, QPointF(0.8, 1.2));
     }
+    p.setBrush(m_night ? QColor(235, 242, 255, 130) : QColor(255, 255, 255, 245));
+    flakes(0, QPointF());
     p.restore();
 }
 

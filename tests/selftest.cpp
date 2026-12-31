@@ -1160,6 +1160,21 @@ void morePlaces()
     const int off = diff(plain, paint());
     m.setFestive(true);
     const QImage winter = paint();
+    auto look = [](const QImage &i, int *white) { // most frequent grey of the ground, and how much is as white as snow
+        QVector<int> of(256, 0);
+        *white = 0;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < i.width(); ++x) {
+                const int g = qGray(i.pixel(x, y));
+                ++of[g];
+                *white += g > 246;
+            }
+        return int(std::max_element(of.begin(), of.end()) - of.begin());
+    };
+    int flakes = 0, none = 0;
+    const int ground = look(winter, &flakes), summer = look(plain, &none);
+    check("Winterkarte: Schnee am Tag gut sichtbar", ground <= 222 && ground >= 170 && flakes > none + 1500 && summer > 230,
+          QString("Boden %1, weiß %2; Sommer %3, weiß %4").arg(ground).arg(flakes).arg(summer).arg(none));
     m.m_day = QDate(2026, 12, 31);
     const int rockets = diff(winter, paint());
     m.setDestination(0, 0);

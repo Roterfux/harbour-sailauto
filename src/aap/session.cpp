@@ -832,6 +832,11 @@ bool Session::canSendVideo() const
     return m_state == Streaming && m_videoFocused && m_unacked < m_maxUnacked;
 }
 
+QString Session::videoState() const
+{
+    return QStringLiteral("Fokus %1, unbestätigt %2 von %3").arg(m_videoFocused ? QStringLiteral("ja") : QStringLiteral("nein")).arg(m_unacked).arg(m_maxUnacked);
+}
+
 void Session::sendVideoConfig(const QByteArray &spsPps)
 {
     if (m_state != Streaming) return;

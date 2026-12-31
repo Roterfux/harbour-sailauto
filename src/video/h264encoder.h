@@ -31,6 +31,7 @@ public:
 
     // Frames in flight inside the encoder (pushed, not yet out).
     int pending() const { return m_dm.running() ? m_dm.pending() : m_pending; }
+    int emptyPictures() const { return m_empty; } // the encoder gave nothing for a picture
     // Phone's hardware encoder (droidmedia) first; off = software only
     static void setHardwareAllowed(bool on);
     void push(const QImage &frame, quint64 timestampUs);
@@ -54,7 +55,7 @@ private:
     GstElement *m_pipeline = nullptr;
     GstElement *m_src = nullptr;
     QString m_encoderName;
-    int m_pending = 0;
+    int m_pending = 0, m_empty = 0;
     bool m_sentConfig = false;
     bool m_gotSample = false;
     int m_candidate = 0;

@@ -288,10 +288,11 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     };
     bool anyCovering = false;
     int seeCount = 0;
-    const QColor wallA = m_night ? QColor(58, 64, 80) : QColor(196, 190, 181);
-    const QColor wallB = m_night ? QColor(44, 49, 62) : QColor(172, 166, 158);
-    const QColor roof = m_night ? QColor(76, 83, 101) : QColor(226, 222, 214);
-    const QColor edge = m_night ? QColor(92, 100, 120) : QColor(160, 154, 146);
+    const bool winter = m_vm.snow(); // white roofs, bluish walls
+    const QColor wallA = m_night ? QColor(58, 64, 80) : winter ? QColor(164, 178, 200) : QColor(196, 190, 181);
+    const QColor wallB = m_night ? QColor(44, 49, 62) : winter ? QColor(142, 157, 182) : QColor(172, 166, 158);
+    const QColor roof = m_night ? QColor(76, 83, 101) : winter ? QColor(226, 235, 246) : QColor(226, 222, 214);
+    const QColor edge = m_night ? QColor(92, 100, 120) : winter ? QColor(136, 152, 178) : QColor(160, 154, 146);
     p.save();
     p.setTransform(QTransform());
     p.setClipRect(clipDevice);
@@ -1062,7 +1063,7 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
                 m_canvasDirty = true;
                 return;
             }
-            if (o.job.night != m_night || o.job.minimal != m_vm.minimal()) { m_canvasDirty = true; return; }
+            if (o.job.night != m_night || o.job.snow != (m_vm.snow() && !m_night) || o.job.minimal != m_vm.minimal()) { m_canvasDirty = true; return; }
             m_canvas = o.img;
             m_canvasNight = o.job.night;
             m_vm.setLabels(o.labels);
@@ -1080,7 +1081,7 @@ void MapView::rebuildCanvas(int z, int cx, int cy)
             // 1.5x the pixels: the tilted view enlarges the near part, this keeps it sharp
             const int px = int(kGrid * kTile * kVectorScale);
             o.img = QImage(px, px, QImage::Format_RGB32);
-            o.img.fill(VectorMap::backgroundFor(job.night));
+            o.img.fill(VectorMap::backgroundFor(job.night, job.snow));
             QPainter vp(&o.img);
             vp.scale(kVectorScale, kVectorScale);
             o.labels = VectorMap::draw(vp, job);
@@ -1133,6 +1134,11 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     p.setRenderHint(QPainter::Antialiasing);
     const double w = size.width(), h = size.height();
     m_viewW = w;
+    const bool winter = decoration() & Snow;
+    if (winter != m_vm.snow()) {
+        m_vm.setSnow(winter);
+        m_canvasDirty = m_canvasDirty || !m_night; // the night map stays as it is
+    }
     const double horizon = 0; // the map goes up to the edge
     p.fillRect(QRectF(0, horizon, w, h - horizon), vectorMode() ? m_vm.background() : m_night ? QColor(30, 34, 44) : QColor(225, 222, 214));
 

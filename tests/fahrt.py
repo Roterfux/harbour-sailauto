@@ -336,6 +336,19 @@ def obd_stumm(d):
         d.check("fake: Connect" in f.read(), "Adapter wurde wirklich gefragt")
 
 
+def bild_steht(d):
+    """The car never acknowledges one picture: the app notices and goes on."""
+    d.net("gut"), d.settings()
+    d.launch()
+    p = d.car(1, 14, [(50, 160, 2.0)], ("--lose-ack", "60"))
+    p.wait()
+    d.judge(1, p)
+    log = d.applog()
+    d.check(log.count("Bild steht") == 1, "Stillstand gemeldet")
+    times = [t for t, _ in d.frames(1)]
+    d.check(len(times) > 120 and times[-1] - times[0] > 10, "Bild läuft weiter (%d Bilder)" % len(times))
+
+
 def tippen(d):
     """Taps and swipes all over the place, always the same ones."""
     d.net("gut"), d.settings(), d.launch()
@@ -433,7 +446,7 @@ def dauer(d):
         d.check(False, "zu kurz für eine Aussage zum Speicher")
 
 
-ALL = [seiten, ankunft, fahrzeug, netz_weg, netz_haengt, netz_schwach, apps_stumm, obd_stumm, tippen, kabel]
+ALL = [seiten, ankunft, fahrzeug, netz_weg, netz_haengt, netz_schwach, apps_stumm, obd_stumm, bild_steht, tippen, kabel]
 
 
 def run(args, what):

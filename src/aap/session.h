@@ -64,6 +64,9 @@ public:
 
     // Video sink. Returns false if the HU has too many frames unacknowledged.
     bool canSendVideo() const;
+    bool videoWaiting() const { return m_state == Streaming && m_videoFocused && m_unacked >= m_maxUnacked; }
+    void forgetUnacked() { m_unacked = 0; }
+    QString videoState() const; // for the log
     void sendVideoConfig(const QByteArray &spsPps);
     void sendVideoFrame(const QByteArray &accessUnit, quint64 timestampUs);
 

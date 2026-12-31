@@ -30,6 +30,8 @@ public:
     static const int kMaxDataZoom = 14; // OpenMapTiles tiles stop at z14, higher zooms scale them
 
     void setNight(bool night) { m_night = night; }
+    void setSnow(bool on) { m_snow = on; } // winter colours by day
+    bool snow() const { return m_snow; }
     // Minimal: streets first; no buildings, land use, paths, rails, small names
     void setMinimal(bool on) { m_minimal = on; }
     bool minimal() const { return m_minimal; }
@@ -48,7 +50,7 @@ public:
     struct Building { QPolygonF ring; float height = 8, minHeight = 0; bool guessed = false; };
     QVector<Building> buildingsNear(const QPointF &world14, double radius14) const;
     // Everything needed to draw one canvas; draw() may run in another thread.
-    struct Job { QVector<Src> srcs; int z = 0, cx0 = 0, cy0 = 0, grid = 0; bool night = false, minimal = false;
+    struct Job { QVector<Src> srcs; int z = 0, cx0 = 0, cy0 = 0, grid = 0; bool night = false, snow = false, minimal = false;
                  QVector<QPair<QImage, QRectF>> shade; // hill shading tiles, canvas pixels
                  double shadeOpacity = 1.0; };
 
@@ -65,14 +67,14 @@ public:
     void drawLabels(QPainter &p, const QTransform &canvasToScreen, const QRectF &view, double horizon,
                     const QVector<QRectF> &reserved);
 
-    QColor background() const { return backgroundFor(m_night); }
-    static QColor backgroundFor(bool night);
+    QColor background() const { return backgroundFor(m_night, m_snow); }
+    static QColor backgroundFor(bool night, bool snow = false);
 
 private:
     static QString key(int z, int x, int y) { return QStringLiteral("%1/%2/%3").arg(z).arg(x).arg(y); }
     QHash<QString, QSharedPointer<VectorTile>> m_tiles;
     mutable QHash<QString, QVector<Building>> m_buildings; // per data tile, made once
-    bool m_night = false;
+    bool m_night = false, m_snow = false;
     bool m_minimal = true;
     QVector<LabelLine> m_lines;
     QVector<LabelPoint> m_points;

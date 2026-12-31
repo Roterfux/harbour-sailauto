@@ -1783,13 +1783,16 @@ void Controller::onSessionState(aap::Session::State s)
     }
 }
 
+static int videoKbps(const aap::VideoConfig &cfg) { return cfg.height >= 1080 ? 9000 : cfg.height >= 720 ? 5000 : 3000; }
+
 void Controller::onVideoStart(const aap::VideoConfig &cfg)
 {
     m_screen.setGeometry(cfg.width, cfg.height, cfg.marginWidth, cfg.marginHeight);
     m_video.setScreen(QSize(cfg.width - cfg.marginWidth, cfg.height - cfg.marginHeight));
     m_ytdlp.setMaxHeight(cfg.height);
     // A bit more than before: the moving map stays sharp (USB has plenty of room)
-    const int kbps = cfg.height >= 1080 ? 9000 : cfg.height >= 720 ? 5000 : 3000;
+    m_videoCfg = cfg;
+    const int kbps = videoKbps(cfg);
     QString err;
     if (!m_encoder.start(cfg.width, cfg.height, cfg.fps, kbps, &err)) {
         appendLog(err);
@@ -1803,6 +1806,8 @@ void Controller::onVideoStart(const aap::VideoConfig &cfg)
     m_statClock.start();
     m_statFrames = 0;
     m_statBytes = 0;
+    m_lastSent.start();
+    m_pictureStuck = false;
     m_frameTimer.start(1000 / qMax(1, cfg.fps));
     updatePlaces();
     QTimer::singleShot(30000, m_session, [this]() { // once a day, after the first notes
@@ -1878,6 +1883,7 @@ void Controller::tick()
         watchVideoStall();
         pushVideoState();
     }
+    watchPicture();
     // Back-pressure: the HU acks every frame (OpenAuto allows 1 in flight).
     // Only render when the pipe is nearly empty so latency stays low.
     if (!m_queue.isEmpty() || m_encoder.pending() >= 3) return;
@@ -1909,6 +1915,27 @@ void Controller::tick()
     m_encoder.push(img, static_cast<quint64>(m_clock.nsecsElapsed() / 1000));
 }
 
+// Even a still picture is sent once a second: 3 s without one is a standstill
+void Controller::watchPicture()
+{
+    if (!m_lastSent.isValid() || m_lastSent.elapsed() < 3000) return;
+    m_lastSent.start(); // the next look in 3 s
+    const bool first = !m_pictureStuck;
+    m_pictureStuck = true;
+    if (first)
+        appendLog(QStringLiteral("Bild steht: seit 3 s keins gesendet (Encoder %1, leer %2, Warteschlange %3, %4), neuer Anlauf")
+                      .arg(m_encoder.pending()).arg(m_encoder.emptyPictures()).arg(m_queue.size()).arg(m_session->videoState()));
+    if (m_session->videoWaiting()) { // an acknowledgement got lost: go on without it
+        m_session->forgetUnacked();
+        flush();
+        return;
+    }
+    if (!m_session->canSendVideo()) return; // the car shows its own pages
+    QString err; // the encoder gives nothing any more: a fresh one, it starts with a full picture
+    m_queue.clear();
+    if (!m_encoder.start(m_videoCfg.width, m_videoCfg.height, m_videoCfg.fps, videoKbps(m_videoCfg), &err)) appendLog(err);
+}
+
 void Controller::onEncoded(const QByteArray &data, quint64 ts, bool config)
 {
     m_queue.enqueue({data, ts, config});
@@ -1923,6 +1950,8 @@ void Controller::flush()
         else {
             m_session->sendVideoFrame(p.data, p.ts);
             ++m_statFrames;
+            m_lastSent.start();
+            m_pictureStuck = false;
         }
         m_statBytes += p.data.size();
     }

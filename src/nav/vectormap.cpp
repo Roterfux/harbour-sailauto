@@ -92,6 +92,18 @@ QColor areaColor(const QString &layer, const QString &cls, bool night)
     return QColor();
 }
 
+// By day in winter: the land lies under snow in the shade (a soft blue), so
+// that white flakes and the white streets both stand out from it.
+QColor snowed(const QColor &c, const QString &layer, const QString &cls)
+{
+    if (layer == QLatin1String("water")) return QColor(0x7f, 0xaf, 0xd4);
+    if (layer == QLatin1String("building")) return QColor(0xae, 0xbf, 0xd5);
+    if (cls == QLatin1String("wood") || cls == QLatin1String("forest")) return QColor(0xaf, 0xc8, 0xc8); // firs under snow
+    const QColor snow = VectorMap::backgroundFor(false, true);
+    const auto mix = [](int a, int b) { return (a + 3 * b) / 4; };
+    return QColor(mix(c.red(), snow.red()), mix(c.green(), snow.green()), mix(c.blue(), snow.blue()));
+}
+
 double angleDeg(const QPointF &a, const QPointF &b) { return qRadiansToDegrees(qAtan2(b.y() - a.y(), b.x() - a.x())); }
 
 // Point and tangent at distance s along a polyline with cumulative lengths cum
@@ -148,7 +160,7 @@ const Letter &letter(const QString &ch, const QFont &font, const QFontMetricsF &
 }
 } // namespace
 
-QColor VectorMap::backgroundFor(bool night) { return night ? QColor(0x1b, 0x1f, 0x2a) : QColor(0xf1, 0xee, 0xe8); }
+QColor VectorMap::backgroundFor(bool night, bool snow) { return night ? QColor(0x1b, 0x1f, 0x2a) : snow ? QColor(0xc6, 0xd5, 0xe7) : QColor(0xf1, 0xee, 0xe8); }
 
 void VectorMap::insert(int z, int x, int y, const QSharedPointer<VectorTile> &tile)
 {
@@ -180,6 +192,7 @@ VectorMap::Job VectorMap::prepare(int z, int cx0, int cy0, int grid, QVector<QVe
     job.cy0 = cy0;
     job.grid = grid;
     job.night = m_night;
+    job.snow = m_snow && !m_night;
     job.minimal = m_minimal;
     const int dz = qMin(z, int(kMaxDataZoom)); // int(): qMin would need its address
     const int f = 1 << (z - dz); // display tiles per data tile (per axis)
@@ -333,6 +346,7 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                 if (!c.isValid()) continue;
                 if (minimal && ln != QLatin1String("water")) // muted green, close to the background
                     c = night ? QColor(0x1e, 0x27, 0x24) : QColor(0xdd, 0xe9, 0xd0);
+                if (job.snow) c = snowed(c, ln, cls);
                 p.setPen(Qt::NoPen);
                 p.setBrush(c);
                 if (ft.parts.size() == 1) {
@@ -370,7 +384,7 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                     if (mapPart(s, line, &poly)) (isBig ? big : small) << poly;
             }
         }
-        const QColor w(night ? 0x1b3048 : 0xa8d2e8);
+        const QColor w = job.snow ? snowed(QColor(), QStringLiteral("water"), QString()) : QColor(night ? 0x1b3048 : 0xa8d2e8);
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(w, 5 * zoomScale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         for (const QPolygonF &pl : big) p.drawPolyline(pl);
@@ -406,6 +420,7 @@ VectorMap::Labels VectorMap::draw(QPainter &p, const Job &job)
                 const QString cls = ft.str("class");
                 RoadStyle st = roadStyle(cls, night);
                 if (st.order < 0) continue;
+                if (job.snow && st.casing.isValid() && st.order <= 5) st.casing = QColor(0x8e, 0xa2, 0xbd);
                 if (minimal) {
                     if (st.dashed && cls != QLatin1String("track")) continue; // paths, rails (field tracks stay, thin)
                     if (st.order >= 5) st.width *= 1.15; // main roads a bit bolder

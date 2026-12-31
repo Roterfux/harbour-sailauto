@@ -374,7 +374,8 @@ class HeadUnit:
                         self.ts_out = open(self.args.out + ".ts", "w")
                     self.ts_out.write("%.3f\n" % (time.time() - self.t0))
                     self.ts_out.flush()
-            self.send(self.ch_video, AV_ACK, f_varint(1, self.session or 0) + f_varint(2, 1))
+            if not (msg_id == AV_MEDIA_TS and self.frames == self.args.lose_ack):
+                self.send(self.ch_video, AV_ACK, f_varint(1, self.session or 0) + f_varint(2, 1))
         elif msg_id == AV_STOP:
             self.log("video stop")
         else:
@@ -784,6 +785,7 @@ def main():
     ap.add_argument("--night-at", action="append", default=[],
                     help="send the car's night signal V (0/1) at S seconds after focus: S:V, repeatable")
     ap.add_argument("--silent-after", type=float, default=0, help="stop sending anything after N s (car off, link stale)")
+    ap.add_argument("--lose-ack", type=int, default=0, help="never acknowledge picture number N")
     ap.add_argument("--drive", action="store_true", help="send car GPS once a second, driving 50 km/h with turns")
     ap.add_argument("--straight", action="store_true", help="with --drive: straight north instead of curves")
     ap.add_argument("--no-gyro", action="store_true", help="with --drive: send no gyroscope data (cars without it)")

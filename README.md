@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.99.1 – Schnee auch am Tag**
+
+- **Winterkarte am Tag:** Vom 1. Dezember bis 6. Jänner liegt das Land in sanftem Schneeblau statt Beige, Wälder sind bereift, 3D-Häuser haben weiße Dächer. Darauf sind die Flocken gut zu sehen, und die weißen und gelben Straßen heben sich deutlicher ab als vorher.
+- Die Flocken sind am Tag größer, ganz weiß und haben einen feinen Schatten. Straßennamen liegen weiter darüber.
+- In der Nacht bleibt alles wie es war. Schalter wie bisher: „Feiertags-Look“.
+- **Stehendes Bild löst sich selbst:** Kommt drei Sekunden lang kein Bild ins Auto, zum Beispiel weil eine Bestätigung verloren ging, macht SailAuto von selbst weiter und schreibt den Grund ins Protokoll. Vorher blieb das Bild bis zum Neuverbinden stehen.
+
 **0.99.0 – Festliche Fahrzeuge**
 
 - Rund um die Feste fährt auf der Karte von selbst ein passendes Fahrzeug:

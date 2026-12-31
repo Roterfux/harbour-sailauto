@@ -275,6 +275,8 @@ void H264Encoder::push(const QImage &frame, quint64 timestampUs)
         if (!au.isEmpty()) {
             ++m_pending;          // onSample() counts it down again
             onSample(au, timestampUs);
+        } else {
+            ++m_empty;
         }
         return;
     }

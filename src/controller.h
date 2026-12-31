@@ -270,6 +270,10 @@ private:
     QString m_traceBase, m_lastTraceDir;
     CarScreen m_screen;
     H264Encoder m_encoder;
+    void watchPicture();
+    QElapsedTimer m_lastSent; // last picture for the car
+    bool m_pictureStuck = false;
+    aap::VideoConfig m_videoCfg;
     QTimer m_frameTimer;
     AudioTest m_audioTest;
     AudioTest m_beeper;            // warning beeps (speed camera, too fast), music keeps going
