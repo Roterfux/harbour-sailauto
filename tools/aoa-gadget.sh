@@ -49,13 +49,19 @@ reattach() {
 WATCHPID=$RUN/watch.pid
 WATCHLOG=$RUN/watch.log
 
+# Kernel events of the accessory device only (a "misc" device). Without the
+# filter every CPU core going off and on around a suspend try (hundreds of
+# events a minute with the screen off) wakes the shell loops below.
+# stop_watch finds this process by the start of its command line.
+kernel_events() { udevadm monitor --kernel --property --subsystem-match=misc 2>/dev/null; }
+
 # Android reacts to the host's AOA "START" (kernel uevent ACCESSORY=START) by
 # re-enumerating in accessory mode. Sailfish has nobody doing that, so a car
 # that does the AOA handshake would wait forever. This loop does it.
 watch_loop() {
     last=0
     echo "$(date +%T) Wächter läuft" >> "$WATCHLOG"
-    udevadm monitor --kernel --property 2>/dev/null | while IFS= read -r line; do
+    kernel_events | while IFS= read -r line; do
         case "$line" in
         ACCESSORY=*)
             echo "$(date +%T) Kernel: $line" >> "$WATCHLOG"
@@ -116,8 +122,8 @@ is_on() {
 # (USB not configured for 60 s and no car Bluetooth): back to normal USB.
 #
 # Event driven, so it costs nothing while no car is there: kernel uevents
-# (udevadm monitor) and bluez "Connected" changes (dbus-monitor) are the only
-# inputs. A 5 s tick runs only while accessory mode is on (60 s "car gone"
+# (udevadm monitor, accessory device only) and bluez "Connected" changes
+# (dbus-monitor) are the only inputs. A 5 s tick runs only while accessory mode is on (60 s "car gone"
 # countdown). The car list is read once and again when the cars file changes.
 AUTOLOG=$RUN/autostart.log
 AUTOUSER=${SAILAUTO_USERFILE:-/var/lib/harbour-sailauto/user}
@@ -269,7 +275,7 @@ auto_watch() {
     alog "Autostart-Wächter läuft (ereignisgesteuert)"
     # Producers restart themselves if they die (e.g. dbus or udev restart),
     # waiting longer each time so a tool that keeps failing cannot poll us.
-    ( d=5; while :; do udevadm monitor --kernel --property 2>/dev/null; sleep $d
+    ( d=5; while :; do kernel_events; sleep $d
         [ $d -lt 600 ] && d=$((d * 2)); done ) >&3 &
     if command -v dbus-monitor > /dev/null; then
         ( d=5; while :; do dbus-monitor --system "$BTMATCH" 2>/dev/null; sleep $d

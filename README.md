@@ -194,6 +194,10 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.99.3 – Autostart braucht weniger Akku**
+
+- **Autostart-Wächter schläft wirklich:** Bei ausgeschaltetem Bildschirm weckte ihn jeder Schlafversuch des Telefons mit Hunderten Meldungen, die ihn nichts angehen. Jetzt bekommt er nur noch die Meldungen des Android-Auto-Anschlusses. Das Auto wird wie bisher über USB und Bluetooth erkannt.
+
 **0.99.2 – Klänge ohne Knarzen**
 
 - **Aussetzer behoben:** Das Auto nimmt auf dem Ansage-Kanal nur vier Pakete auf einmal an. Bisher waren das zusammen 80 ms Ton, jede kleine Verzögerung riss ein Loch. Jetzt sind die Pakete größer, der Vorrat ist gut dreimal so lang. Das hilft allen Fahrzeug-Klängen und den Warntönen.
