@@ -292,6 +292,7 @@ private:
     QString m_geoText;          // what m_geoResults belong to
     void updatePlaces();
     void keepPlace(const QString &address, double lat, double lon);
+    void keepMarker();
     int m_mapPictures = 0; // how long the map takes to draw, for the log
     double m_mapMs = 0, m_mapMaxMs = 0;
     QSet<QString> m_placeUnknown; // addresses the search does not know, not asked again

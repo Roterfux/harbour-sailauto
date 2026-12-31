@@ -92,6 +92,13 @@ QDate MapView::today() const
     return m_day.isValid() ? m_day : forced.isValid() ? forced : QDate::currentDate();
 }
 
+int MapView::marker() const
+{
+    if (!m_festiveOn) return m_marker;
+    const SeasonVehicle s = seasonVehicle(today());
+    return s.kind < 0 || s.id == m_keepMarker ? m_marker : s.kind;
+}
+
 const FestiveDay &MapView::dayInfo()
 {
     static const FestiveDay none;

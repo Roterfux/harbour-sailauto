@@ -870,6 +870,7 @@ void mapButtons()
 void vehicleMenu()
 {
     MapView map;
+    map.m_day = QDate(2027, 6, 15); // no vehicle of the season
     CarScreen s;
     s.setMap(&map);
     QStringList got;
@@ -1179,6 +1180,19 @@ void specialDays()
     check("Feiertage: bewegliche Feste", easterSunday(2027) == QDate(2027, 3, 28) && easterSunday(2028) == QDate(2028, 4, 16) && easterSunday(2038) == QDate(2038, 4, 25)
           && text(2027, 3, 29).contains("Ostern") && text(2027, 3, 26).isEmpty() && text(2027, 2, 9).contains("Fasching") && text(2027, 2, 10).isEmpty()
           && text(2027, 5, 9).contains("Muttertag") && text(2027, 6, 13).contains("Vatertag") && text(2027, 4, 25).contains("Tag des Baumes"));
+    // the vehicle of the season, until another one is picked
+    MapView m;
+    m.setMarker(4);
+    auto drives = [&](int y, int mo, int d) { m.m_day = QDate(y, mo, d); return Vehicles::name(m.marker()); };
+    const QString own = Vehicles::name(4);
+    check("Feiertage: eigenes Fahrzeug", drives(2026, 11, 30) == own && drives(2026, 12, 1) == "Rentierschlitten" && drives(2026, 12, 24) == "Christkind"
+          && drives(2026, 12, 31) == "Silvesterrakete" && drives(2027, 1, 1) == "Silvesterrakete" && drives(2027, 1, 5) == "Rentierschlitten" && drives(2027, 1, 7) == own
+          && drives(2027, 2, 9) == "Faschingswagen" && drives(2027, 2, 10) == own && drives(2027, 3, 28) == "Osterhase" && drives(2027, 3, 30) == own);
+    m.m_day = QDate(2026, 12, 10);
+    m.setKeepMarker(m.seasonId()); // picked by hand on that day
+    const QString picked = drives(2026, 12, 12), eve = drives(2026, 12, 24), later = drives(2027, 12, 10);
+    m.setFestive(false);
+    check("Feiertage: selbst gewählt geht vor", picked == own && eve == "Christkind" && later == "Rentierschlitten" && drives(2027, 12, 11) == own, picked + ", " + eve + ", " + later);
     QStringList bad;
     int days = 0;
     for (QDate d(2027, 1, 1); d.year() == 2027; d = d.addDays(1)) {

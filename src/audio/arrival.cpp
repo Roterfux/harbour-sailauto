@@ -153,6 +153,38 @@ QVector<float> arrivalSound(int kind, int rate)
         for (double f : {196.0, 294.0}) s.tone(1.0, 0.35, f, f, 0.35, Horn, 0.06, 0.08);
         for (double f : {196.0, 294.0, 392.0}) s.tone(1.4, 1.0, f, f, 0.32, Horn, 0.08, 0.6);
         break;
+    case 12: // sleigh: jingling harness, and a deep laugh
+        for (int i = 0; i < 14; ++i) s.bell(i * 0.13, i % 2 ? 2350 : 2790, i % 4 ? 0.22 : 0.4, 0.09);
+        for (int i = 0; i < 3; ++i) s.tone(1.9 + i * 0.32, 0.24, 175 - i * 12, 120 - i * 8, 0.7, Horn, 0.03, 0.12);
+        break;
+    case 13: { // Christkind: little bells, running up and hanging in the air
+        const double notes[] = {1047, 1319, 1568, 2093, 1568, 2093, 2637};
+        for (int i = 0; i < 7; ++i) s.bell(i * 0.17, notes[i], 0.4, i == 6 ? 0.55 : 0.3);
+        break;
+    }
+    case 14: // rocket: whistling up, the bang, crackling stars
+        s.tone(0, 1.1, 700, 3200, 0.4, Sine, 0.05, 0.05, 14, 0.02);
+        s.rush(0, 1.1, 900, 4000, 0.4, 0.05, 0.05);
+        s.rush(1.25, 0.9, 2600, 90, 1.0, 0.002, 0.8);
+        s.tone(1.25, 0.5, 95, 38, 0.8, Sine, 0.002, 0.4);
+        for (int i = 0; i < 16; ++i) s.rush(1.6 + i * 0.08 + (i * 5 % 7) * 0.012, 0.035, 5500, 3000, 0.7, 0.002, 0.025);
+        break;
+    case 15: // bunny: four hops, and it has arrived
+        for (int i = 0; i < 4; ++i) s.tone(i * 0.3, 0.2, 260 + i * 40, 620 + i * 90, 0.5, Sine, 0.008, 0.12, 22, 0.05);
+        s.bell(1.3, 1175, 0.35, 0.14);
+        s.bell(1.44, 1568, 0.4, 0.25);
+        break;
+    case 16: { // carnival: a flourish of the band, a paper whistle rolling out
+        for (int bar = 0; bar < 3; ++bar) {
+            const double at = bar * 0.5, up = bar == 1 ? 1.335 : 1;
+            for (double f : {262.0, 330.0, 392.0}) {
+                s.tone(at, 0.1, f * up, f * up, 0.3, Horn, 0.01, 0.04);
+                s.tone(at + 0.14, bar == 2 ? 0.7 : 0.26, f * up, f * up, 0.3, Horn, 0.01, 0.08);
+            }
+        }
+        s.tone(2.0, 0.5, 480, 620, 0.35, Saw, 0.03, 0.1, 0, 0, 34, 0.5);
+        break;
+    }
     default: // own car: two friendly toots
         for (double at : {0.0, 0.26}) {
             const double len = at > 0 ? 0.42 : 0.16;

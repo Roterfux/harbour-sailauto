@@ -1275,8 +1275,9 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     drawMapStatus(p, w, h);
     drawSpeed(p, w, h);
     m_carArea = QRectF(c.x() - s * 1.7, c.y() - s * 1.7, s * 3.4, s * 3.0);
-    if (m_marker != 1) {
-        Vehicles::draw(p, m_marker, proj, 1.0 / zs, 0, animSeconds(), m_night, m_motion);
+    const int vehicle = marker();
+    if (vehicle != 1) {
+        Vehicles::draw(p, vehicle, proj, 1.0 / zs, 0, animSeconds(), m_night, m_motion);
     } else {
         QPolygonF arrow({QPointF(c.x(), c.y() - s), QPointF(c.x() + s * 0.7, c.y() + s * 0.6),
                          QPointF(c.x(), c.y() + s * 0.25), QPointF(c.x() - s * 0.7, c.y() + s * 0.6)});

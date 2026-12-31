@@ -160,6 +160,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         appendLog(QStringLiteral("Einstellung im Auto: %1 = %2").arg(key, value.toString()));
         if (key == QLatin1String("notifyToCar")) setNotifyToCar(value.toBool());
         else setSetting(key, value);
+        if (key == QLatin1String("map/marker")) keepMarker(); // also when it is the stored one
         if (key == QLatin1String("map/marker")) playVehicleSound(QStringLiteral("Fahrzeug"), 1.9, 0);
     });
     connect(&m_screen, &CarScreen::dial, this, [this](const QString &number, const QString &name, const QImage &photo) {
@@ -1425,6 +1426,12 @@ QVariant Controller::setting(const QString &key, const QVariant &fallback) const
     return v;
 }
 
+void Controller::keepMarker()
+{
+    QSettings().setValue(QStringLiteral("map/keepMarker"), m_map.seasonId());
+    m_map.setKeepMarker(m_map.seasonId());
+}
+
 void Controller::setSetting(const QString &key, const QVariant &value)
 {
     QSettings st;
@@ -1432,6 +1439,7 @@ void Controller::setSetting(const QString &key, const QVariant &value)
     if (st.contains(key)) {
         const QVariant old = st.value(key);
         if (old == value || (!value.toString().isEmpty() && old.toString() == value.toString())) return;
+        if (key == QLatin1String("map/marker")) keepMarker();
     }
     st.setValue(key, value);
     st.sync();
@@ -1441,6 +1449,7 @@ void Controller::setSetting(const QString &key, const QVariant &value)
 void Controller::applySettings()
 {
     QSettings st;
+    m_map.setKeepMarker(st.value(QStringLiteral("map/keepMarker")).toString());
     m_map.setMarker(st.value(QStringLiteral("map/marker"), 0).toInt());
     m_map.setRange(st.value(QStringLiteral("map/range"), 0).toInt());
     m_map.setFestive(st.value(QStringLiteral("map/festive"), true).toBool());

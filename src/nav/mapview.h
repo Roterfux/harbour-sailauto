@@ -104,7 +104,9 @@ public:
     // Settings: marker = kind of vehicle (nav/vehicles.h), 0 = car, 1 = arrow; range -1 near, 0 normal, 1 far;
     // smooth: redraw every video frame (else ~15/s)
     void setMarker(int m) { m_marker = m; }
-    int marker() const { return m_marker; }
+    int marker() const; // the vehicle on the map: the own one, around feasts that of the season
+    QString seasonId() const { return m_festiveOn ? seasonVehicle(today()).id : QString(); }
+    void setKeepMarker(const QString &season) { m_keepMarker = season; } // picked by hand in this season: stays
     void setRange(int r) { if (r != m_range) { m_range = r; m_canvasDirty = true; updateZoom(true); } }
     void setSmooth(bool on) { m_smooth = on; }
     void setAnisotropic(bool on) { m_anisoOn = on; }
@@ -261,6 +263,7 @@ private:
     QPointF estimate20(double *bearing);
     QPointF currentCorrection() const;
     static void latLonOf(const QPointF &world20, double *lat, double *lon);
+    QString m_keepMarker;
     int m_marker = 0, m_range = 0;
     bool m_smooth = true;
     void updateZoom(bool force);

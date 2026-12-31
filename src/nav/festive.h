@@ -16,3 +16,10 @@ struct FestiveDay {
 
 QDate easterSunday(int year);
 FestiveDay festiveDay(const QDate &day);
+
+// The vehicle that drives on the map around a feast
+struct SeasonVehicle {
+    int kind = -1; // see vehicles.cpp, -1 = the own one
+    QString id;    // this feast in this year
+};
+SeasonVehicle seasonVehicle(const QDate &day);

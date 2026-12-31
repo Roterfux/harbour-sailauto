@@ -57,3 +57,16 @@ FestiveDay festiveDay(const QDate &day)
         return make("Lustigen Fasching!", "confetti confetti party confetti", {red, gold, green, blue, violet, pink}, true);
     return FestiveDay();
 }
+
+SeasonVehicle seasonVehicle(const QDate &day)
+{
+    const int md = day.month() * 100 + day.day(), fromEaster = int(easterSunday(day.year()).daysTo(day));
+    int kind = -1;
+    if (md == 1231 || md == 101) kind = 14;                     // rocket
+    else if (md >= 1224 && md <= 1226) kind = 13;               // Christkind
+    else if (md >= 1201 || md <= 106) kind = 12;                // reindeer sleigh
+    else if (fromEaster >= -7 && fromEaster <= 1) kind = 15;    // Easter bunny, from Palm Sunday on
+    else if (fromEaster >= -52 && fromEaster <= -47) kind = 16; // carnival float
+    if (kind < 0) return SeasonVehicle();
+    return SeasonVehicle{kind, QStringLiteral("%1-%2").arg(kind).arg(day.addMonths(-6).year())}; // one winter, one id
+}

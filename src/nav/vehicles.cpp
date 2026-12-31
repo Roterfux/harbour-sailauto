@@ -22,6 +22,7 @@ struct Solid {
     bool glow = false; // a light: no shading, no edges, shines on the road
     bool beam = false; // a headlight: throws a cone ahead
     bool steer = false; // a front wheel
+    bool spark = false; // a small light: no pool on the road
 };
 
 class Model
@@ -29,6 +30,7 @@ class Model
 public:
     QVector<Solid> solids;
     double lift = 0;              // height above the road (hovering)
+    bool hops = false;            // jumps, does not hover
     double thrust = 1;            // length of the flames
     V3 rear{8.8, 23.4, 4.6};      // brake lamps and indicators, right side
     V3 front{9.6, -22.8, 4.2};
@@ -145,7 +147,7 @@ void move(Model &m, const Vehicles::Motion &mo)
         for (const V3 &l : {m.rear, m.front})
             m.light(sx * (l.x + 2.6), 2.2, l.y - 0.5, l.y + 0.7, l.z, l.z + 3, QColor(255, 160, 20), m.lampLayer + 1);
     }
-    const bool hovers = m.lift > 0;
+    const bool hovers = m.lift > 0 && !m.hops;
     const double side = mo.speed * qDegreesToRadians(mo.turn); // m/s2, to the right
     const double pitch = qBound(-0.13, -mo.accel * 0.035, 0.13);
     const double roll = hovers ? qBound(-0.3, -side * 0.09, 0.3) : qBound(-0.09, side * 0.025, 0.09);
@@ -413,9 +415,190 @@ void arrow(Model &m)
     m.shadowL = 20;
 }
 
+double part(double x) { return x - std::floor(x); }
+
+// Sparks, stars or paper flying off behind: n pieces, each living life seconds
+void trail(Model &m, double t, int n, double life, V3 from, V3 to, double spread, const QVector<QColor> &colors, bool glow, double size)
+{
+    for (int i = 0; i < n; ++i) {
+        const double f = part(t / life + i * 0.618034 + 0.2), a = part(i * 0.414214) * 2 - 1, b = part(i * 0.732051) * 2 - 1;
+        const double r = size * (glow ? 1 - 0.7 * f : 1), w = spread * (0.15 + f);
+        const V3 at{from.x + (to.x - from.x) * f + a * w, from.y + (to.y - from.y) * f + b * w * 0.4, qMax(0.5, from.z + (to.z - from.z) * f + b * w * 0.5)};
+        QColor c = colors[i % colors.size()];
+        c.setAlpha(int(255 * (1 - f * f)));
+        const double turn = glow ? 0 : t * 3 + i, dx = r * std::cos(turn), dy = r * std::sin(turn);
+        Solid &s = m.sheet({{at.x - dx, at.y - dy, at.z - r * 0.6}, {at.x + dx, at.y + dy, at.z - r * 0.6}, {at.x + dx, at.y + dy, at.z + r * 0.6}, {at.x - dx, at.y - dy, at.z + r * 0.6}}, c, glow ? 0 : 4);
+        s.glow = glow;
+        s.spark = !glow || i % 6; // a few of them light the road
+    }
+}
+
+void sleigh(Model &m, double t) // reindeer in front, the old man with his sack behind
+{
+    const QColor fur(150, 100, 62), dark(104, 68, 42), red(206, 32, 40), gold(255, 200, 70), white(246, 246, 250);
+    auto deer = [&](double x, double y, double phase, bool first) {
+        m.box(x, 1.9, y - 4, y + 4, 4.6, 8.4, fur, 1);
+        m.box(x, 1.2, y - 6.4, y - 3.6, 7.6, 12, fur, 1);
+        m.box(x, 1.4, y - 8.8, y - 5, 10.6, 13, fur.lighter(108), 1);
+        m.light(x, first ? 1 : 0.5, y - 9.8, y - 8.8, 11, first ? 13 : 12, first ? QColor(255, 60, 50) : QColor(60, 40, 30), 1).spark = !first;
+        m.box(x, 0.8, y + 4, y + 5, 7.4, 9.4, white, 1);
+        for (double sx : {-1.0, 1.0}) {
+            m.sheet({{x + sx * 0.6, y - 5.6, 13}, {x + sx * 3.8, y - 4.6, 18.4}, {x + sx * 2.2, y - 5, 15.6}, {x + sx * 3.6, y - 6.6, 16.4}, {x + sx * 1.4, y - 5.8, 13}}, QColor(214, 184, 140), 2);
+            for (double fy : {-3.0, 3.0}) {
+                const double swing = 2.4 * std::sin(t * 9 + phase + (fy > 0 ? 2.2 : 0) + sx * 0.5);
+                m.hull({{x + sx * 1.4 - 0.5, y + fy + swing - 0.5, 0}, {x + sx * 1.4 + 0.5, y + fy + swing - 0.5, 0}, {x + sx * 1.4 + 0.5, y + fy + swing + 0.5, 0}, {x + sx * 1.4 - 0.5, y + fy + swing + 0.5, 0},
+                        {x + sx * 1.4 - 0.6, y + fy - 0.6, 5}, {x + sx * 1.4 + 0.6, y + fy - 0.6, 5}, {x + sx * 1.4 + 0.6, y + fy + 0.6, 5}, {x + sx * 1.4 - 0.6, y + fy + 0.6, 5}}, dark);
+            }
+        }
+    };
+    deer(0, -29, 0.7, true);
+    for (double x : {-4.6, 4.6}) deer(x, -13, x, false);
+    for (double x : {-2.4, 2.4}) m.sheet({{x, -26, 8.6}, {x + 0.5, -26, 8.6}, {x + 0.5, 4, 9.4}, {x, 4, 9.4}}, gold.darker(130), 1);
+    for (double sx : {-1.0, 1.0}) m.box(sx * 6, 0.6, 0, 25, 0, 1.1, gold); // runners
+    m.hull({{-6, 3, 2.4}, {6, 3, 2.4}, {6.4, 23, 2.4}, {-6.4, 23, 2.4}, {-7, 1, 8}, {7, 1, 8}, {7.6, 24, 11}, {-7.6, 24, 11}}, red, 1);
+    for (double sx : {-1.0, 1.0}) m.light(sx * 7.6, 0.3, 2, 23, 8, 9, gold, 1);
+    m.disc(0, 9, 4.2, 3.2, 8, 14.6, red.lighter(112), 2);
+    m.disc(0, 9, 4.4, 4.4, 8.6, 9.8, white, 2);
+    m.disc(0, 8.4, 2.6, 2.6, 14.6, 18, QColor(250, 205, 170), 3);
+    m.disc(0, 7.4, 2.8, 1.6, 13, 16.2, white, 3); // the beard
+    m.disc(0, 8.8, 3, 3, 17.6, 18.8, white, 4);
+    m.disc(0, 9.2, 2.6, 0.5, 18.8, 23, red, 5);
+    m.disc(0, 9.6, 1, 0.8, 22.6, 24.2, white, 6);
+    m.disc(0, 18, 5.6, 2.6, 9, 17.4, QColor(140, 96, 56), 2);
+    m.box(-3.2, 1.7, 14.6, 17.8, 14, 18.4, QColor(50, 150, 80), 3);
+    m.box(3, 1.6, 16, 19, 14.4, 18, QColor(60, 110, 220), 3);
+    trail(m, t, 12, 1.4, {0, 24, 3}, {0, 40, -3}, 8, {gold, white}, true, 1.1);
+    m.lift = 6;
+    m.shadowW = 10;
+    m.shadowL = 26;
+    m.rear = {5.6, 24.6, 5};
+    m.front = {7, 1, 6};
+    m.lampLayer = 3;
+}
+
+void christkind(Model &m, double t) // golden curls, white gown, beating wings, a halo
+{
+    const QColor gown(252, 248, 236), gold(255, 208, 90), skin(252, 214, 182);
+    // flying forward: the gown trails behind, the head is in front
+    m.hull({{-3.4, -6, 5}, {3.4, -6, 5}, {8.4, 22, 2}, {-8.4, 22, 2}, {-2.8, -6, 11}, {2.8, -6, 11}, {6.4, 21, 7}, {-6.4, 21, 7}}, gown, 1);
+    m.light(0, 7.4, 20.4, 22, 3, 5.6, gold, 1);
+    m.box(0, 3.4, 1, 2.4, 10, 11.4, gold, 2);
+    for (double sx : {-1.0, 1.0}) {
+        m.hull({{sx * 2.6, -5, 7}, {sx * 3.8, -5, 7}, {sx * 3.8, -3, 7}, {sx * 2.6, -3, 7}, {sx * 4.4, -15, 10}, {sx * 5.6, -15, 10}, {sx * 5.6, -13, 10}, {sx * 4.4, -13, 10}}, gown.darker(106), 1);
+        m.disc(sx * 5, -15.4, 1.2, 1, 9.4, 11.4, skin, 1);
+        const double up = 13 + 6 * std::sin(t * 5);
+        m.sheet({{sx * 1.6, -3, 11}, {sx * 11, -8, 11 + up * 0.8}, {sx * 21, -1, 9 + up}, {sx * 17, 7, 9 + up * 0.7}, {sx * 10, 9, 11 + up * 0.35}, {sx * 1.6, 6, 11}}, QColor(255, 255, 255, 235), 3);
+        m.sheet({{sx * 1.8, -1, 11.4}, {sx * 10, -4, 11.4 + up * 0.75}, {sx * 15, 1, 9.6 + up * 0.8}, {sx * 9, 5, 11.4 + up * 0.35}}, QColor(255, 238, 190, 220), 3);
+    }
+    m.disc(0, -10, 3.6, 4, 9, 13, skin, 4);
+    m.disc(0, -9.2, 4.8, 3.2, 12, 17, gold, 5);
+    for (double sx : {-1.0, 1.0}) m.disc(sx * 3.8, -7.6, 1.9, 1.6, 9, 13.6, gold.darker(108), 5);
+    for (int i = 0; i < 12; ++i) { // the halo
+        const double a = i * M_PI / 6;
+        Solid &s = m.disc(4.6 * std::cos(a), -9.4 + 4.6 * std::sin(a), 0.9, 0.9, 19.6, 20.6, QColor(255, 232, 120), 6);
+        s.glow = true;
+        s.spark = i % 4 != 0;
+    }
+    trail(m, t, 16, 1.6, {0, 22, 5}, {0, 42, 2}, 9, {gold, QColor(255, 255, 230)}, true, 1.2);
+    m.lift = 9;
+    m.shadowW = 11;
+    m.shadowL = 18;
+    m.rear = {5.8, 22.4, 3};
+    m.front = {7.6, -14, 9};
+    m.lampLayer = 6;
+}
+
+void rocket(Model &m, double t) // New Year's rocket on its stick, spraying sparks
+{
+    const QColor red(224, 40, 60), white(248, 248, 250), blue(40, 80, 200), gold(255, 205, 80);
+    m.box(0, 0.7, -10, 34, 3.6, 5, QColor(196, 156, 104));
+    for (int i = 0; i < 5; ++i) m.tube(0, 9, -16 + i * 6, -10 + i * 6, 5.4, 5.4, i % 2 ? white : red, 1, i == 4 ? QColor(80, 70, 70) : QColor());
+    m.tube(0, 9, -29, -16, 0.4, 6.4, blue, 1, blue.darker(130));
+    m.light(0, 1.2, -17, -16, 15, 16.4, gold, 2);
+    for (double sx : {-1.0, 1.0}) m.sheet({{sx * 5, 4, 9}, {sx * 11, 14, 8}, {sx * 11, 18, 8}, {sx * 5, 14, 9}}, blue, 1);
+    const double f = (0.8 + 0.2 * std::sin(t * 31)) * m.thrust;
+    m.tube(0, 9, 14, 14 + 13 * f, 3.6, 0.4, QColor(255, 150, 40, 225), 1).glow = true;
+    m.tube(0, 9, 14, 14 + 8 * f, 2.2, 0.3, QColor(255, 244, 170), 1).glow = true;
+    trail(m, t, 54, 0.8, {0, 18, 9}, {0, 24 + 24 * m.thrust, 0}, 15, {gold, QColor(255, 150, 50), white, QColor(255, 90, 110), QColor(120, 200, 255)}, true, 1.3);
+    m.lift = 8;
+    m.shadowW = 8;
+    m.shadowL = 24;
+    m.rear = {8, 18.4, 7};
+    m.front = {4.8, -18, 7};
+    m.lampLayer = 3;
+}
+
+void bunny(Model &m, double t) // hops along with a basket of coloured eggs
+{
+    const QColor fur(196, 152, 108), light(236, 206, 170), white(250, 248, 244), rose(246, 170, 170);
+    const double hop = std::fabs(std::sin(t * 5)), stretch = 5 * hop; // legs reach out in the air
+    for (double sx : {-1.0, 1.0}) {
+        m.box(sx * 5.4, 2.2, 5 + stretch, 15 + stretch, 0, 2.6, light); // hind feet
+        m.box(sx * 3.2, 1.6, -13 - stretch, -7 - stretch, 0, 3, light);
+        m.disc(sx * 5.6, 7, 3.6, 2.6, 1.6, 9, fur.darker(108));
+    }
+    m.tube(0, 7.4, -9, 4, 4.4, 7, fur);
+    m.tube(0, 7.4, 4, 13, 7, 4.4, fur, 0, fur);
+    m.disc(0, 14.4, 3, 2.4, 6, 10.4, white, 1);
+    m.disc(0, -13, 4.6, 5.2, 9.4, 13.4, fur.lighter(104), 1);
+    m.disc(0, -13, 5.2, 3, 13.4, 17.4, fur.lighter(104), 1);
+    m.disc(0, -18, 1, 0.8, 12, 13.4, rose, 1);
+    for (double sx : {-1.0, 1.0}) {
+        const double back = 3 + 6 * hop;
+        m.sheet({{sx * 1, -13, 16.4}, {sx * 4, -13, 16.4}, {sx * 5.6, -11 + back, 26}, {sx * 4, -10 + back, 30}, {sx * 1.8, -11 + back, 26}}, fur.lighter(112), 2);
+        m.sheet({{sx * 1.8, -12.6, 17}, {sx * 3.4, -12.6, 17}, {sx * 4.6, -10.6 + back, 25.6}, {sx * 3.9, -9.6 + back, 28}, {sx * 2.6, -10.6 + back, 25.6}}, rose, 2);
+    }
+    m.disc(0, 4, 5.4, 6.8, 13.4, 18, QColor(170, 116, 62), 2); // the basket
+    const QColor eggs[] = {QColor(255, 90, 120), QColor(80, 170, 255), QColor(255, 210, 70), QColor(110, 215, 120), QColor(190, 120, 250)};
+    for (int i = 0; i < 5; ++i) {
+        const double a = i * 2 * M_PI / 5 + 0.3;
+        m.disc(3.4 * std::cos(a), 4 + 3.4 * std::sin(a), 2, 1, 17.6, 21.6, eggs[i], 3).glow = true;
+    }
+    m.lift = 9 * hop;
+    for (int i = 0; i < 3; ++i) { // eggs left behind on the road
+        const double f = part(t / 2.4 + i / 3.0 + 0.1);
+        QColor c = eggs[(i * 2) % 5];
+        c.setAlpha(int(255 * (1 - f * f * f)));
+        m.disc((i - 1) * 7, 18 + 26 * f, 2, 1.2, -m.lift, 3.4 - m.lift, c, -1).glow = true;
+    }
+    m.hops = true;
+    m.shadowW = 9;
+    m.shadowL = 17;
+    m.rear = {7.4, 14, 4};
+    m.front = {6.6, -12, 5};
+    m.lampLayer = 1;
+}
+
+void carnival(Model &m, double t) // a colourful float throwing confetti
+{
+    const QColor violet(140, 70, 205), gold(255, 205, 60), green(60, 190, 100), red(235, 60, 80), blue(60, 150, 245), pink(255, 120, 190);
+    const QVector<QColor> all{red, gold, green, blue, pink, violet};
+    m.wheels(10.8, -14, 14);
+    m.loft(0, 11.5, -23, 23, 1.5, 11, -22, 23, 9, violet);
+    for (double sx : {-1.0, 1.0})
+        for (int i = 0; i < 6; ++i) {
+            const double y = -18 + i * 7.2;
+            m.sheet({{sx * 11.6, y, 9}, {sx * 11.6, y + 6.4, 9}, {sx * 11.7, y + 3.2, 3.6}}, all[i], 1); // bunting
+        }
+    m.loft(0, 9.4, -9, 17.5, 9, 7.8, -3.5, 13, 16, QColor(66, 84, 120), 1, gold);
+    for (int i = 0; i < 4; ++i) m.disc(0, 4.5, 6.4 - i * 1.5, 4.9 - i * 1.5, 16 + i * 4, 20 + i * 4, all[i], 2 + i); // the hat
+    m.disc(0, 4.5, 1.6, 1.2, 31.6, 34.6, pink, 6);
+    const int run = int(t * 5);
+    for (int i = 0; i < 6; ++i)
+        for (double sx : {-1.0, 1.0}) {
+            Solid &s = m.disc(sx * 9.8, -18 + i * 7.6, 1.2, 1, 9.2, 11, (i + run) % 2 ? all[(i + 1) % 6] : gold, 1);
+            s.glow = true;
+            s.spark = i % 2 == 0;
+        }
+    trail(m, t, 36, 2.0, {0, 8, 24}, {0, 44, 2}, 20, all, false, 1.5);
+    m.rearLights(8.6, 23, 4.6);
+    m.headLights(8.4, -22.6, 4.2);
+}
+
 const struct { int kind; const char *name; } kMenu[] = { // kind is what the settings keep: never renumber
     {0, "Mein Auto"}, {2, "Zeitmaschine"}, {3, "Nachtflitzer"}, {4, "Sprechendes Auto"}, {5, "Geisterkombi"}, {6, "Go-Kart"},
-    {7, "Raumfrachter"}, {8, "Sternenjäger"}, {9, "Forschungsschiff"}, {10, "Untertasse"}, {11, "Wüstengleiter"}, {1, "Pfeil"}};
+    {7, "Raumfrachter"}, {8, "Sternenjäger"}, {9, "Forschungsschiff"}, {10, "Untertasse"}, {11, "Wüstengleiter"},
+    {12, "Rentierschlitten"}, {13, "Christkind"}, {14, "Silvesterrakete"}, {15, "Osterhase"}, {16, "Faschingswagen"}, {1, "Pfeil"}};
 const int kCount = int(sizeof(kMenu) / sizeof(kMenu[0]));
 
 } // namespace
@@ -447,10 +630,15 @@ void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scal
     case 9: explorer(m, t); break;
     case 10: saucer(m, t); break;
     case 11: desertGlider(m, t); break;
+    case 12: sleigh(m, t); break;
+    case 13: christkind(m, t); break;
+    case 14: rocket(m, t); break;
+    case 15: bunny(m, t); break;
+    case 16: carnival(m, t); break;
     default: ownCar(m); break;
     }
     if (kind != 1) move(m, motion);
-    if (m.lift > 0) m.lift += 0.9 * std::sin(t * 2.1); // it hovers
+    if (m.lift > 0 && !m.hops) m.lift += 0.9 * std::sin(t * 2.1); // it hovers
 
     // The footprint goes through the perspective of the road, heights rise
     // straight up on the screen, scaled like the ground at that spot.
@@ -490,7 +678,7 @@ void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scal
     };
     p.setPen(Qt::NoPen);
     for (const Solid &s : m.solids) {
-        if (!s.glow || s.faces.first().c.value() < 140) continue; // a lamp that is off
+        if (!s.glow || s.spark || s.faces.first().c.value() < 140) continue; // a lamp that is off
         const QColor c = s.faces.first().c;
         double wide = 0; // a wide lamp lights more road
         for (const Face &f : s.faces)
@@ -518,7 +706,7 @@ void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scal
         if (s.glow && s.faces.first().c.value() >= 140) { // halo; whatever stands in front covers it
             p.setPen(Qt::NoPen);
             QPointF at = P(V3{mid.x, mid.y, mid.z + m.lift});
-            const double r = 6 * scale * k;
+            const double r = (s.spark ? 2.6 : 6) * scale * k;
             QRadialGradient g(at, r);
             g.setColorAt(0, alpha(s.faces.first().c, night ? 120 : 70));
             g.setColorAt(1, alpha(s.faces.first().c, 0));

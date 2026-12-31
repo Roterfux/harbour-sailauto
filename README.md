@@ -194,6 +194,17 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.99.0 – Festliche Fahrzeuge**
+
+- Rund um die Feste fährt auf der Karte von selbst ein passendes Fahrzeug:
+  - 1. Dezember bis 6. Jänner: **Rentierschlitten** mit Weihnachtsmann, die Rentiere galoppieren
+  - 24. bis 26. Dezember: das **Christkind** fliegt mit schlagenden Flügeln
+  - 31. Dezember und 1. Jänner: eine **Rakete**, die Funken sprüht
+  - Palmsonntag bis Ostermontag: der **Osterhase** hoppelt mit einem Korb voller Eier
+  - Fasching (Donnerstag bis Dienstag): ein **Faschingswagen**, aus dem Konfetti fliegt
+- Danach ist das eigene Fahrzeug wieder da. Wer während eines Festes selbst ein Fahrzeug wählt, behält es bis zum nächsten Fest.
+- Alle fünf stehen auch das ganze Jahr im Menü, jedes mit eigenem Klang.
+
 **0.98.0 – Schnellere Karte, mehr Feiertage**
 
 - **Karte schneller:** Bisher wurde in jedem Bild die ganze Route gezeichnet, auch der Teil weit außerhalb des Bildschirms, und jeder Buchstabe der Straßennamen neu geformt. Im Test mit 60 km Route und dichter Stadt sinkt die Zeit je Bild von 66 auf 7 ms.

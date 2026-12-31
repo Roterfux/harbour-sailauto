@@ -181,7 +181,7 @@ Page {
                 description: qsTr("Im Auto: das kleine Auto auf der Karte antippen")
                 menu: ContextMenu {
                     Repeater {
-                        model: 12
+                        model: 17 // Vehicles::count()
                         MenuItem { text: controller.vehicleName(index) }
                     }
                 }
