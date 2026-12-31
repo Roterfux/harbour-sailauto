@@ -7,6 +7,7 @@
 // Drawn with QPainter (projective transform), no OpenGL needed.
 #pragma once
 
+#include "festive.h"
 #include "vehicles.h"
 #include "../net/services.h"
 
@@ -56,7 +57,7 @@ public:
     void setRoute(const QVector<QPointF> &latlon);
     // Traffic on the route: lines (lat, lon) with colour; one point = warning sign
     struct Mark { QVector<QPointF> line; QColor color; };
-    void setTraffic(const QVector<Mark> &marks) { m_traffic = marks; }
+    void setTraffic(const QVector<Mark> &marks);
     // Look of the speed box: the same as the car screen's cards on the map
     void setCardStyle(const QColor &card, const QColor &text, const QColor &dim, int pad, int height, int lift)
     { m_card = card; m_cardText = text; m_cardDim = dim; m_cardPad = pad; m_cardH = height; m_cardLift = lift; }
@@ -94,6 +95,7 @@ public:
     enum Festive { Plain = 0, Snow = 1, Fireworks = 2 };
     static int festive(const QDate &day);
     void setFestive(bool on) { m_festiveOn = on; }
+    QString greeting() { return dayInfo().text; } // empty = an ordinary day
     void celebrate() { m_party.start(); } // arrived: fireworks around the car
     // The own vehicle answers to these
     void setBlink(int side) { m_motion.blink = side; }                        // -1 left, 1 right, 0 off
@@ -215,6 +217,8 @@ private:
     QVector<QPointF> m_route;
     QVector<QRectF> m_covered;
     QVector<Mark> m_traffic;
+    QVector<QVector<QPointF>> m_traffic20; // the same in world pixels
+    static QVector<QPolygonF> linesIn(const QVector<QPointF> &world20, int z, const QPointF &origin, const QRectF &area);
     // GPU drawing of the canvas (mipmaps + anisotropic filtering)
     bool drawCanvasGL(QPainter &p, const QTransform &m, const QRectF &clipDevice);
     class QOpenGLTexture *m_tex = nullptr;
@@ -281,7 +285,12 @@ private:
     bool m_festiveOn = true;
     QDate m_day; // for tests, else today
     QElapsedTimer m_party;
-    int decoration() const { return m_festiveOn ? festive(m_day.isValid() ? m_day : QDate::currentDate()) : 0; }
+    QDate today() const;
+    int decoration() const { return m_festiveOn ? festive(today()) : 0; }
+    FestiveDay m_dayInfo;
+    QDate m_dayInfoFor;
+    const FestiveDay &dayInfo(); // nothing when switched off
+    void drawDay(QPainter &p, double w, double h);
     void drawSnow(QPainter &p, double w, double h);
     void drawFireworks(QPainter &p, const QPointF &over, double size, double t);
     void findHouse(Landmark &pl);

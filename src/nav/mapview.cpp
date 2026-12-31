@@ -260,12 +260,13 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     // The route on the screen near the car: buildings in front of it become
     // see-through, and the line is drawn once more on top (faint, "x-ray")
     QVector<QPointF> routePts;
-    QPolygonF routeCanvas;
+    QVector<QPolygonF> routeLines;
     if (m_route.size() > 1) {
         const double reach = radius14 * toCz * 1.3; // canvas px
-        for (const QPointF &ll : m_route) routeCanvas << worldPixel(ll.x(), ll.y(), cz) - origin;
-        for (int i = 0; i + 1 < routeCanvas.size(); ++i) {
-            const QPointF a = routeCanvas[i], b = routeCanvas[i + 1];
+        routeLines = linesIn(m_route20, cz, origin, QRectF(carCanvas - QPointF(reach, reach), carCanvas + QPointF(reach, reach)));
+        for (const QPolygonF &line : routeLines)
+        for (int i = 0; i + 1 < line.size(); ++i) {
+            const QPointF a = line[i], b = line[i + 1];
             if (QLineF(a, carCanvas).length() > reach && QLineF(b, carCanvas).length() > reach) continue;
             const int n = qBound(1, int(QLineF(a, b).length() / 6.0), 400);
             for (int k = 0; k <= n; ++k) routePts << M.map(a + (b - a) * (double(k) / n));
@@ -333,10 +334,10 @@ void MapView::drawBuildings3d(QPainter &p, const QTransform &M, const QPointF &o
     p.setOpacity(1.0);
     static const bool dbgSee = !qgetenv("SAILAUTO_MAPTIME").isEmpty();
     if (dbgSee && seeCount) qInfo("3d: %d see-through over the route", seeCount);
-    if (anyCovering && routeCanvas.size() > 1) { // the route through the buildings, faint
+    if (anyCovering) { // the route through the buildings, faint
         p.setTransform(M);
         p.setPen(QPen(QColor(30, 120, 230, 120), 10, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPolyline(routeCanvas);
+        for (const QPolygonF &line : routeLines) p.drawPolyline(line);
     }
     p.restore();
     if (dbg3d) qInfo("3d: %d drawn in %lld ms", items.size(), took.elapsed());
@@ -392,6 +393,43 @@ void MapView::setRoute(const QVector<QPointF> &latlon)
     m_route20.clear();
     for (const QPointF &ll : latlon) m_route20 << worldPixel(ll.x(), ll.y(), 20);
     m_drSeg = 0;
+}
+
+void MapView::setTraffic(const QVector<Mark> &marks)
+{
+    m_traffic = marks;
+    m_traffic20.clear();
+    for (const Mark &m : marks) {
+        QVector<QPointF> line;
+        for (const QPointF &ll : m.line) line << worldPixel(ll.x(), ll.y(), 20);
+        m_traffic20 << line;
+    }
+}
+
+// The parts of a line (world pixels at zoom 20) that run through an area of
+// the canvas. A whole route has thousands of points, on the screen are a few:
+// drawing all of it took most of the time of a picture.
+QVector<QPolygonF> MapView::linesIn(const QVector<QPointF> &world20, int z, const QPointF &origin, const QRectF &area)
+{
+    QVector<QPolygonF> out;
+    const double f = 1 / std::pow(2.0, 20 - z);
+    bool open = false;
+    QPointF a;
+    for (int i = 0; i < world20.size(); ++i) {
+        const QPointF b = world20[i] * f - origin;
+        if (i > 0) {
+            const bool seen = qMax(a.x(), b.x()) >= area.left() && qMin(a.x(), b.x()) <= area.right()
+                              && qMax(a.y(), b.y()) >= area.top() && qMin(a.y(), b.y()) <= area.bottom();
+            if (seen && !open) out.append(QPolygonF() << a);
+            if (seen) {
+                if ((b - out.last().last()).manhattanLength() < 1.5 && i + 1 < world20.size()) continue; // too close to see; a stays
+                out.last() << b;
+            }
+            open = seen;
+        }
+        a = b;
+    }
+    return out;
 }
 
 double MapView::speedNow() const
@@ -1091,16 +1129,11 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     // p: the layer image (software) or straight the screen (OpenGL, already
     // moved to the map area); every absolute transform is put on top of base.
     const QTransform base = p.transform();
-    const QColor sky = m_night ? QColor(14, 18, 28) : QColor(150, 185, 215);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     p.setRenderHint(QPainter::Antialiasing);
     const double w = size.width(), h = size.height();
     m_viewW = w;
-    const double horizon = h * 0.03;
-    QLinearGradient g(0, 0, 0, horizon);
-    g.setColorAt(0, sky.darker(130));
-    g.setColorAt(1, sky);
-    p.fillRect(QRectF(0, 0, w, horizon + 1), g);
+    const double horizon = 0; // the map goes up to the edge
     p.fillRect(QRectF(0, horizon, w, h - horizon), vectorMode() ? m_vm.background() : m_night ? QColor(30, 34, 44) : QColor(225, 222, 214));
 
     if (!m_haveFix) {
@@ -1135,8 +1168,25 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     static const bool dbgTurn = !qgetenv("SAILAUTO_TURNLOG").isEmpty();
     if (dbgTurn) qInfo("turn %.3f shown %.2f target %.2f", dt, m_shownBearing, heading);
 
-    const int ctx = int(car.x() / kTile), cty = int(car.y() / kTile);
-    if (m_canvasDirty || z != m_canvasZ || ctx - kGrid / 2 != m_canvasX || cty - kGrid / 2 != m_canvasY)
+    // The ground the tilted view shows (car-centred, heading up, pixels), for a
+    // canvas enlarged by zs. Tilt by speed (m_tiltF): slow = gentle (far edge a
+    // bit narrower than the near one), fast = strong (more road ahead).
+    const double tf = m_tiltF, far = 0.85 - 0.23 * tf;
+    struct Ground { double ahead, behind, half; };
+    auto groundFor = [tf](double zs) { return Ground{(740 + 90 * tf) / zs, 90 / zs, (510 - 40 * tf) / zs}; }; // small "behind": car low
+    // The canvas lies around the middle of that ground, not around the car: so
+    // it reaches the top. A new one only when the old one is about to end.
+    const Ground want = groundFor(qBound(0.8, std::pow(2.0, m_zoomF - z), 2.5));
+    QTransform turn;
+    turn.rotate(m_shownBearing);
+    const QPointF middle = car + turn.map(QPointF(0, (want.behind - want.ahead) / 2));
+    const int ctx = int(middle.x() / kTile), cty = int(middle.y() / kTile);
+    const QRectF have = QRectF(m_canvasX * kTile, m_canvasY * kTile, kGrid * kTile, kGrid * kTile).adjusted(80, 80, -80, -80);
+    bool reaches = true;
+    const double side = want.half * 0.5 / far; // what is wider is outside the screen
+    for (const QPointF &q : {QPointF(-side, -want.ahead), QPointF(side, -want.ahead), QPointF(side, want.behind), QPointF(-side, want.behind)})
+        reaches = reaches && have.contains(car + turn.map(q));
+    if (m_canvasDirty || z != m_canvasZ || (!reaches && (ctx - kGrid / 2 != m_canvasX || cty - kGrid / 2 != m_canvasY)))
         rebuildCanvas(z, ctx, cty);
     else if (!m_missing.isEmpty() && m_missingClock.isValid() && m_missingClock.elapsed() > 5000) {
         // Tiles that did not come (no network, timeout): ask again, the canvas
@@ -1155,12 +1205,8 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     const double zs = qBound(0.8, std::pow(2.0, m_zoomF - cz), 2.5);
 
     // Ground (car-centred, heading up, pixels) -> screen trapezoid (tilted view)
-    // Tilt by speed (m_tiltF): slow = gentle (far edge a bit narrower than the
-    // near one), fast = strong (far edge clearly narrower, more road ahead;
-    // the 7x7 tile canvas still reaches the far corners).
-    const double tf = m_tiltF;
-    const double ahead = (740 + 90 * tf) / zs, behind = 90 / zs, half = (510 - 40 * tf) / zs; // small "behind": car low
-    const double far = 0.85 - 0.23 * tf;
+    const Ground gr = groundFor(zs);
+    const double ahead = gr.ahead, behind = gr.behind, half = gr.half;
     const QPolygonF ground({QPointF(-half, -ahead), QPointF(half, -ahead), QPointF(half, behind), QPointF(-half, behind)});
     const QPolygonF screen({QPointF(w * 0.5 - w * far, horizon), QPointF(w * 0.5 + w * far, horizon),
                             QPointF(w * 0.5 + w * 1.25, h * 1.02), QPointF(w * 0.5 - w * 1.25, h * 1.02)});
@@ -1180,27 +1226,24 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     if (m_online && m_night && !vectorMode()) // OSM tiles have no night style: darken gently
         p.fillRect(QRectF(0, 0, m_canvas.width(), m_canvas.height()), QColor(0, 0, 20, 70));
     // Route line in canvas coordinates (same transform as the tiles)
-    if (m_route.size() > 1) {
-        QPolygonF line;
-        const QPointF origin(m_canvasX * kTile, m_canvasY * kTile);
-        for (const QPointF &ll : m_route) line << worldPixel(ll.x(), ll.y(), cz) - origin;
-        p.setPen(QPen(QColor(255, 255, 255, 200), 16, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPolyline(line);
-        p.setPen(QPen(QColor(30, 120, 230), 10, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPolyline(line);
+    const QPointF origin(m_canvasX * kTile, m_canvasY * kTile);
+    const QRectF seen = (t * rot * proj).inverted().mapRect(QRectF(0, 0, w, h)).adjusted(-30, -30, 30, 30); // canvas pixels on the screen
+    const QVector<QPolygonF> route = linesIn(m_route20, cz, origin, seen);
+    for (const QPen &pen : {QPen(QColor(255, 255, 255, 200), 16, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin),
+                            QPen(QColor(30, 120, 230), 10, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)}) {
+        p.setPen(pen);
+        for (const QPolygonF &line : route) p.drawPolyline(line);
     }
     // Traffic on the route: jam stretches in red/orange, single spots as a dot
-    for (const Mark &m : m_traffic) {
-        const QPointF origin(m_canvasX * kTile, m_canvasY * kTile);
-        QPolygonF line;
-        for (const QPointF &ll : m.line) line << worldPixel(ll.x(), ll.y(), cz) - origin;
-        if (line.size() > 1) {
-            p.setPen(QPen(m.color, 9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p.drawPolyline(line);
-        } else if (line.size() == 1) {
+    for (int i = 0; i < m_traffic.size(); ++i) {
+        const QVector<QPointF> &at = m_traffic20[i];
+        if (at.size() > 1) {
+            p.setPen(QPen(m_traffic[i].color, 9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            for (const QPolygonF &line : linesIn(at, cz, origin, seen)) p.drawPolyline(line);
+        } else if (at.size() == 1) {
             p.setPen(QPen(Qt::white, 3));
-            p.setBrush(m.color);
-            p.drawEllipse(line.first(), 11, 11);
+            p.setBrush(m_traffic[i].color);
+            p.drawEllipse(at.first() / std::pow(2.0, 20 - cz) - origin, 11, 11);
         }
     }
     p.restore();
@@ -1212,17 +1255,11 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     if (m_buildings3d && vectorMode() && cz >= 16 && m_3dShown)
         drawBuildings3d(p, t * rot * proj * base, QPointF(m_canvasX * kTile, m_canvasY * kTile), cz,
                         car, base.mapRect(QRectF(0, horizon, w, h - horizon)));
-    // Haze towards the horizon
-    QLinearGradient haze(0, horizon, 0, horizon + h * 0.06);
-    QColor hz = sky;
-    hz.setAlpha(110);
-    haze.setColorAt(0, hz);
-    hz.setAlpha(0);
-    haze.setColorAt(1, hz);
-    p.fillRect(QRectF(0, horizon, w, h * 0.06), haze);
     // Car marker at its ground position
     const QPointF c = proj.map(QPointF(0, 0));
     const double s = h / 14;
+    if (decoration() & Snow) drawSnow(p, w, h); // below the names
+    drawDay(p, w, h);
     // Names upright on top (readable, unlike names baked into tilted tiles)
     if (vectorMode())
         m_vm.drawLabels(p, t * rot * proj, QRectF(0, 0, w, h), horizon,
@@ -1235,7 +1272,6 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     drawCams(p, t * rot * proj, cz, h, horizon);
     drawPlaces(p, t * rot * proj, cz, h, horizon);
     drawDestination(p, t * rot * proj, cz, h, horizon);
-    if (decoration() & Snow) drawSnow(p, w, h);
     drawMapStatus(p, w, h);
     drawSpeed(p, w, h);
     m_carArea = QRectF(c.x() - s * 1.7, c.y() - s * 1.7, s * 3.4, s * 3.0);

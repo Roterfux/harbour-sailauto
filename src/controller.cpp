@@ -1796,6 +1796,14 @@ void Controller::onVideoStart(const aap::VideoConfig &cfg)
     m_statBytes = 0;
     m_frameTimer.start(1000 / qMax(1, cfg.fps));
     updatePlaces();
+    QTimer::singleShot(30000, m_session, [this]() { // once a day, after the first notes
+        const QString text = m_map.greeting(), day = QDate::currentDate().toString(Qt::ISODate);
+        QSettings st;
+        if (text.isEmpty() || st.value(QStringLiteral("map/greeted")).toString() == day) return;
+        st.setValue(QStringLiteral("map/greeted"), day);
+        appendLog(QStringLiteral("Feiertag: ") + text);
+        m_screen.showNotification(QStringLiteral("SailAuto"), text, QString(), QStringLiteral("star"));
+    });
     appendLog(QStringLiteral("Video läuft (%1)").arg(m_encoder.encoderName()));
     startRouter();
     m_mpris.start();
@@ -1870,7 +1878,15 @@ void Controller::tick()
     const bool fullRate = !m_powerSave || qEnvironmentVariableIsSet("SAILAUTO_FULLFPS");
     const bool touched = m_lastTouch.isValid() && m_lastTouch.elapsed() < 1500;
     if (!fullRate && m_staticTicks >= 30 && !touched && (++m_skipTicks % 6) != 0) return;
+    QElapsedTimer drawing;
+    drawing.start();
     const QImage &img = m_screen.render();
+    if (m_screen.currentPage() == CarScreen::Navigation) {
+        const double ms = drawing.nsecsElapsed() / 1e6;
+        ++m_mapPictures;
+        m_mapMs += ms;
+        m_mapMaxMs = qMax(m_mapMaxMs, ms);
+    }
     const bool same = !fullRate && img.size() == m_lastFrame.size() && img.format() == m_lastFrame.format()
                       && std::memcmp(img.constBits(), m_lastFrame.constBits(), size_t(img.byteCount())) == 0;
     if (same) {
@@ -1951,6 +1967,11 @@ void Controller::onSessionClosed(const QString &reason)
     m_gear = -1;
     m_screen.setParked(false);
     appendLog(QStringLiteral("Sitzung beendet: ") + reason);
+    if (m_mapPictures > 0)
+        appendLog(QStringLiteral("Karte: %1 Bilder, im Mittel %2 ms, längstes %3 ms").arg(m_mapPictures)
+                      .arg(m_mapMs / m_mapPictures, 0, 'f', 1).arg(m_mapMaxMs, 0, 'f', 0));
+    m_mapPictures = 0;
+    m_mapMs = m_mapMaxMs = 0;
     if (m_session->receivedBytes() > 0) {
         ++m_endings[reason + (moving ? QStringLiteral(" während der Fahrt") : QString())];
         m_lostClock.start();

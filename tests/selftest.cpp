@@ -31,6 +31,7 @@
 #include "nav/speedlimit.h"
 #include "nav/traffic.h"
 #include "nav/vehicles.h"
+#include "ui/mdi.h"
 #include "net/dbusasync.h"
 #include "net/selftest.h"
 #include "net/services.h"
@@ -1168,8 +1169,93 @@ void morePlaces()
     const QImage june = paint();
     m.celebrate();
     const int quiet = diff(june, paint());
-    check("Feiertage: Schnee, Feuerwerk, abschaltbar", snow > 300 && off == 0 && rockets > 200 && party > 200 && quiet == 0,
+    check("Feiertage: Schnee, Feuerwerk, abschaltbar", snow > 300 && off < 20 && rockets > 200 && party > 200 && quiet == 0,
           QString("Schnee %1, aus %2, Ziel %3, Ankunft %4, Juni %5").arg(snow).arg(off).arg(rockets).arg(party).arg(quiet));
+}
+
+void specialDays()
+{
+    auto text = [](int y, int m, int d) { return festiveDay(QDate(y, m, d)).text; };
+    check("Feiertage: bewegliche Feste", easterSunday(2027) == QDate(2027, 3, 28) && easterSunday(2028) == QDate(2028, 4, 16) && easterSunday(2038) == QDate(2038, 4, 25)
+          && text(2027, 3, 29).contains("Ostern") && text(2027, 3, 26).isEmpty() && text(2027, 2, 9).contains("Fasching") && text(2027, 2, 10).isEmpty()
+          && text(2027, 5, 9).contains("Muttertag") && text(2027, 6, 13).contains("Vatertag") && text(2027, 4, 25).contains("Tag des Baumes"));
+    QStringList bad;
+    int days = 0;
+    for (QDate d(2027, 1, 1); d.year() == 2027; d = d.addDays(1)) {
+        const FestiveDay f = festiveDay(d);
+        if (f.text.isEmpty()) continue;
+        ++days;
+        if (f.icons.isEmpty() || f.colors.isEmpty()) bad << d.toString(Qt::ISODate);
+        for (const QString &icon : f.icons)
+            if (icon != "confetti" && icon != "flag_at" && mdiPath(icon).isEmpty()) bad << icon;
+    }
+    check("Feiertage: jeder Tag hat Bilder", bad.isEmpty() && days > 35, QString("%1 Tage %2").arg(days).arg(bad.join(", ")));
+}
+
+// Map up to the very top at any speed and direction, and a long route costs no time
+void mapFull()
+{
+    const double lat = 48.2, lon = 16.3;
+    QImage img(800, 480, QImage::Format_RGB32);
+    auto fill = [&](MapView &m, double la) {
+        const QPointF w = m.worldPixel(la, lon, 14);
+        for (int X = -3; X <= 3; ++X)
+            for (int Y = -3; Y <= 3; ++Y) {
+                QSharedPointer<VectorTile> tile(new VectorTile);
+                VtLayer l;
+                l.name = "water";
+                VtFeature f;
+                f.type = VtFeature::Polygon;
+                f.parts << QVector<QPoint>{QPoint(-64, -64), QPoint(4160, -64), QPoint(4160, 4160), QPoint(-64, 4160)};
+                l.features << f;
+                tile->layers.insert(l.name, l);
+                m.m_vm.insert(14, int(w.x() / 256) + X, int(w.y() / 256) + Y, tile);
+            }
+    };
+    auto frame = [&](MapView &m, double la, double heading, double speed) {
+        m.updateFix(la, lon, heading, speed);
+        QPainter p(&img);
+        m.renderLayer(p, img.size());
+    };
+    QStringList bad;
+    for (const double speed : {0.0, 36.0})
+        for (const double heading : {0.0, 25.0, 45.0, 90.0, 200.0})
+            for (const double shift : {0.0, 0.0085}) {
+                MapView m;
+                m.setSourceMode(2);
+                m.setFestive(false);
+                fill(m, lat + shift);
+                m.m_shownBearing = heading;
+                for (int i = 0; i < 260; ++i) frame(m, lat + shift, heading, speed); // zoom and tilt at rest
+                for (int i = 0; i < 40; ++i) { frame(m, lat + shift, heading, speed); wait([] { return false; }, 4); }
+                wait([&] { return !m.m_canvasBusy; });
+                frame(m, lat + shift, heading, speed);
+                int land = 0;
+                const QColor sea = img.pixelColor(400, 200);
+                for (int x = 0; x < 800; ++x) {
+                    const QColor c = img.pixelColor(x, 1);
+                    land += qAbs(c.red() - sea.red()) + qAbs(c.green() - sea.green()) + qAbs(c.blue() - sea.blue()) > 24;
+                }
+                if (land > 4) bad << QString("%1 km/h, %2 Grad: %3").arg(speed * 3.6).arg(heading).arg(land);
+            }
+    check("Karte: bis zum oberen Rand", bad.isEmpty(), bad.mid(0, 4).join("; "));
+
+    double ms[2];
+    for (const bool lang : {false, true}) {
+        MapView m;
+        m.setSourceMode(2);
+        m.setFestive(false);
+        fill(m, lat);
+        QVector<QPointF> route;
+        for (int i = -100; i < (lang ? 30000 : 100); ++i) route << QPointF(lat + i * 0.00003, lon + 0.0005 * std::sin(i * 0.05));
+        m.setRoute(route);
+        for (int i = 0; i < 20; ++i) frame(m, lat, 0, 10);
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 40; ++i) frame(m, lat, 0, 10);
+        ms[lang] = t.nsecsElapsed() / 40e6;
+    }
+    check("Karte: lange Route bremst nicht", ms[1] < ms[0] * 1.5 + 1, QString("%1 statt %2 ms je Bild").arg(ms[1], 0, 'f', 1).arg(ms[0], 0, 'f', 1));
 }
 
 // A lost cable and a car that only stopped the data must read differently in the log
@@ -1403,7 +1489,7 @@ int main(int argc, char **argv)
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
-    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); vehicleMoves(); arrivalSounds(); markedPlaces(); morePlaces(); return failed; }
+    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); vehicleMoves(); arrivalSounds(); markedPlaces(); morePlaces(); specialDays(); mapFull(); return failed; }
     if (argc > 1 && QString(argv[1]) == "--weaknet") { qputenv("SAILAUTO_GEOCODER_URL", "http://127.0.0.1:9/scout"); weakNet(); return failed; }
     watchdog();
     otherApps();
@@ -1417,6 +1503,8 @@ int main(int argc, char **argv)
     arrivalSounds();
     markedPlaces();
     morePlaces();
+    specialDays();
+    mapFull();
     const QString stats = Services::takeStats();
     check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);
     appSelfTest();

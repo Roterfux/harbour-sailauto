@@ -194,6 +194,13 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.98.0 – Schnellere Karte, mehr Feiertage**
+
+- **Karte schneller:** Bisher wurde in jedem Bild die ganze Route gezeichnet, auch der Teil weit außerhalb des Bildschirms, und jeder Buchstabe der Straßennamen neu geformt. Im Test mit 60 km Route und dichter Stadt sinkt die Zeit je Bild von 66 auf 7 ms.
+- **Karte bis zum oberen Rand:** Der Himmelstreifen und der Dunst sind weg. Das Kartenbild liegt jetzt vor dem Auto statt rund um es und wird seltener neu gebaut.
+- **Feiertage:** Fasching mit Konfetti, Ostern mit Eiern und Hasen, Valentinstag, Muttertag, Vatertag, Nationalfeiertag, Halloween, Weihnachten und viele „Tag des …“ (Baumes, Hundes, Kaffees, der Musik, der Raumfahrt …). Passende Symbole ziehen über die Karte, einmal am Tag kommt ein Gruß. An den großen Festen leuchten die markierten Häuser in passenden Farben. Schalter wie bisher: „Feiertags-Look“.
+- Im Protokoll steht am Ende jeder Verbindung, wie lange die Karte zum Zeichnen braucht.
+
 **0.97.0 – Arbeit, Favoriten und Feiertage auf der Karte**
 
 - **Arbeit** ist auf der Karte blau markiert (Koffer), **Favoriten** violett (Stern). Zuhause bleibt golden, das Ziel rosa. Jede Adresse wird einmal gesucht und dann gemerkt.

@@ -116,6 +116,36 @@ void drawHaloPath(QPainter &p, const QPainterPath &path, const QColor &text, con
     p.setBrush(text);
     p.drawPath(path);
 }
+
+// Letters of the street names as small pictures in double size, outline and
+// letter apart: filling their shapes anew took most of the time of a picture.
+// Only used by the drawing thread.
+struct Letter { QImage fill, halo; QRectF at; double w; }; // at: around the middle of the letter
+const Letter &letter(const QString &ch, const QFont &font, const QFontMetricsF &fm, double haloW, const QColor &text, const QColor &halo)
+{
+    static QHash<QPair<QString, int>, Letter> cache;
+    const QPair<QString, int> key(ch, font.pixelSize() * 2 + (text.lightness() > 128 ? 1 : 0));
+    auto it = cache.constFind(key);
+    if (it != cache.constEnd()) return *it;
+    if (cache.size() > 2000) cache.clear();
+    Letter l;
+    l.w = fm.width(ch);
+    QPainterPath path;
+    path.addText(-l.w / 2, fm.ascent() / 2 - fm.descent() / 2, font, ch);
+    const double edge = haloW / 2 + 1.5; // a clear pixel all around: smooth when turned
+    l.at = QRectF(path.boundingRect().adjusted(-edge, -edge, edge, edge).toAlignedRect());
+    for (QImage *img : {&l.halo, &l.fill}) {
+        *img = QImage((l.at.size() * 2).toSize(), QImage::Format_ARGB32_Premultiplied);
+        img->fill(Qt::transparent);
+        QPainter p(img);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(2, 2);
+        p.translate(-l.at.topLeft());
+        if (img == &l.halo) p.strokePath(path, QPen(halo, haloW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        else p.fillPath(path, text);
+    }
+    return *cache.insert(key, l);
+}
 } // namespace
 
 QColor VectorMap::backgroundFor(bool night) { return night ? QColor(0x1b, 0x1f, 0x2a) : QColor(0xf1, 0xee, 0xe8); }
@@ -596,20 +626,21 @@ void VectorMap::drawLabels(QPainter &p, const QTransform &toScreen, const QRectF
                 // Read left to right: reverse when the street runs right to left
                 const bool reverse = qAbs(std::remainder(chord, 360.0)) > 90;
                 // Glyph positions and collision boxes
-                struct G { QPointF pos; double ang; QString ch; double w; };
+                struct G { QPointF pos; double ang; QString ch; };
                 QVector<G> glyphs;
+                const double haloW = qMax(3.0, font.pixelSize() / 4.5);
                 double sPos = 0;
                 bool ok = true;
                 QVector<QRectF> boxes;
                 for (int k = 0; k < ll.name.size(); ++k) {
                     const QString ch = ll.name.mid(k, 1);
-                    const double gw = fm.width(ch);
+                    const double gw = letter(ch, font, fm, haloW, text, halo).w;
                     const double sCenter = reverse ? s0 + tw - (sPos + gw / 2) : s0 + sPos + gw / 2;
                     QPointF gp;
                     double ga;
                     if (!along(run, cum, sCenter, &gp, &ga)) { ok = false; break; }
                     if (reverse) ga += 180;
-                    glyphs.append({gp, ga, ch, gw});
+                    glyphs.append({gp, ga, ch});
                     const double bs = qMax(gw, fm.height() * 0.8);
                     boxes << QRectF(gp.x() - bs / 2, gp.y() - bs / 2, bs, bs);
                     sPos += gw;
@@ -621,24 +652,18 @@ void VectorMap::drawLabels(QPainter &p, const QTransform &toScreen, const QRectF
                 if (clash || nearSame(ll.name, (a + b) / 2, 420)) continue;
                 taken += boxes;
                 placed[ll.name].append((a + b) / 2);
-                const double haloW = qMax(3.0, font.pixelSize() / 4.5);
-                for (int pass = 0; pass < 2; ++pass)
+                const QTransform before = p.transform();
+                p.setRenderHint(QPainter::SmoothPixmapTransform);
+                for (const bool outline : {true, false})
                     for (const G &g : glyphs) {
-                        QPainterPath gpth;
-                        gpth.addText(-g.w / 2, fm.ascent() / 2 - fm.descent() / 2, font, g.ch);
-                        p.save();
-                        p.translate(g.pos);
-                        p.rotate(g.ang);
-                        if (pass == 0) {
-                            p.setPen(QPen(halo, haloW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                            p.setBrush(Qt::NoBrush);
-                        } else {
-                            p.setPen(Qt::NoPen);
-                            p.setBrush(text);
-                        }
-                        p.drawPath(gpth);
-                        p.restore();
+                        const Letter &l = letter(g.ch, font, fm, haloW, text, halo);
+                        QTransform at;
+                        at.translate(g.pos.x(), g.pos.y());
+                        at.rotate(g.ang);
+                        p.setTransform(at * before);
+                        p.drawImage(l.at, outline ? l.halo : l.fill);
                     }
+                p.setTransform(before);
                 ++nRoads;
                 done = true;
                 break;

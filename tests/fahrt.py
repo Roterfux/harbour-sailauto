@@ -56,7 +56,7 @@ class Drive:
             self.port = s.getsockname()[1]
         self.env = dict(os.environ, HOME=self.home, XDG_RUNTIME_DIR=os.path.join(self.home, "xdg"),
                         SAILAUTO_CERT_DIR=os.path.join(self.home, "cert"), QT_QPA_PLATFORM="offscreen",
-                        SAILAUTO_PORT=str(self.port), SAILAUTO_BLE_BUS="session",
+                        SAILAUTO_PORT=str(self.port), SAILAUTO_BLE_BUS="session", SAILAUTO_DAY="2027-06-15",
                         ASAN_OPTIONS="detect_leaks=0:halt_on_error=1", UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=0")
         for k in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "SAILAUTO_USB_DEVICE"):
             self.env.pop(k, None)
@@ -258,16 +258,22 @@ def seiten(d):
 
 
 def ankunft(d):
-    """Home chosen in the car, driven there: the vehicle's sound comes over the car, once."""
+    """Home chosen in the car, driven there: the vehicle's sound comes over the car, once. On Easter Sunday."""
+    d.env["SAILAUTO_DAY"] = "2027-03-28"
     d.net("gut"), d.settings(**{"nav/home": "Geheimgasse 7", "nav/work": "Verstecktweg 3", "map/marker": 8, "limit/beep": 0}), d.launch()
     # the notes about weather and petrol lie over the buttons for the first seconds
     p = d.car(1, 52, [(605, 165, 24.0), (300, 110, 27.5)],
               ("--straight", "--origin", "48.1860,16.33152", "--audio-out", d.path("ton")))
     p.wait()
     d.judge(1, p)
-    log = d.applog()
+    for _ in range(50): # the app notices the end a moment later
+        log = d.applog()
+        if "Bilder, im Mittel" in log: break
+        time.sleep(0.1)
     d.check(log.count("Ziel erreicht") == 1 and log.count("Ankunft: Klang") == 1, "angekommen, Klang gespielt")
     d.check(log.count("Karte: Zuhause wird markiert") == 1 and log.count("Karte: Arbeit wird markiert") == 1, "Zuhause und Arbeit auf der Karte")
+    d.check(log.count("Feiertag: Frohe Ostern!") == 1, "Gruß zum Feiertag")
+    d.check(re.search(r"Karte: \d+ Bilder, im Mittel", log) is not None, "Zeichenzeit der Karte im Protokoll")
     d.check("Geheimgasse" not in log and "Verstecktweg" not in log, "keine Adressen im Protokoll")
     d.check("abseits der Route" not in log, "nach der Ankunft keine neue Route")
     with open(d.path("auto1.log")) as f:

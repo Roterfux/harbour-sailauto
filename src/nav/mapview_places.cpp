@@ -86,6 +86,60 @@ int MapView::festive(const QDate &d)
            | ((december && d.day() == 31) || (january && d.day() == 1) ? int(Fireworks) : 0);
 }
 
+QDate MapView::today() const
+{
+    static const QDate forced = QDate::fromString(QString::fromLatin1(qgetenv("SAILAUTO_DAY")), Qt::ISODate); // for tests
+    return m_day.isValid() ? m_day : forced.isValid() ? forced : QDate::currentDate();
+}
+
+const FestiveDay &MapView::dayInfo()
+{
+    static const FestiveDay none;
+    if (!m_festiveOn) return none;
+    if (m_dayInfoFor != today()) {
+        m_dayInfoFor = today();
+        m_dayInfo = festiveDay(m_dayInfoFor);
+    }
+    return m_dayInfo;
+}
+
+// The symbols of a special day sail over the map, few and see-through
+void MapView::drawDay(QPainter &p, double w, double h)
+{
+    const FestiveDay &day = dayInfo();
+    if (day.icons.isEmpty()) return;
+    const bool confetti = day.icons.contains(QStringLiteral("confetti"));
+    const double t = animSeconds();
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    for (int i = 0; i < (confetti ? 44 : 14); ++i) {
+        const double a = std::fmod(i * 0.618034 + 0.07, 1.0), b = std::fmod(i * 0.414214 + 0.31, 1.0);
+        const QString icon = day.icons[i % day.icons.size()];
+        const QColor c = day.colors[i % day.colors.size()];
+        const double s = h / 27 * (1 + 0.35 * (i % 3)); // three sizes: the drawn icons are kept
+        const bool rises = icon == QLatin1String("heart") || icon == QLatin1String("rocket");
+        double y = std::fmod(b + t * 0.035 * (1 + 0.3 * (i % 3)), 1.0);
+        if (rises) y = 1 - y;
+        p.save();
+        p.translate(a * w + std::sin(t * 0.6 + i * 2) * h / 30, y * (h + 2 * s) - s);
+        p.rotate(icon == QLatin1String("rocket") ? 0 : 18 * std::sin(t * 0.7 + i));
+        p.setOpacity(m_night ? 0.5 : 0.6);
+        if (icon == QLatin1String("confetti")) {
+            p.rotate(t * 60 + i * 47);
+            p.fillRect(QRectF(-s / 5, -s / 9, s / 2.5, s / 4.5), c);
+        } else if (icon == QLatin1String("flag_at")) {
+            const QRectF r(-s * 0.75, -s / 2, s * 1.5, s);
+            p.fillRect(r, QColor(237, 41, 57));
+            p.fillRect(QRectF(r.left(), -s / 6, r.width(), s / 3), Qt::white);
+        } else {
+            drawMdiIcon(p, QRectF(-s / 2, -s / 2, s, s), icon, c);
+        }
+        p.restore();
+    }
+    p.restore();
+}
+
 // Flakes drift down over the map, few and see-through: the road stays readable
 void MapView::drawSnow(QPainter &p, double w, double h)
 {
@@ -239,8 +293,8 @@ void MapView::drawPlace(QPainter &p, const QTransform &M, int z, double h, doubl
             p.setBrush(roof);
             p.drawPolygon(eaves);
         }
-        if (deco & Snow) { // fairy lights along the eaves
-            static const QColor bulbs[] = {QColor(255, 60, 60), QColor(255, 210, 60), QColor(70, 220, 100), QColor(80, 160, 255)};
+        if ((deco & Snow) || dayInfo().feast) { // fairy lights along the eaves
+            const QVector<QColor> bulbs = dayInfo().feast ? dayInfo().colors : QVector<QColor>{QColor(255, 60, 60), QColor(255, 210, 60), QColor(70, 220, 100), QColor(80, 160, 255)};
             const double gap = qMax(9.0, h / 48);
             int b = 0;
             p.setPen(Qt::NoPen);
@@ -248,7 +302,7 @@ void MapView::drawPlace(QPainter &p, const QTransform &M, int z, double h, doubl
                 const QLineF side(eaves[i], eaves[(i + 1) % n]);
                 const int k = qMin(40, int(side.length() / gap));
                 for (int j = 0; j < k; ++j, ++b) {
-                    QColor c = bulbs[b % 4];
+                    QColor c = bulbs[b % bulbs.size()];
                     c.setAlpha((b + int(t * 1.5)) % 3 ? 255 : 120);
                     p.setBrush(c);
                     p.drawEllipse(side.pointAt((j + 0.5) / k), h / 170, h / 170);
