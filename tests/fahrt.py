@@ -8,6 +8,7 @@ Each drive has its own app, home folder, D-Bus and port, so they run side by sid
 Needs ffmpeg, dbus-run-session, python3-dbus-next. Exit code 0: all fine.
 """
 import argparse
+import glob
 import concurrent.futures
 import os
 import pty
@@ -204,6 +205,9 @@ class Drive:
                     self.check(code == 0, "App endet sauber%s" % ("" if code == 0 else ": %s" % code))
                 except subprocess.TimeoutExpired:
                     self.check(False, "App endet nicht")
+            for f in glob.glob(os.path.join(self.home, "**", "letzter-lauf.txt"), recursive=True):
+                with open(f, errors="replace") as crash:  # only there if the app did not end by itself
+                    self.check(False, "Absturz: " + " | ".join(crash.read().split("\n")[1:14]))
             log = self.applog()
             san = re.findall(r"(?:ERROR: AddressSanitizer|runtime error:).*", log)
             self.check(not san, "Speicher: %s" % (san[0][:160] if san else "keine Fehler"))
@@ -449,7 +453,27 @@ def dauer(d):
         d.check(False, "zu kurz für eine Aussage zum Speicher")
 
 
-ALL = [seiten, ankunft, fahrzeug, netz_weg, netz_haengt, netz_schwach, apps_stumm, obd_stumm, bild_steht, tippen, kabel]
+def beenden(d):
+    """The signal to end may come at any moment, also while the app is asking for memory: many of them, close together."""
+    d.net("gut"), d.settings()
+    for n in range(1, 5):
+        d.launch()
+        p = d.car(n, 3, [(50, 160, 1.0)])
+        time.sleep(2)
+        until = time.monotonic() + 20
+        while d.app.poll() is None and time.monotonic() < until:
+            d.app.send_signal(signal.SIGTERM)
+            time.sleep(0.0002)
+        code = d.app.poll()
+        if code is None:
+            d.app.kill()
+        d.check(code == 0, "Ende %d: %s" % (n, "sauber" if code == 0 else "hängt" if code is None else "Absturz %s" % code))
+        p.wait()
+    d.launch()  # finish() wants a running app
+    d.car(9, 2).wait()
+
+
+ALL = [beenden, seiten, ankunft, fahrzeug, netz_weg, netz_haengt, netz_schwach, apps_stumm, obd_stumm, bild_steht, tippen, kabel]
 
 
 def run(args, what):

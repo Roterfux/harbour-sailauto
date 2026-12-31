@@ -194,6 +194,10 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.99.4 – Sauberes Ende**
+
+- **Kein Absturz und kein Hängen beim Beenden mehr:** Beendet das System die App (z. B. beim Update oder Herunterfahren), konnte sie selten dabei abstürzen oder hängen bleiben. Dann blieben USB und Ton umgeschaltet.
+
 **0.99.3 – Autostart braucht weniger Akku**
 
 - **Autostart-Wächter schläft wirklich:** Bei ausgeschaltetem Bildschirm weckte ihn jeder Schlafversuch des Telefons mit Hunderten Meldungen, die ihn nichts angehen. Jetzt bekommt er nur noch die Meldungen des Android-Auto-Anschlusses. Das Auto wird wie bisher über USB und Bluetooth erkannt.

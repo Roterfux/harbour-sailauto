@@ -5,8 +5,8 @@
 # "sleep" is shortened, so the 60 s "car gone" countdown takes about a second.
 SH=${1:-sh}
 SRC=$(cd "$(dirname "$0")/.." && pwd)
-T=$(mktemp -d); pids=""; bad=0
-trap 'for p in $pids; do kill -- "-$p" 2>/dev/null; done; rm -rf "$T"' EXIT
+T=$(mktemp -d); bad=0
+trap 'for p in $(cat "$T/groups" 2>/dev/null); do kill -- "-$p" 2>/dev/null; done; rm -rf "$T"' EXIT
 # A made-up Bluetooth adapter instead of this computer's
 mkdir -p "$T/bluetooth/hci0"
 tr -d '\r' < "${SCRIPT:-$SRC/tools/aoa-gadget.sh}" | sed "s|/sys/class/bluetooth|$T/bluetooth|" > "$T/aoa.sh"
@@ -61,7 +61,8 @@ script() {
     env PATH="$T/bin:$PATH" SAILAUTO_GADGET="$R/g" SAILAUTO_RUN="$R/run" SAILAUTO_SELF="$T/aoa.sh" \
         SAILAUTO_UDCDIR="$R/udc" SAILAUTO_USERFILE="$R/user" SAILAUTO_CARS="$R/cars" "$@"
 }
-run() { script setsid "$SH" "$T/aoa.sh" "$1" > "$R/out" 2>&1 & pids="$pids $!"; }
+# Its own process group, noted by itself ($! is only the subshell around it), so that nothing stays behind.
+run() { script setsid sh -c 'echo $$ >> "$0"; exec "$@"' "$T/groups" "$SH" "$T/aoa.sh" "$1" > "$R/out" 2>&1 & }
 wait_for() { # $1 = text, $2 = file: up to 10 s
     i=0; while [ $i -lt 100 ]; do grep -q -- "$1" "$2" 2>/dev/null && return 0; i=$((i + 1)); "$REAL_SLEEP" 0.1; done; return 1
 }

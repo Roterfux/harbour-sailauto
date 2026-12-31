@@ -31,6 +31,9 @@ jobs:
           qmake ../harbour-sailauto.pro CONFIG+=desktop && make -j"$(nproc)"
           qmake ../harbour-sailauto.pro CONFIG+=desktop CONFIG+=selftest && make -j"$(nproc)"
 
+      - name: Test of the USB/Bluetooth watcher
+        run: timeout 120 sh tests/waechter.sh
+
       - name: Self-test of all services
         run: timeout 300 ./selftest-build/sailauto-selftest
 

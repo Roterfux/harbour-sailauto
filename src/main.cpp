@@ -2,14 +2,36 @@
 #include "diag/watchdog.h"
 
 #include <QCoreApplication>
+#include <QSocketNotifier>
+#include <cerrno>
 #include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
 
 // SIGTERM/SIGINT: quit the event loop so the controller restores USB and
 // audio routing instead of leaving them switched.
+// The signal may come in the middle of malloc: Qt must not be called here (it
+// would crash or wait for ever), so the handler only writes to a pipe.
+static int quitPipe[2] = {-1, -1};
+
 static void quitOnSignal(int)
 {
-    if (QCoreApplication::instance())
-        QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
+    const int saved = errno;
+    const ssize_t n = write(quitPipe[1], "q", 1);
+    (void)n; // full: the event loop has enough to read
+    errno = saved;
+}
+
+static void watchSignals(QCoreApplication *app)
+{
+    if (pipe2(quitPipe, O_CLOEXEC | O_NONBLOCK) != 0) return; // the default action ends the app
+    QSocketNotifier *n = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, app);
+    QObject::connect(n, &QSocketNotifier::activated, app, [n]() {
+        n->setEnabled(false);
+        QCoreApplication::quit();
+    });
+    std::signal(SIGTERM, quitOnSignal);
+    std::signal(SIGINT, quitOnSignal);
 }
 
 #include "phone/phonebook.h"
@@ -30,8 +52,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("harbour-sailauto"));
     app.setApplicationName(QStringLiteral("harbour-sailauto"));
-    std::signal(SIGTERM, quitOnSignal);
-    std::signal(SIGINT, quitOnSignal);
+    watchSignals(&app);
     Watchdog watchdog(Watchdog::defaultFile()); // outlives the controller: a crash while quitting counts too
     Controller c;
     if (qEnvironmentVariableIsSet("SAILAUTO_USB_DEVICE")) c.startUsb();
@@ -99,8 +120,7 @@ int main(int argc, char *argv[])
     app->setOrganizationName(QStringLiteral("org.roterfux"));
     app->setApplicationName(QStringLiteral("harbour-sailauto"));
 
-    std::signal(SIGTERM, quitOnSignal);
-    std::signal(SIGINT, quitOnSignal);
+    watchSignals(app.data());
     Watchdog watchdog(Watchdog::defaultFile()); // outlives the controller: a crash while quitting counts too
     Controller controller;
     QScopedPointer<QQuickView> view(SailfishApp::createView());
