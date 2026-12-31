@@ -21,6 +21,7 @@ struct Solid {
     bool flat = false; // a sheet: visible from both sides
     bool glow = false; // a light: no shading, no edges, shines on the road
     bool beam = false; // a headlight: throws a cone ahead
+    bool steer = false; // a front wheel
 };
 
 class Model
@@ -28,6 +29,10 @@ class Model
 public:
     QVector<Solid> solids;
     double lift = 0;              // height above the road (hovering)
+    double thrust = 1;            // length of the flames
+    V3 rear{8.8, 23.4, 4.6};      // brake lamps and indicators, right side
+    V3 front{9.6, -22.8, 4.2};
+    int lampLayer = 0;
     double shadowW = 13, shadowL = 24; // half width / length of the shadow
 
     // Eight corners: 0-3 below, 4-7 above, both front left, front right, rear right, rear left
@@ -91,7 +96,7 @@ public:
     void wheels(double x, double front, double rear, double r = 3.2, double w = 1.6)
     {
         for (double y : {front, rear})
-            for (double sx : {-1.0, 1.0}) box(sx * x, w, y - r, y + r, 0, r * 1.7, QColor(26, 27, 30));
+            for (double sx : {-1.0, 1.0}) box(sx * x, w, y - r, y + r, 0, r * 1.7, QColor(26, 27, 30)).steer = y == front;
     }
     void rearLights(double x, double y, double z, double w = 2.6)
     {
@@ -130,6 +135,38 @@ const QColor kGlass(42, 62, 88);
 
 QColor alpha(QColor c, int a) { c.setAlpha(a); return c; }
 
+// Brake lamps, indicators, turned front wheels, and the body leaning: cars dive
+// when braking and lean out of the curve, whatever hovers banks into it.
+void move(Model &m, const Vehicles::Motion &mo)
+{
+    for (double sx : {-1.0, 1.0}) {
+        if (mo.brake) m.light(sx * m.rear.x, 3.4, m.rear.y, m.rear.y + 0.6, m.rear.z - 0.4, m.rear.z + 3.2, QColor(255, 36, 30), m.lampLayer);
+        if (mo.blink != int(sx) || std::fmod(mo.blinkT, 0.75) >= 0.42) continue;
+        for (const V3 &l : {m.rear, m.front})
+            m.light(sx * (l.x + 2.6), 2.2, l.y - 0.5, l.y + 0.7, l.z, l.z + 3, QColor(255, 160, 20), m.lampLayer + 1);
+    }
+    const bool hovers = m.lift > 0;
+    const double side = mo.speed * qDegreesToRadians(mo.turn); // m/s2, to the right
+    const double pitch = qBound(-0.13, -mo.accel * 0.035, 0.13);
+    const double roll = hovers ? qBound(-0.3, -side * 0.09, 0.3) : qBound(-0.09, side * 0.025, 0.09);
+    const double steer = mo.speed > 1 ? qBound(-28.0, mo.turn / mo.speed * 7, 28.0) : 0; // more than real, else nobody sees it
+    const double cs = std::cos(qDegreesToRadians(steer)), sn = std::sin(qDegreesToRadians(steer));
+    auto lean = [&](V3 &v) { v.z += (v.y * pitch + v.x * roll) * (hovers ? 1 : qBound(0.0, v.z / 6, 1.0)); }; // tyres stay on the road
+    for (Solid &s : m.solids) {
+        for (Face &f : s.faces)
+            for (V3 &v : f.p) {
+                if (s.steer) {
+                    const double x = v.x - s.mid.x, y = v.y - s.mid.y;
+                    v.x = s.mid.x + x * cs - y * sn;
+                    v.y = s.mid.y + x * sn + y * cs;
+                } else {
+                    lean(v);
+                }
+            }
+        if (!s.steer) lean(s.mid);
+    }
+}
+
 void ownCar(Model &m)
 {
     const QColor body(0, 140, 225);
@@ -143,7 +180,7 @@ void ownCar(Model &m)
 void timeMachine(Model &m, double t) // wedge of bare metal, vents behind, a trace of fire
 {
     const QColor steel(186, 192, 200), dark(60, 64, 72), blue(70, 205, 255);
-    const double f = 0.75 + 0.25 * std::sin(t * 23);
+    const double f = (0.75 + 0.25 * std::sin(t * 23)) * m.thrust;
     for (double x : {-9.0, 9.0}) {
         Solid &s = m.sheet({{x - 1.8, 21, 0.2}, {x + 1.8, 21, 0.2}, {x + 1.2, 21 + 17 * f, 0.2}, {x - 1.2, 21 + 17 * f, 0.2}}, QColor(255, 120, 20, 210), -1);
         s.glow = true;
@@ -166,7 +203,7 @@ void timeMachine(Model &m, double t) // wedge of bare metal, vents behind, a tra
 void nightRacer(Model &m, double t) // black, long bonnet, two fins, a jet at the back
 {
     const QColor black(38, 40, 48), edge(70, 74, 88);
-    const double f = 0.8 + 0.2 * std::sin(t * 27);
+    const double f = (0.8 + 0.2 * std::sin(t * 27)) * m.thrust;
     m.wheels(11, -15, 13, 3.8, 2);
     m.hull({{-8, -27, 2}, {8, -27, 2}, {11.5, 21, 2}, {-11.5, 21, 2},
             {-6, -26, 5.5}, {6, -26, 5.5}, {10.5, 20, 9.5}, {-10.5, 20, 9.5}}, black);
@@ -178,6 +215,8 @@ void nightRacer(Model &m, double t) // black, long bonnet, two fins, a jet at th
     m.tube(0, 6, 24, 24 + 8 * f, 2, 0.3, QColor(255, 235, 130)).glow = true;
     m.light(0, 5, -27.3, -26.9, 3.2, 4.6, QColor(255, 226, 120)).beam = true;
     m.rearLights(8.8, 21, 5, 1.4);
+    m.rear = {8.8, 21.4, 5};
+    m.front = {7.2, -26.6, 3.4};
 }
 
 void talkingCar(Model &m, double t) // black coupé with a red light running to and fro
@@ -214,6 +253,8 @@ void ghostWagon(Model &m, double t) // long white estate, red fins, everything o
     m.rearLights(9.2, 27, 4.8, 1.8);
     m.headLights(8.4, -27.6, 4.6);
     m.shadowL = 29;
+    m.rear = {9.2, 27.4, 4.8};
+    m.front = {9.8, -27.8, 4.6};
 }
 
 void kart(Model &m) // little racer: big wheels, driver with a red cap
@@ -233,6 +274,8 @@ void kart(Model &m) // little racer: big wheels, driver with a red cap
     m.headLights(5.6, -23, 3, 1.4);
     m.rearLights(4.6, 17, 3, 1.4);
     m.shadowL = 22;
+    m.rear = {8.4, 17.4, 4};
+    m.front = {8, -23, 3};
 }
 
 void freighter(Model &m, double t) // round freighter, two prongs, the cockpit on the side
@@ -249,6 +292,8 @@ void freighter(Model &m, double t) // round freighter, two prongs, the cockpit o
     const double f = 0.85 + 0.15 * std::sin(t * 9);
     m.hull({{-13, 16.4, 2.2}, {13, 16.4, 2.2}, {9, 22.4, 2.2}, {-9, 22.4, 2.2},
             {-13, 16.4, 5}, {13, 16.4, 5}, {9, 22.4, 5}, {-9, 22.4, 5}}, QColor::fromHsvF(0.55, 0.45 * f, 1), 1).glow = true;
+    if (m.thrust > 1.05)
+        m.sheet({{-9, 22.4, 3.6}, {9, 22.4, 3.6}, {6, 22.4 + 16 * (m.thrust - 1), 3.6}, {-6, 22.4 + 16 * (m.thrust - 1), 3.6}}, QColor(140, 215, 255, 190), 1).glow = true;
     for (int i = 0; i < 5; ++i) {
         const double a = 0.5 + i * 1.25;
         m.box(12.5 * std::cos(a), 1.4, 3 + 12.5 * std::sin(a) - 1.4, 3 + 12.5 * std::sin(a) + 1.4, 5.6, 7.2, i == 2 ? QColor(190, 70, 50) : dark, 2);
@@ -256,6 +301,9 @@ void freighter(Model &m, double t) // round freighter, two prongs, the cockpit o
     m.lift = 7;
     m.shadowW = 18;
     m.shadowL = 22;
+    m.rear = {14.5, 17, 3};
+    m.front = {8, -24, 2.4};
+    m.lampLayer = 2;
 }
 
 void starFighter(Model &m, double t) // four wings in the shape of an X
@@ -265,7 +313,7 @@ void starFighter(Model &m, double t) // four wings in the shape of an X
             {-1, -31, 7}, {1, -31, 7}, {3.6, 15, 10.4}, {-3.6, 15, 10.4}}, grey, 1);
     m.loft(0, 2.6, -7, 4, 8.6, 1.6, -4, 3, 12, kGlass, 2);
     m.disc(0, 7, 1.7, 1.2, 10, 12.4, QColor(60, 110, 210), 2);
-    const double f = 0.75 + 0.25 * std::sin(t * 25);
+    const double f = (0.75 + 0.25 * std::sin(t * 25)) * m.thrust;
     for (double sx : {-1.0, 1.0})
         for (double up : {-1.0, 1.0}) {
             const int layer = up > 0 ? 2 : 0;
@@ -279,6 +327,9 @@ void starFighter(Model &m, double t) // four wings in the shape of an X
     m.lift = 9;
     m.shadowW = 17;
     m.shadowL = 26;
+    m.rear = {21, 13.4, 13};
+    m.front = {21, -11, 13};
+    m.lampLayer = 3;
 }
 
 void explorer(Model &m, double t) // saucer in front, body below, two long engines
@@ -293,6 +344,7 @@ void explorer(Model &m, double t) // saucer in front, body below, two long engin
         m.tube(sx * 10, 16, 3, 28, 2.2, 1.7, hull, 2, blue);
         m.tube(sx * 10, 16, 1, 3, 1.4, 2.2, red.lighter(100 + int(12 * std::sin(t * 6))), 2).glow = true;
         m.light(sx * 7.9, 0.2, 6, 23, 15.4, 16.6, blue, 2);
+        if (m.thrust > 1.05) m.tube(sx * 10, 16, 28, 28 + 14 * (m.thrust - 1), 1.5, 0.3, QColor(130, 205, 255, 200), 2).glow = true;
     }
     m.disc(0, -15, 10, 15, 12.4, 14, dark, 2);
     m.disc(0, -15, 15, 8, 14, 16, hull, 3);
@@ -301,6 +353,9 @@ void explorer(Model &m, double t) // saucer in front, body below, two long engin
     m.lift = 6;
     m.shadowW = 14;
     m.shadowL = 27;
+    m.rear = {10, 28.4, 14.6};
+    m.front = {13.6, -15, 14};
+    m.lampLayer = 4;
 }
 
 void saucer(Model &m, double t) // flying saucer with lamps going round and a beam
@@ -319,6 +374,9 @@ void saucer(Model &m, double t) // flying saucer with lamps going round and a be
     m.lift = 13;
     m.shadowW = 17;
     m.shadowL = 17;
+    m.rear = {13, 14, 3};
+    m.front = {13, -14, 5.4};
+    m.lampLayer = 2;
 }
 
 void desertGlider(Model &m, double t) // open glider over the sand, three engines
@@ -329,7 +387,7 @@ void desertGlider(Model &m, double t) // open glider over the sand, three engine
     m.box(0, 7, -3, 8, 7, 7.6, dark, 1);
     m.loft(0, 7.4, -5, -4, 7, 6, -2.4, -1.6, 11.4, QColor(150, 205, 225, 170), 2);
     for (double x : {-3.4, 3.4}) m.loft(x, 2.4, 4, 8, 7.6, 2, 5.6, 8, 12, QColor(90, 62, 48), 2);
-    const double f = 0.8 + 0.2 * std::sin(t * 21);
+    const double f = (0.8 + 0.2 * std::sin(t * 21)) * m.thrust;
     auto engine = [&](double x, double z, int layer) {
         m.tube(x, z, 6, 22, 3, 2.4, body.darker(112), layer, QColor(255, 180, 90));
         m.tube(x, z, 4.6, 6, 2, 3, dark, layer);
@@ -340,6 +398,9 @@ void desertGlider(Model &m, double t) // open glider over the sand, three engine
     engine(0, 12.4, 3);
     m.lift = 4;
     m.shadowL = 22;
+    m.rear = {8.4, 15.4, 3};
+    m.front = {8, -21.6, 2.4};
+    m.lampLayer = 1;
 }
 
 void arrow(Model &m)
@@ -370,9 +431,10 @@ QString Vehicles::name(int kind)
     return name(0);
 }
 
-void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scale, double heading, double t, bool night)
+void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scale, double heading, double t, bool night, const Motion &motion)
 {
     Model m;
+    m.thrust = qBound(0.5, 1 + motion.accel * 0.35, 1.9);
     switch (kind) {
     case 1: arrow(m); break;
     case 2: timeMachine(m, t); break;
@@ -387,6 +449,7 @@ void Vehicles::draw(QPainter &p, int kind, const QTransform &ground, double scal
     case 11: desertGlider(m, t); break;
     default: ownCar(m); break;
     }
+    if (kind != 1) move(m, motion);
     if (m.lift > 0) m.lift += 0.9 * std::sin(t * 2.1); // it hovers
 
     // The footprint goes through the perspective of the road, heights rise

@@ -23,7 +23,7 @@ bool NavState::operator==(const NavState &o) const
            && icon == o.icon && manDist == o.manDist && manTime == o.manTime && street == o.street
            && narrative == o.narrative && destDist == o.destDist && destTime == o.destTime
            && destEta == o.destEta && progress == o.progress && roundaboutExit == o.roundaboutExit
-           && destDelay == o.destDelay && lanes == o.lanes;
+           && destDelay == o.destDelay && lanes == o.lanes && blink == o.blink;
 }
 
 PureMapsClient::PureMapsClient(QObject *parent) : QObject(parent)

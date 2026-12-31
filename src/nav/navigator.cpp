@@ -392,6 +392,14 @@ void Navigator::update()
     m_state.destSeconds = remainingS;
     m_state.destEta = QDateTime::currentDateTime().addSecs(qint64(remainingS)).toString(QStringLiteral("HH:mm"));
     m_state.progress = m_totalM > 0 ? int(100 * m_along / m_totalM) : 0;
+    m_state.blink = 0; // 5 s ahead until just behind the corner
+    for (const Maneuver &x : m_man) {
+        const double d = x.alongM - m_along;
+        if (m_state.alongRoute && d > -15 && d < qBound(40.0, m_speed * 5, 200.0) && side(x.type)) {
+            m_state.blink = side(x.type);
+            break;
+        }
+    }
     m_state.lanes = toMan < 1500 ? m.lanes : QString(); // only when it matters
     // Announce once per maneuver: ~ 10 s ahead (at least 150 m)
     const double ahead = qMax(150.0, m_speed * 12);
@@ -409,6 +417,15 @@ void Navigator::update()
         if (m_arrivedTicks > 10) { stop(); return; }
     }
     emit changed();
+}
+
+int Navigator::side(int t)
+{
+    switch (t) {
+    case 5: case 9: case 10: case 11: case 12: case 18: case 20: case 23: case 27: case 37: return 1; // 27: leaving a roundabout
+    case 6: case 13: case 14: case 15: case 16: case 19: case 21: case 24: case 38: return -1;
+    default: return 0;
+    }
 }
 
 QString Navigator::iconFor(int t, int exitCount)

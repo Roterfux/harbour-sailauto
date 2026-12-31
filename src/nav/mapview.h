@@ -7,6 +7,7 @@
 // Drawn with QPainter (projective transform), no OpenGL needed.
 #pragma once
 
+#include "vehicles.h"
 #include "../net/services.h"
 
 #include <QColor>
@@ -85,6 +86,8 @@ public:
     // ground, in a strong colour - also with buildings and details switched off
     void setDestination(double lat, double lon) { m_destPlace = Landmark(lat, lon); }
     void setHome(double lat, double lon) { m_homePlace = Landmark(lat, lon); }
+    // The own vehicle answers to these
+    void setBlink(int side) { m_motion.blink = side; }                        // -1 left, 1 right, 0 off
     // Where the own car is drawn (map coordinates), a bit bigger: easy to hit
     QRectF carArea() const { return m_carArea; }
     // Settings: marker = kind of vehicle (nav/vehicles.h), 0 = car, 1 = arrow; range -1 near, 0 normal, 1 far;
@@ -249,6 +252,9 @@ private:
     bool m_smooth = true;
     void updateZoom(bool force);
     QRectF m_carArea;
+    Vehicles::Motion m_motion;
+    QVector<QPair<qint64, double>> m_speeds; // ms, m/s: the last second
+    void updateMotion(double dt);
     struct Landmark {
         Landmark(double la = 0, double lo = 0) : lat(la), lon(lo) {}
         bool set() const { return lat != 0 || lon != 0; }

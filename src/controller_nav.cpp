@@ -198,6 +198,7 @@ void Controller::pushTraffic()
 void Controller::pushNav()
 {
     m_screen.setNavDestTitle(currentDestination()); // the car can save it as a favourite
+    m_map.setBlink(m_ownNav.active() ? m_ownNav.state().blink : 0);
     if (m_ownNav.active()) {
         NavState n = m_ownNav.state();
         // Time lost in jams on the route ahead (TomTom): into remaining time and arrival

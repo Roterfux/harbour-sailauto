@@ -28,6 +28,7 @@ struct NavState {
     QString destDelay;       // "+7 min Stau" (traffic on the route)
     // Lanes before the next maneuver: "left,straight*,straight|right*" (* = take this lane)
     QString lanes;
+    int blink = 0;           // the indicator belongs on now: -1 left, 1 right (own navigation)
     bool operator==(const NavState &o) const;
     bool operator!=(const NavState &o) const { return !(*this == o); }
 };

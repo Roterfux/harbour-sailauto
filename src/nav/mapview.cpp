@@ -1127,6 +1127,7 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     const double step = diff * (1.0 - std::exp(-dt / 0.22));
     m_shownBearing += step;
     if (dt > 0) m_turnRate = m_turnRate * 0.7 + step / dt * 0.3;
+    updateMotion(dt);
     // Tilt by speed, eased like the zoom: gentle when slow (town), strong when
     // fast (more road ahead). 0 up to 20 km/h, 1 from 80 km/h.
     const double tiltTarget = qBound(0.0, (speedNow() * 3.6 - 20.0) / 60.0, 1.0);
@@ -1238,7 +1239,7 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     drawSpeed(p, w, h);
     m_carArea = QRectF(c.x() - s * 1.7, c.y() - s * 1.7, s * 3.4, s * 3.0);
     if (m_marker != 1) {
-        Vehicles::draw(p, m_marker, proj, 1.0 / zs, 0, animSeconds(), m_night);
+        Vehicles::draw(p, m_marker, proj, 1.0 / zs, 0, animSeconds(), m_night, m_motion);
     } else {
         QPolygonF arrow({QPointF(c.x(), c.y() - s), QPointF(c.x() + s * 0.7, c.y() + s * 0.6),
                          QPointF(c.x(), c.y() + s * 0.25), QPointF(c.x() - s * 0.7, c.y() + s * 0.6)});

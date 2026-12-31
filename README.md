@@ -194,6 +194,14 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.96.0 – Das Fahrzeug fährt mit**
+
+- **Bremsen:** Beim Verzögern leuchten Bremslichter auf und werfen einen roten Schein auf die Straße, die Nase taucht ein. Grundlage ist das Tempo der letzten Sekunde, leichtes Ausrollen zählt nicht.
+- **Beschleunigen:** Die Nase hebt sich, Flammen und Antriebe werden länger.
+- **Kurven:** Autos neigen sich leicht nach außen und schlagen die Vorderräder ein, Raumschiffe legen sich in die Kurve.
+- **Blinker:** Vor jedem Abbiegen auf der Route blinkt das Fahrzeug auf der richtigen Seite, etwa 5 Sekunden vorher. Das kommt aus der eigenen Navigation, nicht vom echten Blinkerhebel.
+- Der Pfeil bleibt ein einfacher Pfeil.
+
 **0.95.1 – Klang beim Auswählen**
 
 - Wer im Auto ein Fahrzeug auswählt, hört gleich kurz seinen Klang (höchstens zwei Sekunden).

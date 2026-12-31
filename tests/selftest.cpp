@@ -12,6 +12,7 @@
 #include "car/carwatch.h"
 #include "car/obd.h"
 #include "nav/mapview.h"
+#include "nav/navigator.h"
 #include "phone/phonestatus.h"
 #undef private
 #include "audio/arrival.h"
@@ -25,7 +26,6 @@
 #include "media/ytdlp.h"
 #include "nav/fuelprices.h"
 #include "nav/geosearch.h"
-#include "nav/navigator.h"
 #include "nav/puremaps.h"
 #include "nav/speedcams.h"
 #include "nav/speedlimit.h"
@@ -925,6 +925,89 @@ void vehicleMenu()
     check("Fahrzeuge: jedes sieht anders aus", bad.isEmpty() && names.size() == Vehicles::count(), bad.join(", "));
 }
 
+// The model answers to braking, curves, accelerating and the indicator
+void vehicleMoves()
+{
+    const auto shot = [](int kind, const Vehicles::Motion &mo) {
+        QImage img(200, 200, QImage::Format_RGB32);
+        img.fill(QColor(24, 28, 38));
+        QPainter p(&img);
+        Vehicles::draw(p, kind, QTransform(1.6, 0, 0, 0.9, 100, 110), 1, 0, 1, true, mo);
+        return img;
+    };
+    const auto sum = [](const QImage &a, const QImage &b, int x0, int x1, bool orange) { // how much more red / orange in b
+        double s = 0;
+        for (int y = 0; y < 200; ++y)
+            for (int x = x0; x < x1; ++x) {
+                const QColor c = a.pixelColor(x, y), d = b.pixelColor(x, y);
+                const int g = d.green() - c.green();
+                if (d.red() - c.red() > 25 && (orange ? g > 12 : g < (d.red() - c.red()) / 2)) ++s;
+            }
+        return s;
+    };
+    QStringList bad;
+    for (int k = 0; k < Vehicles::count(); ++k) {
+        if (k == 1) continue; // the arrow stays an arrow
+        Vehicles::Motion still, brake, left, right, curveL, curveR, faster;
+        still.speed = brake.speed = left.speed = right.speed = curveL.speed = curveR.speed = faster.speed = 12;
+        brake.brake = true;
+        left.blink = -1;
+        right.blink = 1;
+        curveL.turn = -18;
+        curveR.turn = 18;
+        faster.accel = 2.5;
+        const QImage s = shot(k, still), l = shot(k, left), r = shot(k, right);
+        const double red = sum(s, shot(k, brake), 0, 200, false);
+        const double ll = sum(s, l, 0, 100, true), lr = sum(s, l, 100, 200, true), rl = sum(s, r, 0, 100, true), rr = sum(s, r, 100, 200, true);
+        if (red < 60) bad << QString("%1 bremst nicht (%2)").arg(k).arg(red);
+        if (ll < 12 || lr > ll / 3 || rr < 12 || rl > rr / 3) bad << QString("%1 blinkt falsch (%2/%3 %4/%5)").arg(k).arg(ll).arg(lr).arg(rl).arg(rr);
+        if (shot(k, curveL) == s || shot(k, curveL) == shot(k, curveR)) bad << QString("%1 Kurve").arg(k);
+        if (shot(k, faster) == s) bad << QString("%1 Schub").arg(k);
+    }
+    check("Fahrzeug: bremst, blinkt, neigt sich", bad.isEmpty(), bad.join(", "));
+
+    MapView m;
+    QImage img(800, 480, QImage::Format_RGB32);
+    auto run = [&](double mps, int ms) {
+        for (int i = 0; i < ms / 50; ++i) {
+            m.updateFix(48.2, 16.3, 0, mps);
+            if (i % 4 == 0) m.setCarSpeed(mps);
+            QPainter p(&img);
+            m.renderLayer(p, img.size());
+            wait([] { return false; }, 50);
+        }
+    };
+    run(14, 600);
+    const bool rolling = m.m_motion.brake;
+    for (int v = 13; v >= 10; --v) run(v, 200); // wheel speed only: 5 m/s2
+    const bool slowing = m.m_motion.brake;
+    run(10, 1800);
+    const bool after = m.m_motion.brake;
+    run(0, 3000);
+    const double rest = qAbs(m.m_motion.accel) + qAbs(m.m_motion.turn);
+    check("Fahrzeug: Bremse aus dem Tempo", !rolling && slowing && !after && rest == 0,
+          QString("%1 %2 %3, Rest %4").arg(rolling).arg(slowing).arg(after).arg(rest));
+    check("Fahrzeug: Blinker nach der Route", Navigator::side(15) == -1 && Navigator::side(10) == 1 && Navigator::side(20) == 1
+          && Navigator::side(8) == 0 && Navigator::side(26) == 0);
+    Navigator nav; // left turn after 500 m, at 10 m/s
+    for (const auto &e : QVector<QPair<int, double>>{{1, 0}, {15, 500}, {4, 900}}) {
+        Navigator::Maneuver man;
+        man.type = e.first;
+        man.alongM = e.second;
+        nav.m_man << man;
+    }
+    nav.m_totalM = 900;
+    nav.m_speed = 10;
+    nav.m_state.alongRoute = true;
+    QString seen;
+    for (double at : {300.0, 460.0, 498.0, 506.0, 530.0}) {
+        nav.m_along = at;
+        nav.update();
+        seen += QString::number(nav.state().blink) + " ";
+    }
+    check("Fahrzeug: blinkt kurz vor dem Abbiegen", seen == "0 -1 -1 -1 0 ", seen);
+}
+
 // One short sound per vehicle: no crackle at the ends, never too loud
 void arrivalSounds()
 {
@@ -1245,7 +1328,7 @@ int main(int argc, char **argv)
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
-    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); arrivalSounds(); markedPlaces(); return failed; }
+    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); vehicleMoves(); arrivalSounds(); markedPlaces(); return failed; }
     if (argc > 1 && QString(argv[1]) == "--weaknet") { qputenv("SAILAUTO_GEOCODER_URL", "http://127.0.0.1:9/scout"); weakNet(); return failed; }
     watchdog();
     otherApps();
@@ -1255,6 +1338,7 @@ int main(int argc, char **argv)
     usbLine();
     mapButtons();
     vehicleMenu();
+    vehicleMoves();
     arrivalSounds();
     markedPlaces();
     const QString stats = Services::takeStats();

@@ -16,6 +16,29 @@ double MapView::animSeconds() const
     return m_smooth && speedNow() > 0.8 ? (QDateTime::currentMSecsSinceEpoch() % 3600000) / 1000.0 : 0;
 }
 
+// How the car moves, for its model: braking and accelerating from the speed of
+// the last second (that also covers a speed that comes only once a second).
+// Not from the car's acceleration sensor: that one counts the slope of the road.
+void MapView::updateMotion(double dt)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const double v = speedNow(), ease = 1 - std::exp(-dt / 0.25);
+    if (!m_speeds.isEmpty() && (now < m_speeds.last().first || now - m_speeds.last().first > 2000)) m_speeds.clear(); // was not on screen
+    if (m_speeds.isEmpty() || now - m_speeds.last().first >= 90) m_speeds.append(qMakePair(now, v));
+    while (m_speeds.size() > 2 && now - m_speeds[1].first >= 1000) m_speeds.removeFirst();
+    const double span = (now - m_speeds.first().first) / 1000.0;
+    const double accel = span >= 0.3 ? qBound(-8.0, (v - m_speeds.first().second) / qMax(span, 0.7), 8.0) : 0;
+    auto glide = [ease](double *x, double to, double rest) {
+        *x += (to - *x) * ease;
+        if (to == 0 && qAbs(*x) < rest) *x = 0;
+    };
+    glide(&m_motion.accel, accel, 0.05);
+    glide(&m_motion.turn, v < 1 ? 0 : m_turnRate, 0.3);
+    m_motion.speed = v;
+    m_motion.brake = m_motion.accel < (m_motion.brake ? -0.5 : -1.0);
+    m_motion.blinkT = animSeconds(); // standing: the lamp stays lit, the picture may rest
+}
+
 // The house an address belongs to: the outline around the point, else the
 // nearest one up to 30 m away (addresses often sit on the pavement).
 void MapView::findHouse(Landmark &pl)

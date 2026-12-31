@@ -30,6 +30,7 @@ public:
     bool hasWaypoint() const { return m_hasVia; }
     void updatePosition(double lat, double lon, double bearing, double speed);
     void stop();
+    static int side(int maneuver); // where to blink: -1 left, 1 right, 0 not at all
     bool active() const { return m_active; }
     const NavState &state() const { return m_state; }
     // Route shape as (lat, lon) for the map
