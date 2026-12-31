@@ -259,7 +259,7 @@ def seiten(d):
 
 def ankunft(d):
     """Home chosen in the car, driven there: the vehicle's sound comes over the car, once."""
-    d.net("gut"), d.settings(**{"nav/home": "Geheimgasse 7", "map/marker": 8, "limit/beep": 0}), d.launch()
+    d.net("gut"), d.settings(**{"nav/home": "Geheimgasse 7", "nav/work": "Verstecktweg 3", "map/marker": 8, "limit/beep": 0}), d.launch()
     # the notes about weather and petrol lie over the buttons for the first seconds
     p = d.car(1, 52, [(605, 165, 24.0), (300, 110, 27.5)],
               ("--straight", "--origin", "48.1860,16.33152", "--audio-out", d.path("ton")))
@@ -267,6 +267,8 @@ def ankunft(d):
     d.judge(1, p)
     log = d.applog()
     d.check(log.count("Ziel erreicht") == 1 and log.count("Ankunft: Klang") == 1, "angekommen, Klang gespielt")
+    d.check(log.count("Karte: Zuhause wird markiert") == 1 and log.count("Karte: Arbeit wird markiert") == 1, "Zuhause und Arbeit auf der Karte")
+    d.check("Geheimgasse" not in log and "Verstecktweg" not in log, "keine Adressen im Protokoll")
     d.check("abseits der Route" not in log, "nach der Ankunft keine neue Route")
     with open(d.path("auto1.log")) as f:
         sizes = [int(x) for x in re.findall(r"audio ch\d+ bytes : (\d+)", f.read())]

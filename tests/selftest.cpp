@@ -1097,6 +1097,81 @@ void markedPlaces()
     }
 }
 
+// Work and favourites have colours of their own; decorations go by the date
+void morePlaces()
+{
+    const double lat = 48.2, lon = 16.3, tLat = lat + 0.0012;
+    MapView m;
+    m.setSourceMode(2);
+    m.setMinimal(true);
+    m.m_day = QDate(2027, 6, 15);
+    QImage img(800, 480, QImage::Format_RGB32);
+    auto paint = [&] {
+        for (int i = 0; i < 4; ++i) {
+            m.updateFix(lat, lon, 0, 0);
+            QPainter p(&img);
+            m.renderLayer(p, img.size());
+            wait([] { return false; }, 60);
+        }
+        return img;
+    };
+    auto count = [&](int hue0, int hue1) {
+        const QImage i = paint();
+        int n = 0;
+        for (int y = 0; y < i.height() * 2 / 3; ++y)
+            for (int x = 200; x < 600; ++x) {
+                const QColor c = i.pixelColor(x, y);
+                if (c.hue() >= hue0 && c.hue() <= hue1 && c.saturation() > 110) ++n;
+            }
+        return n;
+    };
+    auto diff = [](const QImage &a, const QImage &b) {
+        int n = 0;
+        for (int y = 0; y < a.height(); ++y)
+            for (int x = 0; x < a.width(); ++x) n += a.pixel(x, y) != b.pixel(x, y);
+        return n;
+    };
+    const int blue0 = count(205, 225), violet0 = count(255, 280);
+    m.setWork(tLat, lon);
+    const int blue1 = count(205, 225);
+    m.setWork(0, 0);
+    m.setFavorites({QPointF(tLat, lon)});
+    const int violet1 = count(255, 280);
+    m.setDestination(tLat, lon); // the same place: only the destination
+    const int violet2 = count(255, 280);
+    check("Karte: Arbeit blau, Favorit violett", blue1 > blue0 + 150 && violet1 > violet0 + 150 && violet2 < violet0 + 40,
+          QString("%1/%2 %3/%4/%5").arg(blue0).arg(blue1).arg(violet0).arg(violet1).arg(violet2));
+
+    check("Feiertage: Kalender", MapView::festive(QDate(2026, 11, 30)) == 0 && MapView::festive(QDate(2026, 12, 1)) == MapView::Snow
+          && MapView::festive(QDate(2026, 12, 31)) == (MapView::Snow | MapView::Fireworks) && MapView::festive(QDate(2027, 1, 1)) == (MapView::Snow | MapView::Fireworks)
+          && MapView::festive(QDate(2027, 1, 6)) == MapView::Snow && MapView::festive(QDate(2027, 1, 7)) == 0);
+    m.setFavorites({});
+    for (int i = 0; i < 250; ++i) { // let the zoom come to rest
+        m.updateFix(lat, lon, 0, 0);
+        QPainter p(&img);
+        m.renderLayer(p, img.size());
+    }
+    const QImage plain = paint();
+    m.m_day = QDate(2026, 12, 10);
+    const int snow = diff(plain, paint());
+    m.setFestive(false);
+    const int off = diff(plain, paint());
+    m.setFestive(true);
+    const QImage winter = paint();
+    m.m_day = QDate(2026, 12, 31);
+    const int rockets = diff(winter, paint());
+    m.setDestination(0, 0);
+    const QImage gone = paint();
+    m.celebrate();
+    const int party = diff(gone, paint());
+    m.m_day = QDate(2027, 6, 15);
+    const QImage june = paint();
+    m.celebrate();
+    const int quiet = diff(june, paint());
+    check("Feiertage: Schnee, Feuerwerk, abschaltbar", snow > 300 && off == 0 && rockets > 200 && party > 200 && quiet == 0,
+          QString("Schnee %1, aus %2, Ziel %3, Ankunft %4, Juni %5").arg(snow).arg(off).arg(rockets).arg(party).arg(quiet));
+}
+
 // A lost cable and a car that only stopped the data must read differently in the log
 void usbLine()
 {
@@ -1328,7 +1403,7 @@ int main(int argc, char **argv)
     for (const auto &e : env) qputenv(e.name, (base() + e.path).toLatin1());
     qunsetenv("SAILAUTO_VT_URL");
     QSettings().setValue("svc/map/mode", int(Services::Online)); // the offline map server is not faked
-    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); vehicleMoves(); arrivalSounds(); markedPlaces(); return failed; }
+    if (argc > 1 && QString(argv[1]) == "--karte") { mapButtons(); vehicleMenu(); vehicleMoves(); arrivalSounds(); markedPlaces(); morePlaces(); return failed; }
     if (argc > 1 && QString(argv[1]) == "--weaknet") { qputenv("SAILAUTO_GEOCODER_URL", "http://127.0.0.1:9/scout"); weakNet(); return failed; }
     watchdog();
     otherApps();
@@ -1341,6 +1416,7 @@ int main(int argc, char **argv)
     vehicleMoves();
     arrivalSounds();
     markedPlaces();
+    morePlaces();
     const QString stats = Services::takeStats();
     check("Bilanz: Netz", stats.contains("Anfragen; ") && stats.contains(" Fehler + "), stats);
     appSelfTest();

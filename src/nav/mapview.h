@@ -11,6 +11,7 @@
 #include "../net/services.h"
 
 #include <QColor>
+#include <QDate>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
@@ -86,6 +87,14 @@ public:
     // ground, in a strong colour - also with buildings and details switched off
     void setDestination(double lat, double lon) { m_destPlace = Landmark(lat, lon); }
     void setHome(double lat, double lon) { m_homePlace = Landmark(lat, lon); }
+    void setWork(double lat, double lon) { m_workPlace = Landmark(lat, lon); }
+    void setFavorites(const QVector<QPointF> &latLon);
+    // Decorations by date: snow and fairy lights (1 December to 6 January),
+    // fireworks at the destination (31 December, 1 January)
+    enum Festive { Plain = 0, Snow = 1, Fireworks = 2 };
+    static int festive(const QDate &day);
+    void setFestive(bool on) { m_festiveOn = on; }
+    void celebrate() { m_party.start(); } // arrived: fireworks around the car
     // The own vehicle answers to these
     void setBlink(int side) { m_motion.blink = side; }                        // -1 left, 1 right, 0 off
     // Where the own car is drawn (map coordinates), a bit bigger: easy to hit
@@ -264,10 +273,19 @@ private:
         QPointF pin; // where the flag stands on the screen
         QElapsedTimer looked;
     };
-    Landmark m_destPlace, m_homePlace;
-    bool goingHome() const;
+    enum PlaceKind { Destination, Home, Work, Favorite };
+    Landmark m_destPlace, m_homePlace, m_workPlace;
+    QVector<Landmark> m_favPlaces;
+    bool same(const Landmark &a, const Landmark &b) const;
+    bool goingHome() const { return same(m_homePlace, m_destPlace); }
+    bool m_festiveOn = true;
+    QDate m_day; // for tests, else today
+    QElapsedTimer m_party;
+    int decoration() const { return m_festiveOn ? festive(m_day.isValid() ? m_day : QDate::currentDate()) : 0; }
+    void drawSnow(QPainter &p, double w, double h);
+    void drawFireworks(QPainter &p, const QPointF &over, double size, double t);
     void findHouse(Landmark &pl);
-    void drawPlace(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon, Landmark &pl, bool home, bool dest);
+    void drawPlace(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon, Landmark &pl, PlaceKind kind, bool dest);
     void drawPlaces(QPainter &p, const QTransform &canvasToScreen, int z, double h, double horizon);
     double animSeconds() const; // 0 while standing: a picture at rest saves power
     double targetZoom() const;

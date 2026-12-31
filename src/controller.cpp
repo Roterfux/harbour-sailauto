@@ -265,7 +265,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_recentDest = st.value(QStringLiteral("nav/recent")).toStringList();
     }
     pushDestinations();
-    updateHomePlace();
+    updatePlaces();
     connect(&m_screen, &CarScreen::navSearch, this, &Controller::onNavSearch);
     connect(&m_geo, &GeoSearch::log, this, &Controller::appendLog);
     connect(&m_geo, &GeoSearch::finished, this, [this](const QString &text, const QVector<GeoResult> &res, const QString &error) {
@@ -287,8 +287,14 @@ Controller::Controller(QObject *parent) : QObject(parent)
         m_screen.setSearchResults(res, false, QStringLiteral("Nichts gefunden. Anders schreiben?"));
     });
     connect(&m_homeGeo, &GeoSearch::finished, this, [this](const QString &text, const QVector<GeoResult> &res, const QString &error) {
-        if (!res.isEmpty()) keepHomePlace(text, res.first().lat, res.first().lon);
-        else if (!error.isEmpty() && m_session) QTimer::singleShot(120000, this, &Controller::updateHomePlace); // no network yet
+        if (!res.isEmpty()) {
+            keepPlace(text, res.first().lat, res.first().lon);
+        } else if (error.isEmpty()) {
+            m_placeUnknown.insert(text);
+            updatePlaces(); // the next one
+        } else if (m_session) {
+            QTimer::singleShot(120000, this, &Controller::updatePlaces); // no network yet
+        }
     });
     connect(&m_screen, &CarScreen::navFuel, this, [this]() { searchFuel(false); });
     connect(&m_exlap, &Exlap::changed, this, &Controller::checkFuel);
@@ -461,6 +467,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
             res.append(g);
         }
         m_geoResults = res;
+        m_geoText.clear();
         m_pendingFav = -1; // the fuel list replaced the search results
         if (!st.isEmpty() && st.first().price > 0) QSettings().setValue(QStringLiteral("fuel/lastPrice"), st.first().price);
         if (!err.isEmpty()) appendLog(QStringLiteral("Tanken: ") + err);
@@ -481,7 +488,6 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::navVia, this, [this](int i) {
         if (i < 0 || i >= m_geoResults.size()) return;
         const GeoResult g = m_geoResults[i];
-        keepHomePlace(m_geoText, g.lat, g.lon);
         appendLog(QStringLiteral("Tanken: als Zwischenstopp"));
         if (m_ownNavEnabled) m_ownNav.setWaypoint(g.title, g.lat, g.lon);
         else m_nav.showPoi(g.title, g.lat, g.lon); // Pure Maps: shown there
@@ -522,6 +528,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_screen, &CarScreen::navPick, this, [this](int i) {
         if (i < 0 || i >= m_geoResults.size()) return;
         const GeoResult g = m_geoResults[i];
+        keepPlace(m_geoText, g.lat, g.lon);
         if (m_pendingFav >= 0) {
             QVariantList fl = favorites();
             if (m_pendingFav < fl.size()) {
@@ -627,6 +634,7 @@ Controller::Controller(QObject *parent) : QObject(parent)
     connect(&m_ownNav, &Navigator::arrived, this, [this]() {
         showTripSummary(QStringLiteral("Ziel erreicht"));
         playVehicleSound(QStringLiteral("Ankunft"));
+        m_map.celebrate();
     });
     connect(&m_ownNav, &Navigator::changed, this, &Controller::pushNav);
     connect(&m_ownNav, &Navigator::routeChanged, this, [this]() {
@@ -1435,6 +1443,7 @@ void Controller::applySettings()
     QSettings st;
     m_map.setMarker(st.value(QStringLiteral("map/marker"), 0).toInt());
     m_map.setRange(st.value(QStringLiteral("map/range"), 0).toInt());
+    m_map.setFestive(st.value(QStringLiteral("map/festive"), true).toBool());
     m_map.setSmooth(st.value(QStringLiteral("map/smooth"), true).toBool());
     m_map.setAnisotropic(st.value(QStringLiteral("map/aniso"), true).toBool());
     m_map.setMinimal(st.value(QStringLiteral("map/detail"), 0).toInt() == 0);
@@ -1786,7 +1795,7 @@ void Controller::onVideoStart(const aap::VideoConfig &cfg)
     m_statFrames = 0;
     m_statBytes = 0;
     m_frameTimer.start(1000 / qMax(1, cfg.fps));
-    updateHomePlace();
+    updatePlaces();
     appendLog(QStringLiteral("Video läuft (%1)").arg(m_encoder.encoderName()));
     startRouter();
     m_mpris.start();
@@ -2474,6 +2483,8 @@ void Controller::refreshCarSettings()
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("nav/commute"), true).toBool());
     add(QStringLiteral("nav/arrivalSound"), QStringLiteral("Fahrzeug-Klang"), QStringLiteral("volume"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("nav/arrivalSound"), true).toBool());
+    add(QStringLiteral("map/festive"), QStringLiteral("Feiertags-Look"), QStringLiteral("star"),
+        {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("map/festive"), true).toBool());
     add(QStringLiteral("warn/carCheck"), QStringLiteral("Auto-Check (Türen, Reifen, Service)"), QStringLiteral("car"),
         {QStringLiteral("Aus"), QStringLiteral("An")}, {false, true}, st.value(QStringLiteral("warn/carCheck"), true).toBool());
     add(QStringLiteral("trips/summary"), QStringLiteral("Fahrt-Rückblick"), QStringLiteral("history"),

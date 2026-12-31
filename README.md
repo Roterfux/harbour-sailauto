@@ -194,6 +194,12 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.97.0 – Arbeit, Favoriten und Feiertage auf der Karte**
+
+- **Arbeit** ist auf der Karte blau markiert (Koffer), **Favoriten** violett (Stern). Zuhause bleibt golden, das Ziel rosa. Jede Adresse wird einmal gesucht und dann gemerkt.
+- **Feiertags-Look:** Vom 1. Dezember bis 6. Jänner schneit es leicht über die Karte, die markierten Häuser haben Schnee und bunte Lichter am Dach. Am 31. Dezember und 1. Jänner gibt es Feuerwerk über dem Ziel und bei der Ankunft. Abschalten: Einstellungen im Auto, „Feiertags-Look“.
+- Behoben: Die Stelle von „Zuhause“ wurde beim Wählen eines Zwischenstopps gemerkt statt beim Wählen des Ziels.
+
 **0.96.0 – Das Fahrzeug fährt mit**
 
 - **Bremsen:** Beim Verzögern leuchten Bremslichter auf und werfen einen roten Schein auf die Straße, die Nase taucht ein. Grundlage ist das Tempo der letzten Sekunde, leichtes Ausrollen zählt nicht.

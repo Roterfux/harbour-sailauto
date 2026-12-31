@@ -288,10 +288,11 @@ private:
     NotificationWatcher m_notify;
     PureMapsClient m_nav;
     MapView m_map;
-    GeoSearch m_geo, m_homeGeo; // the second only looks up "Zuhause" for the map
+    GeoSearch m_geo, m_homeGeo; // the second only looks up home, work and favourites for the map
     QString m_geoText;          // what m_geoResults belong to
-    void updateHomePlace();
-    void keepHomePlace(const QString &address, double lat, double lon);
+    void updatePlaces();
+    void keepPlace(const QString &address, double lat, double lon);
+    QSet<QString> m_placeUnknown; // addresses the search does not know, not asked again
     Navigator m_ownNav;
     bool m_ownNavEnabled = true;
     void pushNav();

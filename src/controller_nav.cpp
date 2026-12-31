@@ -241,40 +241,62 @@ void Controller::setHomeAddress(const QString &a)
     if (a == m_home) return;
     m_home = a.trimmed();
     QSettings().setValue(QStringLiteral("nav/home"), m_home);
-    updateHomePlace();
+    updatePlaces();
     pushDestinations();
     emit destinationsChanged();
 }
 
-// Where the address of "Zuhause" lies on the map: looked up once and kept; a
-// result picked in the car for this address (navPick) is the better one.
-void Controller::updateHomePlace()
+// Where home, work and the favourites lie on the map: every address is looked up
+// once and kept (nav/places); a result picked in the car (navPick) is better.
+void Controller::updatePlaces()
 {
     QSettings st;
-    if (m_home.isEmpty()) {
-        m_map.setHome(0, 0);
-        return;
+    const QVariantMap old = st.value(QStringLiteral("nav/places")).toMap();
+    QVariantMap known;
+    QString ask;
+    auto where = [&](const QString &address) {
+        QVariant v = old.value(address);
+        if (!v.isValid() && !address.isEmpty() && st.value(QStringLiteral("nav/homeFor")).toString() == address) // kept by 0.94 to 0.96
+            v = QVariantList{st.value(QStringLiteral("nav/homeLat")), st.value(QStringLiteral("nav/homeLon"))};
+        const QVariantList at = v.toList();
+        if (at.size() == 2) {
+            known.insert(address, at);
+            return QPointF(at[0].toDouble(), at[1].toDouble());
+        }
+        if (ask.isEmpty() && !m_placeUnknown.contains(address)) ask = address;
+        return QPointF();
+    };
+    const QPointF home = where(m_home), work = where(m_work);
+    QVector<QPointF> favs;
+    for (const QVariant &v : favorites().mid(0, 50)) {
+        const QVariantMap f = v.toMap();
+        QPointF at(f.value(QStringLiteral("lat")).toDouble(), f.value(QStringLiteral("lon")).toDouble());
+        if (at.isNull()) at = where(f.value(QStringLiteral("address")).toString());
+        if (!at.isNull()) favs.append(at);
     }
-    if (st.value(QStringLiteral("nav/homeFor")).toString() == m_home) {
-        m_map.setHome(st.value(QStringLiteral("nav/homeLat")).toDouble(), st.value(QStringLiteral("nav/homeLon")).toDouble());
-        return;
-    }
-    m_map.setHome(0, 0);
-    if (!m_session || !m_mapEnabled) return; // asked when the car is there
+    m_map.setHome(home.x(), home.y());
+    m_map.setWork(work.x(), work.y());
+    m_map.setFavorites(favs);
+    if (known != old) st.setValue(QStringLiteral("nav/places"), known); // also forgets deleted addresses
+    if (ask.isEmpty() || !m_session || !m_mapEnabled) return; // asked when the car is there
     if (m_carFix.valid) m_homeGeo.setBias(m_carFix.lat, m_carFix.lon);
     else if (m_parked.valid) m_homeGeo.setBias(m_parked.lat, m_parked.lon);
-    m_homeGeo.search(m_home);
+    m_homeGeo.search(ask);
 }
 
-void Controller::keepHomePlace(const QString &address, double lat, double lon)
+void Controller::keepPlace(const QString &address, double lat, double lon)
 {
-    if (address.isEmpty() || address != m_home || (lat == 0 && lon == 0)) return;
+    if (address.isEmpty() || (lat == 0 && lon == 0)) return;
+    QString what = address == m_home ? QStringLiteral("Zuhause") : address == m_work ? QStringLiteral("Arbeit") : QString();
+    for (const QVariant &v : favorites())
+        if (what.isEmpty() && v.toMap().value(QStringLiteral("address")).toString() == address) what = QStringLiteral("Favorit");
+    if (what.isEmpty()) return;
     QSettings st;
-    st.setValue(QStringLiteral("nav/homeFor"), address);
-    st.setValue(QStringLiteral("nav/homeLat"), lat);
-    st.setValue(QStringLiteral("nav/homeLon"), lon);
-    m_map.setHome(lat, lon);
-    appendLog(QStringLiteral("Karte: Zuhause wird markiert"));
+    QVariantMap known = st.value(QStringLiteral("nav/places")).toMap();
+    if (!known.contains(address)) appendLog(QStringLiteral("Karte: %1 wird markiert").arg(what));
+    known.insert(address, QVariantList{lat, lon});
+    st.setValue(QStringLiteral("nav/places"), known);
+    updatePlaces();
 }
 
 void Controller::setWorkAddress(const QString &a)
@@ -282,6 +304,7 @@ void Controller::setWorkAddress(const QString &a)
     if (a == m_work) return;
     m_work = a.trimmed();
     QSettings().setValue(QStringLiteral("nav/work"), m_work);
+    updatePlaces();
     pushDestinations();
     emit destinationsChanged();
 }
@@ -458,6 +481,7 @@ QVariantList Controller::favorites() const
 void Controller::saveFavorites(const QVariantList &l)
 {
     QSettings().setValue(QStringLiteral("nav/favorites"), l);
+    updatePlaces();
     pushDestinations();
     emit destinationsChanged();
 }

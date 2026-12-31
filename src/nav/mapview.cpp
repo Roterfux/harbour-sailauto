@@ -1235,6 +1235,7 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
     drawCams(p, t * rot * proj, cz, h, horizon);
     drawPlaces(p, t * rot * proj, cz, h, horizon);
     drawDestination(p, t * rot * proj, cz, h, horizon);
+    if (decoration() & Snow) drawSnow(p, w, h);
     drawMapStatus(p, w, h);
     drawSpeed(p, w, h);
     m_carArea = QRectF(c.x() - s * 1.7, c.y() - s * 1.7, s * 3.4, s * 3.0);
@@ -1247,6 +1248,9 @@ void MapView::renderLayer(QPainter &p, const QSize &size)
         p.setBrush(QColor(0, 150, 230));
         p.drawPolygon(arrow);
     }
+
+    if ((decoration() & Fireworks) && m_party.isValid() && m_party.elapsed() < 15000)
+        drawFireworks(p, c - QPointF(0, s), h / 5, m_party.elapsed() / 1000.0);
 
     // Attribution (OSM licence) and problems
     QFont f = p.font();

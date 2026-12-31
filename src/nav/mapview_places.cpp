@@ -68,21 +68,85 @@ void MapView::findHouse(Landmark &pl)
     }
 }
 
-bool MapView::goingHome() const // ~40 m are the same place
+bool MapView::same(const Landmark &a, const Landmark &b) const // ~40 m are the same place
 {
-    return m_homePlace.set() && m_destPlace.set()
-           && QLineF(worldPixel(m_homePlace.lat, m_homePlace.lon, 20), worldPixel(m_destPlace.lat, m_destPlace.lon, 20)).length() < 400;
+    return a.set() && b.set() && QLineF(worldPixel(a.lat, a.lon, 20), worldPixel(b.lat, b.lon, 20)).length() < 400;
+}
+
+void MapView::setFavorites(const QVector<QPointF> &latLon)
+{
+    m_favPlaces.clear();
+    for (const QPointF &q : latLon) m_favPlaces.append(Landmark(q.x(), q.y()));
+}
+
+int MapView::festive(const QDate &d)
+{
+    const bool december = d.month() == 12, january = d.month() == 1;
+    return (december || (january && d.day() <= 6) ? int(Snow) : 0)
+           | ((december && d.day() == 31) || (january && d.day() == 1) ? int(Fireworks) : 0);
+}
+
+// Flakes drift down over the map, few and see-through: the road stays readable
+void MapView::drawSnow(QPainter &p, double w, double h)
+{
+    const double t = animSeconds();
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(m_night ? QPen(Qt::NoPen) : QPen(QColor(120, 150, 190, 130), 1)); // white on a light map needs an edge
+    p.setBrush(m_night ? QColor(235, 242, 255, 130) : QColor(255, 255, 255, 210));
+    for (int i = 0; i < 46; ++i) {
+        const double a = std::fmod(i * 0.618034, 1.0), b = std::fmod(i * 0.414214 + 0.13, 1.0), near = 0.4 + 0.6 * std::fmod(i * 0.732051, 1.0);
+        const double y = std::fmod(b + t * 0.09 * near, 1.0) * (h + 20) - 10;
+        const double x = a * w + std::sin(t * 0.8 + i) * 12 * near;
+        const double r = h / 130 * near;
+        p.drawEllipse(QPointF(x, y), r, r);
+    }
+    p.restore();
+}
+
+// Three rockets taking turns, bursting above a point
+void MapView::drawFireworks(QPainter &p, const QPointF &over, double size, double t)
+{
+    static const QColor cols[] = {QColor(255, 80, 90), QColor(255, 205, 60), QColor(90, 200, 255), QColor(120, 240, 130), QColor(230, 120, 255)};
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    for (int k = 0; k < 3; ++k) {
+        const double run = t / 1.9 + k / 3.0 + 0.4, f = std::fmod(run, 1.0);
+        const int shot = int(run) * 3 + k;
+        const QPointF up = over + QPointF(((shot * 7) % 5 - 2) * size * 0.45, -size * (1.0 + 0.22 * ((shot * 3) % 4)));
+        QColor c = cols[shot % 5];
+        if (f < 0.25) { // on its way up
+            const QPointF at = over + (up - over) * (f / 0.25);
+            p.setPen(QPen(QColor(255, 210, 120, 200), 2.5, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(at, at + (over - up) * 0.09);
+            continue;
+        }
+        const double g = (f - 0.25) / 0.75, reach = size * 0.62 * (1 - (1 - g) * (1 - g));
+        c.setAlpha(int(255 * (1 - g * g)));
+        p.setPen(QPen(c, m_night ? 3 : 4, Qt::SolidLine, Qt::RoundCap));
+        for (int i = 0; i < 14; ++i) {
+            const double a = i * M_PI / 7 + shot;
+            const QPointF dir(std::cos(a), std::sin(a)), drop(0, size * 0.25 * g * g);
+            p.drawLine(up + dir * reach * (0.62 + 0.2 * g) + drop, up + dir * reach + drop);
+        }
+    }
+    p.restore();
 }
 
 void MapView::drawPlaces(QPainter &p, const QTransform &M, int z, double h, double horizon)
 {
-    const bool same = goingHome();
-    if (m_homePlace.set()) drawPlace(p, M, z, h, horizon, m_homePlace, true, same);
-    if (m_destPlace.set() && !same) drawPlace(p, M, z, h, horizon, m_destPlace, false, true);
+    auto taken = [this](const Landmark &a) { return same(a, m_destPlace) || same(a, m_homePlace); };
+    for (Landmark &f : m_favPlaces)
+        if (!taken(f) && !same(f, m_workPlace)) drawPlace(p, M, z, h, horizon, f, Favorite, false);
+    if (m_workPlace.set() && !taken(m_workPlace)) drawPlace(p, M, z, h, horizon, m_workPlace, Work, false);
+    const bool homeward = goingHome();
+    if (m_homePlace.set()) drawPlace(p, M, z, h, horizon, m_homePlace, Home, homeward);
+    if (m_destPlace.set() && !homeward) drawPlace(p, M, z, h, horizon, m_destPlace, Destination, true);
 }
 
-void MapView::drawPlace(QPainter &p, const QTransform &M, int z, double h, double horizon, Landmark &pl, bool home, bool dest)
+void MapView::drawPlace(QPainter &p, const QTransform &M, int z, double h, double horizon, Landmark &pl, PlaceKind kind, bool dest)
 {
+    const bool home = kind == Home;
     const QPointF origin(m_canvasX * 256.0, m_canvasY * 256.0);
     const QPointF spot = worldPixel(pl.lat, pl.lon, z) - origin;
     const QPointF sp = M.map(spot);
@@ -91,9 +155,14 @@ void MapView::drawPlace(QPainter &p, const QTransform &M, int z, double h, doubl
     const double px = (QLineF(sp, M.map(spot + QPointF(1, 0))).length() + QLineF(sp, M.map(spot + QPointF(0, 1))).length()) / 2; // screen per map pixel
     const double mpp = 156543.03392 * std::cos(qDegreesToRadians(pl.lat)) / std::pow(2.0, z);
     const double t = animSeconds();
-    const QColor glow = home ? QColor(255, 190, 40) : QColor(255, 40, 160);
-    const QColor wall = home ? QColor(245, 176, 40) : QColor(226, 34, 142);
-    const QColor roof = home ? QColor(214, 84, 40) : QColor(255, 92, 186);
+    static const struct { QColor glow, wall, roof; } kLook[] = { // by PlaceKind
+        {QColor(255, 40, 160), QColor(226, 34, 142), QColor(255, 92, 186)},
+        {QColor(255, 190, 40), QColor(245, 176, 40), QColor(214, 84, 40)},
+        {QColor(30, 120, 255), QColor(20, 96, 214), QColor(70, 148, 255)},
+        {QColor(140, 80, 255), QColor(110, 58, 214), QColor(158, 110, 255)}};
+    const QColor glow = kLook[kind].glow, wall = kLook[kind].wall;
+    const int deco = decoration();
+    const QColor roof = deco & Snow ? QColor(238, 244, 252) : kLook[kind].roof; // snow on the roof
 
     // Outline on the map; without a house a round place of 9 m radius. Never
     // smaller than a fingertip, however far the map is zoomed out.
@@ -170,6 +239,22 @@ void MapView::drawPlace(QPainter &p, const QTransform &M, int z, double h, doubl
             p.setBrush(roof);
             p.drawPolygon(eaves);
         }
+        if (deco & Snow) { // fairy lights along the eaves
+            static const QColor bulbs[] = {QColor(255, 60, 60), QColor(255, 210, 60), QColor(70, 220, 100), QColor(80, 160, 255)};
+            const double gap = qMax(9.0, h / 48);
+            int b = 0;
+            p.setPen(Qt::NoPen);
+            for (int i = 0; i < n; ++i) {
+                const QLineF side(eaves[i], eaves[(i + 1) % n]);
+                const int k = qMin(40, int(side.length() / gap));
+                for (int j = 0; j < k; ++j, ++b) {
+                    QColor c = bulbs[b % 4];
+                    c.setAlpha((b + int(t * 1.5)) % 3 ? 255 : 120);
+                    p.setBrush(c);
+                    p.drawEllipse(side.pointAt((j + 0.5) / k), h / 170, h / 170);
+                }
+            }
+        }
     } else {
         p.setPen(QPen(Qt::white, 2));
         g = wall;
@@ -189,7 +274,15 @@ void MapView::drawPlace(QPainter &p, const QTransform &M, int z, double h, doubl
                         QStringLiteral("heart"), QColor(240, 60, 80));
         }
     }
+    if (kind == Work || kind == Favorite) {
+        const double depth = 0.6 + 0.6 * qBound(0.0, (sp.y() - horizon) / (h - horizon), 1.0);
+        double r = 0;
+        const QPointF head = drawPin(p, top, h / 12 * depth, wall, &r);
+        drawMdiIcon(p, QRectF(head.x() - r * 0.7, head.y() - r * 0.7, 1.4 * r, 1.4 * r),
+                    kind == Work ? QStringLiteral("work") : QStringLiteral("star"), Qt::white);
+    }
     p.restore();
+    if (dest && (deco & Fireworks)) drawFireworks(p, top - QPointF(0, h / 14), h / 6, t);
     if (dest && !home) pl.pin = top;
 }
 
