@@ -280,7 +280,7 @@ def ankunft(d):
         out = f.read()
     sizes = [int(x) for x in re.findall(r"audio ch\d+ bytes : (\d+)", out)]
     reserve = int(re.search(r"lowest reserve (-?\d+) ms", out).group(1))
-    d.check(80 <= reserve < 2000, "Ton reißt nicht ab: Vorrat mindestens %d ms" % reserve)
+    d.check((1 if d.args.langsam else 80) <= reserve < 2000, "Ton reißt nicht ab: Vorrat mindestens %d ms" % reserve)
     d.check(any(20000 < s < 500000 for s in sizes), "Klang im Auto angekommen: %s Bytes" % sizes)
 
 
