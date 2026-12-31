@@ -277,7 +277,10 @@ def ankunft(d):
     d.check("Geheimgasse" not in log and "Verstecktweg" not in log, "keine Adressen im Protokoll")
     d.check("abseits der Route" not in log, "nach der Ankunft keine neue Route")
     with open(d.path("auto1.log")) as f:
-        sizes = [int(x) for x in re.findall(r"audio ch\d+ bytes : (\d+)", f.read())]
+        out = f.read()
+    sizes = [int(x) for x in re.findall(r"audio ch\d+ bytes : (\d+)", out)]
+    reserve = int(re.search(r"lowest reserve (-?\d+) ms", out).group(1))
+    d.check(80 <= reserve < 2000, "Ton reißt nicht ab: Vorrat mindestens %d ms" % reserve)
     d.check(any(20000 < s < 500000 for s in sizes), "Klang im Auto angekommen: %s Bytes" % sizes)
 
 

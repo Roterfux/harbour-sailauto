@@ -1027,6 +1027,20 @@ void arrivalSounds()
             all << s;
         }
     check("Ankunft: Klang für jedes Fahrzeug", bad.isEmpty(), bad.join("; "));
+    QStringList harsh; // creaking on the car's 16 kHz channel: jumps in the curve, too much right at its upper end
+    for (int k = 12; k < Vehicles::count(); ++k) {
+        const QVector<float> s = arrivalSound(k, 16000);
+        double e = 0, d = 0, peak = 0, jump = 0;
+        for (int i = 2; i < s.size(); ++i) {
+            const double x = s[i] - 2 * s[i - 1] + s[i - 2];
+            e += s[i] * s[i];
+            d += x * x;
+            jump = qMax(jump, qAbs(x));
+            peak = qMax(peak, double(qAbs(s[i])));
+        }
+        if (std::sqrt(d / e) > 0.6 || jump > 0.4 || peak > 0.51) harsh << QString("%1: %2/%3/%4").arg(k).arg(std::sqrt(d / e), 0, 'f', 2).arg(jump, 0, 'f', 2).arg(peak, 0, 'f', 2);
+    }
+    check("Ankunft: festliche Klänge weich", harsh.isEmpty(), harsh.join("; "));
     AudioTest a; // in the middle of a sound; the channel itself is tested by fahrt.py
     a.m_kind = AudioTest::Sound;
     a.m_channel = 5;

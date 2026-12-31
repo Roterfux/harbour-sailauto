@@ -171,9 +171,12 @@ void AudioTest::tick()
         stop();
         return;
     }
-    // Stay ~150 ms ahead of real time, in 20 ms packets.
-    const qint64 target = static_cast<qint64>((m_clock.nsecsElapsed() / 1e9 + 0.15) * m_rate);
-    const int chunk = m_rate / 50;
+    // Stay ahead of real time: media in 20 ms packets. For announcements the
+    // car (VW) allows only 4 open packets: 20 ms each would be a reserve of 80 ms,
+    // torn by every small delay (it crackles). So 1024 frames as Android sends them.
+    const bool media = m_kind == Media;
+    const qint64 target = static_cast<qint64>((m_clock.nsecsElapsed() / 1e9 + (media ? 0.15 : 0.3)) * m_rate);
+    const int chunk = media ? m_rate / 50 : m_rate <= 16000 ? 1024 : 2048;
     while (m_framesSent < target && m_framesSent < m_maxFrames) {
         if (!m_session->canSendAudio(m_channel)) {
             if (++m_blocked == 100) emit log(QStringLiteral("Tontest: Auto bestätigt keine Audiopakete (ACK fehlt)"));
@@ -185,6 +188,6 @@ void AudioTest::tick()
         m_framesSent += n;
     }
     // Let the last packet play out before STOP.
-    if (m_framesSent >= m_maxFrames && m_clock.elapsed() > m_maxFrames * 1000 / m_rate + 300)
+    if (m_framesSent >= m_maxFrames && m_clock.elapsed() > m_maxFrames * 1000 / m_rate + 400)
         stop();
 }

@@ -194,6 +194,11 @@ für Musik (Cover, Titel, Zurück/Pause/Weiter), Ziel (Ankunft, Strecke, Stau;
 ohne Route: Zuhause/Arbeit) und Wetter. Antippen der Karte = Seite „Karte“.
 Ohne Karte (abgeschaltet): die drei großen Kacheln wie bisher.
 
+**0.99.2 – Klänge ohne Knarzen**
+
+- **Aussetzer behoben:** Das Auto nimmt auf dem Ansage-Kanal nur vier Pakete auf einmal an. Bisher waren das zusammen 80 ms Ton, jede kleine Verzögerung riss ein Loch. Jetzt sind die Pakete größer, der Vorrat ist gut dreimal so lang. Das hilft allen Fahrzeug-Klängen und den Warntönen.
+- **Festliche Klänge neu gestimmt:** weiche Anschläge, runde Töne, kein Rauschknistern mehr. Bei allen Fahrzeugen schalten Obertöne in gleitenden Tönen nicht mehr ruckartig ein und aus.
+
 **0.99.1 – Schnee auch am Tag**
 
 - **Winterkarte am Tag:** Vom 1. Dezember bis 6. Jänner liegt das Land in sanftem Schneeblau statt Beige, Wälder sind bereift, 3D-Häuser haben weiße Dächer. Darauf sind die Flocken gut zu sehen, und die weißen und gelben Straßen heben sich deutlicher ab als vorher.

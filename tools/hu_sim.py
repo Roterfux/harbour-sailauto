@@ -168,6 +168,8 @@ class HeadUnit:
             hdr += struct.pack(">I", total)
         self.sock.sendall(hdr + chunk)
 
+    play_end, packets, reserve = 0, 0, 9.0
+
     def recv_loop(self):
         back = time.monotonic()
         while not self.done:
@@ -310,13 +312,24 @@ class HeadUnit:
         elif msg_id == AV_START:
             self.log("audio START on ch %d %s" % (ch, pb_parse(p)))
             self.audio_starts += 1
+            self.play_end = self.packets = 0
         elif msg_id == AV_STOP:
             self.log("audio STOP on ch %d" % ch)
             self.audio_stops += 1
         elif msg_id in (AV_MEDIA_TS, AV_MEDIA):
             data = p[8:] if msg_id == AV_MEDIA_TS else p
             self.audio.setdefault(ch, bytearray()).extend(data)
-            self.send(ch, AV_ACK, f_varint(1, 1) + f_varint(2, 1))
+            if ch == CH_MEDIA_AUDIO:
+                self.send(ch, AV_ACK, f_varint(1, 1) + f_varint(2, 1))
+                return
+            # announcements (16 kHz mono): played in real time and acknowledged once played, 4 packets
+            # may be open. What is still to be played when the next one comes is the reserve.
+            now = time.monotonic()
+            self.packets += 1
+            if self.packets > 4 and len(data) >= 640:  # the first four only fill it
+                self.reserve = min(self.reserve, self.play_end - now)
+            self.play_end = max(self.play_end, now) + len(data) / 32000.0
+            threading.Timer(self.play_end - now, self.send, (ch, AV_ACK, f_varint(1, 1) + f_varint(2, 1))).start()
         elif msg_id == AV_SETUP_REQ:
             # audio channel: accept PCM setup like a car does
             self.send(ch, AV_SETUP_RESP, f_varint(1, 2) + f_varint(2, 4) + f_varint(3, 0))
@@ -943,6 +956,7 @@ def main():
     print("audio start/stop: %d/%d, focus %s" % (hu.audio_starts, hu.audio_stops, hu.focus_log))
     for ch, pcm in hu.audio.items():
         print("audio ch%d bytes : %d" % (ch, len(pcm)))
+    print("announcement    : lowest reserve %d ms" % (hu.reserve * 1000))
     print("codec config msgs: %d" % hu.config_msgs)
     print("video frames    : %d (%.1f fps)" % (hu.frames, hu.frames / elapsed if elapsed > 0 else 0))
     if args.exlap:

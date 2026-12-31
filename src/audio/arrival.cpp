@@ -5,7 +5,7 @@
 
 namespace {
 
-enum Wave { Sine, Square, Saw, Horn };
+enum Wave { Sine, Square, Saw, Horn, Soft }; // Soft: like a flute or a warm voice
 
 class Synth
 {
@@ -27,8 +27,10 @@ public:
             if (w == Sine) v = std::sin(ph);
             else
                 for (int k = 1; k <= 9; k += w == Square ? 2 : 1) {
-                    if (k * f > m_rate * 0.42) break;
-                    v += std::sin(k * ph) / (w == Horn ? (k < 4 ? 1.6 : k) : k) * 0.6;
+                    // (faded, not cut: in a gliding tone they would click coming and going)
+                    const double high = qBound(0.0, (m_rate * 0.42 - k * f) / (m_rate * 0.12), 1.0);
+                    if (high <= 0 || (w == Soft && k > 4)) break;
+                    v += high * std::sin(k * ph) / (w == Horn ? (k < 4 ? 1.6 : k) : w == Soft ? k * k : k) * 0.6;
                 }
             v *= 1 - trem * (0.5 + 0.5 * std::sin(2 * M_PI * tremHz * t));
             out[first + i] += float(v * amp * edge(t, len, attack, release));
@@ -44,6 +46,17 @@ public:
             const double v = std::sin(2 * M_PI * f * t) + 0.4 * std::sin(2 * M_PI * f * 2.01 * t) * std::exp(-t / decay)
                              + 0.2 * std::sin(2 * M_PI * qMin(f * 3.9, m_rate * 0.4) * t) * std::exp(-3 * t / decay);
             out[first + i] += float(v * amp * std::exp(-t / decay) * edge(t, len, 0.003, 0.05));
+        }
+    }
+    // The same, rounder: no overtones that hurt on small speakers
+    void chime(double at, double f, double amp, double decay)
+    {
+        const double len = decay * 4;
+        const int n = int(len * m_rate), first = room(at, len);
+        for (int i = 0; i < n; ++i) {
+            const double t = double(i) / m_rate;
+            const double v = std::sin(2 * M_PI * f * t) + 0.25 * std::sin(2 * M_PI * f * 2 * t) * std::exp(-2 * t / decay);
+            out[first + i] += float(v * amp * std::exp(-t / decay) * edge(t, len, 0.012, 0.08));
         }
     }
     // Rushing: noise below the edge frequency gliding from c0 to c1
@@ -153,36 +166,38 @@ QVector<float> arrivalSound(int kind, int rate)
         for (double f : {196.0, 294.0}) s.tone(1.0, 0.35, f, f, 0.35, Horn, 0.06, 0.08);
         for (double f : {196.0, 294.0, 392.0}) s.tone(1.4, 1.0, f, f, 0.32, Horn, 0.08, 0.6);
         break;
+    // The festive ones: round tones, soft beginnings, nothing near the upper
+    // end of the 16 kHz the car's announcement channel has
     case 12: // sleigh: jingling harness, and a deep laugh
-        for (int i = 0; i < 14; ++i) s.bell(i * 0.13, i % 2 ? 2350 : 2790, i % 4 ? 0.22 : 0.4, 0.09);
-        for (int i = 0; i < 3; ++i) s.tone(1.9 + i * 0.32, 0.24, 175 - i * 12, 120 - i * 8, 0.7, Horn, 0.03, 0.12);
+        for (int i = 0; i < 12; ++i) s.chime(i * 0.15, i % 2 ? 1319 : 1568, i % 4 ? 0.2 : 0.32, 0.14);
+        for (int i = 0; i < 3; ++i) s.tone(1.9 + i * 0.34, 0.28, 220 - i * 14, 165 - i * 10, 0.6, Soft, 0.05, 0.14);
         break;
     case 13: { // Christkind: little bells, running up and hanging in the air
-        const double notes[] = {1047, 1319, 1568, 2093, 1568, 2093, 2637};
-        for (int i = 0; i < 7; ++i) s.bell(i * 0.17, notes[i], 0.4, i == 6 ? 0.55 : 0.3);
+        const double notes[] = {523, 659, 784, 1047, 784, 1047, 1319};
+        for (int i = 0; i < 7; ++i) s.chime(i * 0.18, notes[i], 0.4, i == 6 ? 0.55 : 0.3);
         break;
     }
-    case 14: // rocket: whistling up, the bang, crackling stars
-        s.tone(0, 1.1, 700, 3200, 0.4, Sine, 0.05, 0.05, 14, 0.02);
-        s.rush(0, 1.1, 900, 4000, 0.4, 0.05, 0.05);
-        s.rush(1.25, 0.9, 2600, 90, 1.0, 0.002, 0.8);
-        s.tone(1.25, 0.5, 95, 38, 0.8, Sine, 0.002, 0.4);
-        for (int i = 0; i < 16; ++i) s.rush(1.6 + i * 0.08 + (i * 5 % 7) * 0.012, 0.035, 5500, 3000, 0.7, 0.002, 0.025);
+    case 14: // rocket: whistling up, a dull bang, stars raining down
+        s.tone(0, 1.1, 500, 1700, 0.35, Sine, 0.1, 0.08);
+        s.rush(0, 1.1, 400, 1400, 0.25, 0.15, 0.1);
+        s.rush(1.2, 1.0, 900, 90, 0.6, 0.012, 0.9);
+        s.tone(1.2, 0.6, 130, 60, 0.5, Soft, 0.012, 0.5);
+        for (int i = 0; i < 9; ++i) s.chime(1.55 + i * 0.1, 1760 - (i * 4 % 9) * 110, 0.17, 0.14);
         break;
     case 15: // bunny: four hops, and it has arrived
-        for (int i = 0; i < 4; ++i) s.tone(i * 0.3, 0.2, 260 + i * 40, 620 + i * 90, 0.5, Sine, 0.008, 0.12, 22, 0.05);
-        s.bell(1.3, 1175, 0.35, 0.14);
-        s.bell(1.44, 1568, 0.4, 0.25);
+        for (int i = 0; i < 4; ++i) s.tone(i * 0.3, 0.2, 260 + i * 40, 520 + i * 70, 0.45, Soft, 0.02, 0.13);
+        s.chime(1.3, 1047, 0.35, 0.18);
+        s.chime(1.46, 1319, 0.4, 0.28);
         break;
     case 16: { // carnival: a flourish of the band, a paper whistle rolling out
         for (int bar = 0; bar < 3; ++bar) {
             const double at = bar * 0.5, up = bar == 1 ? 1.335 : 1;
             for (double f : {262.0, 330.0, 392.0}) {
-                s.tone(at, 0.1, f * up, f * up, 0.3, Horn, 0.01, 0.04);
-                s.tone(at + 0.14, bar == 2 ? 0.7 : 0.26, f * up, f * up, 0.3, Horn, 0.01, 0.08);
+                s.tone(at, 0.12, f * up, f * up, 0.3, Soft, 0.02, 0.05);
+                s.tone(at + 0.14, bar == 2 ? 0.7 : 0.28, f * up, f * up, 0.3, Soft, 0.02, 0.12);
             }
         }
-        s.tone(2.0, 0.5, 480, 620, 0.35, Saw, 0.03, 0.1, 0, 0, 34, 0.5);
+        s.tone(2.0, 0.55, 520, 700, 0.3, Soft, 0.05, 0.15, 0, 0, 13, 0.35);
         break;
     }
     default: // own car: two friendly toots
@@ -201,7 +216,7 @@ QVector<float> arrivalSound(int kind, int rate)
         if (qAbs(v) > 0.02f) { sum += v * v; ++n; }
     }
     if (n > 0) {
-        const float g = float(qMin(0.16 / std::sqrt(sum / n), 0.7 / peak));
+        const float g = float(qMin(0.16 / std::sqrt(sum / n), (kind >= 12 ? 0.5 : 0.7) / peak));
         for (float &v : s.out) v *= g;
     }
     return s.out;
