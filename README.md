@@ -9,7 +9,7 @@ zurück. Läuft per USB in einem echten Auto (VW Touran, MIB2) und gegen **OpenA
 > Kein Google-Produkt. Kein Android-Code. Eigene Implementierung des
 > Protokolls, Werte gegen aasdk (die Bibliothek unter OpenAuto) geprüft.
 
-## Was das MVP konnte
+## Was die erste Version konnte
 
 | Bereich | Stand |
 |---|---|
@@ -1336,7 +1336,7 @@ Gerät – Claude sieht weder Telefon noch Auto, jede Runde braucht Logs/Screens
 
 | Phase | Inhalt | Claude | Risiko |
 |---|---|---|---|
-| 0 ✅ | Dieses MVP: Protokoll, TLS, Video, Touch, Sensoren, Simulator | 1 | – |
+| 0 ✅ | Erste Version: Protokoll, TLS, Video, Touch, Sensoren, Simulator | 1 | – |
 | 1 ✅ | Am Telefon gegen OpenAuto zum Laufen bringen: droidvenc-Format/Latenz, Keyframes, KeepAlive, Bugs aus echten Logs | 1–2 | mittel (Encoder je Gerät anders) |
 | 2 ✅ | Audio: Medien-/Sprach-/Systemkanal (PCM aus PulseAudio), Audio-Fokus. Anrufe samt Mikrofon laufen über die Bluetooth-Freisprechanlage | 2–3 | mittel |
 | 3 ✅ | Echte Oberfläche (mit QPainter statt QML): MPRIS-Mediensteuerung, Anrufe (oFono/voicecall), Benachrichtigungen, Drehregler/Tasten | 3–5 | niedrig–mittel |
@@ -1344,7 +1344,7 @@ Gerät – Claude sieht weder Telefon noch Auto, jede Runde braucht Logs/Screens
 | 4b | Kabelloses Android Auto: Bluetooth-RFCOMM-Profil (BlueZ), WLAN-Daten tauschen, Telefon als TCP-Client zur HU | 3–5 | mittel–hoch |
 | 5 ✅ | Navigation mit Karte (eigene Karte und Navigation, dazu Pure Maps/OSM Scout Server) | 3–6 | mittel |
 
-Grob: **MVP gegen OpenAuto am Telefon ≈ 2–3 Sitzungen, „im eigenen Auto mit
+Grob: **Erste Version gegen OpenAuto am Telefon ≈ 2–3 Sitzungen, „im eigenen Auto mit
 Ton und Grundfunktionen“ ≈ 12–20 Sitzungen.** Größter Unsicherheitsfaktor ist
 USB-AOA auf dem konkreten Sailfish-Gerät (Kernel-Support) bzw. ob das Auto
 dein Zertifikat akzeptiert.

@@ -1,7 +1,7 @@
 Name:       harbour-sailauto
 Version:    0.99.4
 Release:    1
-Summary:    Android Auto projection to OpenAuto head units (MVP)
+Summary:    Android Auto projection to car head units
 License:    GPLv3 and BSD
 URL:        https://github.com/Roterfux/harbour-sailauto
 Source0:    %{name}-%{version}.tar.bz2
@@ -31,8 +31,8 @@ BuildRequires: desktop-file-utils
 
 %description
 Projects a car UI from Sailfish OS to an Android Auto head unit using the
-Android Auto protocol over TCP (OpenAuto "wireless" mode). MVP: video and
-touch, no audio yet. Not affiliated with Google.
+Android Auto protocol over USB, or over TCP for OpenAuto: map and navigation,
+music, phone, messages and car data. Not affiliated with Google.
 
 %prep
 %autosetup

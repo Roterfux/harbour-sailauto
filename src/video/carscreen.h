@@ -1,6 +1,5 @@
 // The UI shown on the car display. Rendered with QPainter into a QImage,
-// which then goes to the H.264 encoder. Deliberately simple for the MVP;
-// later this becomes an offscreen QML scene (QQuickRenderControl).
+// which then goes to the H.264 encoder.
 #pragma once
 #include "themes.h"
 
