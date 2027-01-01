@@ -1,14 +1,15 @@
-# SailAuto (harbour-sailauto) – MVP
+# SailAuto (harbour-sailauto)
 
 Sailfish-OS-App, die sich gegenüber einer Android-Auto-Head-Unit wie ein
 Android-Telefon verhält: Sie spricht das Android-Auto-Protokoll (AAP),
 schickt eine eigene Auto-Oberfläche als H.264-Video und nimmt Touch-Eingaben
-zurück. Testziel ist **OpenAuto** (Raspberry Pi / Linux-PC), kein echtes Auto.
+zurück. Läuft per USB in einem echten Auto (VW Touran, MIB2) und gegen **OpenAuto**
+(Raspberry Pi / Linux-PC).
 
 > Kein Google-Produkt. Kein Android-Code. Eigene Implementierung des
 > Protokolls, Werte gegen aasdk (die Bibliothek unter OpenAuto) geprüft.
 
-## Was das MVP kann
+## Was das MVP konnte
 
 | Bereich | Stand |
 |---|---|
@@ -21,8 +22,9 @@ zurück. Testziel ist **OpenAuto** (Raspberry Pi / Linux-PC), kein echtes Auto.
 | Keepalive | Antwortet auf Pings (OpenAuto trennt sonst nach ~10 s) |
 | Sailfish-UI | Silica-Seite: Start/Stop, IP-Adresse, Status, Protokoll, Cover |
 
-Noch **nicht** drin: Audio, Mikrofon, Tasten/Drehregler, echte Apps
-(Navigation/Musik/Telefon sind Platzhalter), USB, kabelloses AA mit echtem Auto.
+Seither dazugekommen: USB, Ton, Tasten/Drehregler, Navigation, Musik, Telefon und
+vieles mehr (siehe unten). Noch **nicht** drin: Mikrofon über Android Auto,
+kabelloses Android Auto mit echtem Auto.
 
 ## Aufbau
 
@@ -1238,7 +1240,8 @@ Absturz wird beim nächsten Start entfernt. Im Log: `Ton: "<App>" … spielt im
 Auto`, oder `… wird vom System immer wieder zurückgeholt`, falls die
 Sailfish-Audiorichtlinie die Umleitung verhindert.
 
-Noch nicht: Telefonate, Mikrofon, Steuerung der Player vom Auto aus.
+Gesprächston und Mikrofon laufen beim Telefonieren über die Bluetooth-Freisprechanlage
+des Autos, nicht über Android Auto.
 
 ## Musiksteuerung
 
@@ -1326,18 +1329,20 @@ Verteilung über OpenRepos/Chum.
 
 ## Aufwand bis zum echten Einsatz
 
+Stand: alles fertig bis auf 4b (kabellos). Die Zahlen sind die ursprüngliche Schätzung.
+
 Schätzung in Claude-Sitzungen (je 1–3 h). Dazu kommt deine Testzeit am
 Gerät – Claude sieht weder Telefon noch Auto, jede Runde braucht Logs/Screenshots von dir.
 
 | Phase | Inhalt | Claude | Risiko |
 |---|---|---|---|
 | 0 ✅ | Dieses MVP: Protokoll, TLS, Video, Touch, Sensoren, Simulator | 1 | – |
-| 1 | Am Telefon gegen OpenAuto zum Laufen bringen: droidvenc-Format/Latenz, Keyframes, KeepAlive, Bugs aus echten Logs | 1–2 | mittel (Encoder je Gerät anders) |
-| 2 | Audio: Medien-/Sprach-/Systemkanal (PCM aus PulseAudio), Audio-Fokus, Mikrofon für Anrufe | 2–3 | mittel |
-| 3 | Echte Oberfläche als QML offscreen (QQuickRenderControl): MPRIS-Mediensteuerung, Anrufe (oFono/voicecall), Benachrichtigungen, Drehregler/Tasten | 3–5 | niedrig–mittel |
-| 4a | Echtes Auto per USB: Telefon muss USB-Gadget im AOA-Modus werden (Accessory-Funktion im Kernel, usb-moded-Konfiguration, root) | 3–6 | **hoch**, geräteabhängig |
+| 1 ✅ | Am Telefon gegen OpenAuto zum Laufen bringen: droidvenc-Format/Latenz, Keyframes, KeepAlive, Bugs aus echten Logs | 1–2 | mittel (Encoder je Gerät anders) |
+| 2 ✅ | Audio: Medien-/Sprach-/Systemkanal (PCM aus PulseAudio), Audio-Fokus. Anrufe samt Mikrofon laufen über die Bluetooth-Freisprechanlage | 2–3 | mittel |
+| 3 ✅ | Echte Oberfläche (mit QPainter statt QML): MPRIS-Mediensteuerung, Anrufe (oFono/voicecall), Benachrichtigungen, Drehregler/Tasten | 3–5 | niedrig–mittel |
+| 4a ✅ | Echtes Auto per USB: Telefon muss USB-Gadget im AOA-Modus werden (Accessory-Funktion im Kernel, usb-moded-Konfiguration, root) | 3–6 | **hoch**, geräteabhängig |
 | 4b | Kabelloses Android Auto: Bluetooth-RFCOMM-Profil (BlueZ), WLAN-Daten tauschen, Telefon als TCP-Client zur HU | 3–5 | mittel–hoch |
-| 5 | Navigation mit Karte (z. B. Pure Maps/OSM Scout Server einbinden) | 3–6 | mittel |
+| 5 ✅ | Navigation mit Karte (eigene Karte und Navigation, dazu Pure Maps/OSM Scout Server) | 3–6 | mittel |
 
 Grob: **MVP gegen OpenAuto am Telefon ≈ 2–3 Sitzungen, „im eigenen Auto mit
 Ton und Grundfunktionen“ ≈ 12–20 Sitzungen.** Größter Unsicherheitsfaktor ist
