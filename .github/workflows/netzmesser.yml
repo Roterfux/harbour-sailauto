@@ -1,0 +1,52 @@
+name: Netzmesser RPM
+
+on:
+  push:
+    branches: [main]
+    paths: ['netzmesser/**', '.github/workflows/netzmesser.yml']
+  pull_request:
+    paths: ['netzmesser/**', '.github/workflows/netzmesser.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SFOS_RELEASE: 5.2.0.15
+
+jobs:
+  selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-test against a fake oFono
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qtbase5-dev qt5-qmake g++ make dbus-daemon
+          mkdir selftest-build && cd selftest-build
+          qmake ../netzmesser/harbour-netzmesser.pro CONFIG+=selftest
+          make -j"$(nproc)"
+          timeout 60 dbus-run-session ./netzmesser-selftest
+
+  build:
+    needs: selftest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in Sailfish OS Platform SDK
+        run: |
+          mkdir -p out && chmod 777 out
+          docker run --rm --privileged \
+            -v "$PWD/netzmesser":/src:ro -v "$PWD/out":/out \
+            coderus/sailfishos-platform-sdk:${SFOS_RELEASE} \
+            bash -lc '
+              set -e
+              cp -r /src ~/build && cd ~/build
+              mb2 -t SailfishOS-'"${SFOS_RELEASE}"'-aarch64 build
+              cp RPMS/*.rpm /out/
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netzmesser-aarch64
+          path: out/*.rpm
